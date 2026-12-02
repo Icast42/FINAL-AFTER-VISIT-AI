@@ -562,15 +562,15 @@ def fx(t,lvl,x,y,label,**k): F.append(dict(t=t,lvl=lvl,x=x,y=y,label=label,**k))
 fx('wc',1,-30.4,29.7,'Bath 2 toilet'); fx('lav',1,-23.7,34.6,'Bath 2 lav'); fx('shower',1,-30.4,34.4,'Bath 2 shower')
 fx('wc',1,-32.9,-22.8,'Powder 1 toilet'); fx('lav',1,-29.9,-22.2,'Powder 1 lav')
 fx('sink',1,-58.1,-26.3,'Game room bar sink'); fx('ice',1,-60.0,-26.3,'Game room ice maker')
-fx('sink',1,-58.3,-29.4,'Outdoor kitchen utility sink',outdoor=True); fx('grill',1,-65.0,-33.1,'BBQ grill (gas)',outdoor=True)
+fx('sink',1,-58.3,-29.4,'Outdoor kitchen utility sink',outdoor=True); fx('grill',1,-65.9,-33.2,'BBQ grill (gas)',outdoor=True)
 fx('fp',1,-62.2,-41.9,'Patio 1 fireplace 50" (gas)',outdoor=True)
 fx('fp',1,-30.4,-11.5,'Den 60" DV fireplace (gas)'); fx('fp',1,33.1,8.4,'Great room 50" fireplace (gas)')
-fx('ksink',1,-2.3,8.0,'Kitchen sink + disposal'); fx('dw',1,-2.3,6.1,'Dishwasher'); fx('range',1,-9.1,8.0,'48" range (gas)')
+fx('ksink',1,-2.2,8.7,'Kitchen sink + disposal'); fx('dw',1,-2.3,6.1,'Dishwasher'); fx('range',1,-9.0,8.7,'48" range (gas)')
 fx('ref',1,-2.0,19.1,'48" fridge (ice/water)'); fx('ice',1,-13.6,19.6,'Pantry ice maker')
 fx('usink',1,-1.3,27.4,'Utility sink'); fx('wd',1,-1.3,35.7,'Washer / dryer'); fx('dogwash',1,3.5,28.8,'Dog water station')
 fx('lav',1,57.8,0.2,'Primary bath lav'); fx('lav',1,60.9,0.2,'Primary bath lav'); fx('lav',1,64.7,19.2,'Primary bath lav 2')
 fx('steam',1,66.2,4.3,'Steam shower'); fx('tub',1,66.0,11.1,'UM tub in deck'); fx('wc',1,64.0,25.0,'Primary toilet')
-fx('wd',1,53.3,25.0,'Primary WIC stack W/D')
+fx('wd',1,55.2,25.25,'Primary WIC stack W/D',stack=True)
 fx('lav',1,41.6,28.0,'Bath 6 lav'); fx('wc',1,45.1,28.2,'Bath 6 toilet'); fx('shower',1,47.9,30.6,'Bath 6 shower')
 fx('wh',1,-46.2,36.4,'Tankless water heater (gas)'); fx('ws',1,-38.1,40.8,'Water softener')
 fx('pool',1,-70.5,-42.0,'Pool equipment',outdoor=True)
@@ -580,6 +580,49 @@ fx('tub',2,-28.4,-10.2,'Bath 3 tub/shower'); fx('wc',2,-31.2,-8.5,'Bath 3 toilet
 fx('tub',2,-21.4,-4.4,'Bath 4 tub/shower'); fx('wc',2,-17.8,-6.7,'Bath 4 toilet'); fx('lav',2,-9.9,-4.4,'Bath 4 lav')
 fx('wc',2,1.4,7.0,'Powder 2 toilet'); fx('lav',2,2.1,10.7,'Powder 2 lav')
 fx('tub',2,2.3,14.3,'Bath 5 tub/shower'); fx('wc',2,4.0,17.6,'Bath 5 toilet'); fx('lav',2,4.4,21.3,'Bath 5 lav')
+
+# ---------- casework: every built-in on sheets 3-4, sized from the sheet 8 interior elevations ----------
+# (lvl, type, x0, y0, x1, y1, extra) in plan feet, read off 1-ft grid crops of the 1/4" plans (audit 12/02)
+CW = []
+def cw(lvl,t,x0,y0,x1,y1,label,**k): CW.append(dict(lvl=lvl,t=t,r=[x0,y0,x1,y1],label=label,**k))
+# kitchen: range wall 2'-6" + 48" range + 2'-6", uppers 2'-2" | 4'-8" hood | 2'-2", 3'-6" uppers + 2'-0" stack
+cw(1,'base',-10.05,4.35,-7.95,6.65,'Kitchen range wall base'); cw(1,'base',-10.05,10.75,-7.95,13.3,'Kitchen range wall base')
+cw(1,'hood',-10.05,6.4,-8.3,11.0,'Range hood (plaster, 4\'-8")',z0=4.5,z1=8.0)
+cw(1,'upper',-10.05,4.35,-9.0,6.4,'Kitchen uppers',z0=4.5,z1=10.0); cw(1,'upper',-10.05,11.0,-9.0,13.3,'Kitchen uppers',z0=4.5,z1=10.0)
+cw(1,'base',-3.08,4.2,-1.0,13.25,'Kitchen island cabinets (DW, sink, trash)'); cw(1,'top',-3.08,4.2,2.06,13.25,'Kitchen island top 5\'-1" x 9\'-1"')
+cw(1,'leg',1.6,4.45,1.9,4.75,'Island leg'); cw(1,'leg',1.6,12.7,1.9,13.0,'Island leg')
+cw(1,'upper',-4.3,18.1,0.06,20.2,'Cabinet over 48" ref',z0=7.0,z1=10.0)
+cw(1,'base',0.06,18.2,5.25,20.2,'Kitchen base (5\'-0")'); cw(1,'upper',0.06,19.2,5.25,20.2,'Kitchen uppers',z0=4.5,z1=10.0)
+cw(1,'base',-8.4,-2.5,-4.66,-0.5,'Kitchen base (3\'-9")'); cw(1,'upper',-8.4,-2.5,-4.66,-1.5,'Kitchen uppers',z0=4.5,z1=10.0)
+cw(1,'base',1.0,-2.5,4.75,-0.5,'Kitchen base (3\'-9")'); cw(1,'upper',1.0,-2.5,4.75,-1.5,'Kitchen uppers',z0=4.5,z1=10.0)
+# butler's pantry / wet bar
+cw(1,'base',-18.7,4.4,-16.7,19.36,'Wet bar (24" FRZ, 24" REF, DW drawers, bar sink)'); cw(1,'upper',-18.7,10.0,-17.7,19.36,'Wet bar uppers',z0=4.5,z1=8.0)
+cw(1,'base',-16.7,19.36,-11.4,21.1,'Pantry base (ice, U.C. ref)'); cw(1,'tall',-11.4,19.4,-8.95,21.1,'B.I. coffee & micro drawer tower',z1=8.0)
+cw(1,'tall',-12.4,5.6,-10.9,13.1,'Pantry wall unit cabinets',z1=8.0)
+# game room bar (floating shelves above), outdoor kitchen
+cw(1,'base',-68.6,-27.27,-57.0,-25.33,'Game room bar (trash, bar sink, ice)'); cw(1,'shelf',-68.6,-27.27,-60.0,-26.4,'Floating shelves',z=[5.0,6.4])
+cw(1,'base',-65.0,-30.67,-55.67,-28.07,'Outdoor kitchen (U.C. ref, utility sink)',outdoor=True); cw(1,'base',-66.83,-36.2,-65.0,-28.07,'Outdoor kitchen grill counter',outdoor=True)
+# mud bench, utility, craft
+cw(1,'bench',-39.33,25.83,-30.0,27.93,'Mud bench w/ cubbies + uppers',wall='s')
+cw(1,'base',-9.0,25.9,5.3,27.93,'Utility counter (sink, dog food pull-out, dog water station)'); cw(1,'upper',-9.0,25.9,2.0,26.9,'Utility uppers',z0=4.5,z1=8.0)
+cw(1,'base',-4.33,34.67,1.67,37.33,'Counter over washer & dryer')
+cw(1,'desk',-15.67,32.67,-9.0,34.67,'Craft room desk')
+# baths
+cw(1,'vanity',-31.5,-23.17,-29.0,-21.17,'Powder 1 vanity'); cw(1,'tall',-36.0,-23.8,-34.83,-21.2,'Powder 1 storage cabinet',z1=7.0)
+cw(1,'vanity',-24.4,32.5,-22.67,35.5,'Bath 2 vanity'); cw(1,'vanity',39.95,27.0,42.7,28.8,'Bath 6 vanity')
+cw(1,'vanity',52.6,-0.9,63.4,0.95,'Primary double vanity w/ knee space'); cw(1,'tall',52.4,1.0,54.2,6.9,'Primary bath linen tower',z1=8.0)
+cw(1,'vanity',63.9,16.6,65.6,22.6,'Primary bath vanity 2'); cw(1,'deck',63.9,7.5,68.3,14.8,'Tub deck (stone)',z1=1.75)
+cw(2,'vanity',-37.7,-8.85,-31.9,-7.15,'Bath 3 vanity'); cw(2,'vanity',-10.4,-6.6,-8.75,-3.4,'Bath 4 vanity')
+cw(2,'vanity',1.65,8.3,3.1,10.6,'Powder 2 vanity'); cw(2,'vanity',4.1,18.6,5.85,23.8,'Bath 5 vanity')
+# primary closet systems
+cw(1,'closet',39.9,15.0,41.9,26.6,'Primary WIC closet system'); cw(1,'closet',41.9,25.3,50.5,27.0,'Primary WIC closet system')
+cw(1,'closet',45.5,14.1,53.9,15.4,'Primary WIC closet system'); cw(1,'island',44.3,18.7,49.3,21.9,'Primary WIC island (drawers)')
+# great room: 6'-0" built-ins each side of the fireplace, 3'-0" base + open shelves to 10'-0", raised stone hearth
+cw(1,'base',33.0,-1.9,34.83,4.0,'Great room built-in base'); cw(1,'shelves',33.3,-1.9,34.83,4.0,'Great room open shelves',z0=3.0,z1=10.0)
+cw(1,'base',33.0,13.4,34.83,19.4,'Great room built-in base'); cw(1,'shelves',33.3,13.4,34.83,19.4,'Great room open shelves',z0=3.0,z1=10.0)
+cw(1,'hearth',30.5,5.0,32.0,12.3,'Raised stone hearth',z1=1.5)
+cw(1,'hearth',-29.3,-16.2,-27.8,-8.4,'Den raised hearth bench (stone)',z1=1.5)
+model['casework']=CW
 model['plumbing']=dict(fixtures=F, service=dict(water=[-38.1,55.0], septic=[-12.0,62.0], gasMeter=[-45.5,24.6]))
 # ---------- HVAC (designed; plans show A/C closets + 4 condensers) ----------
 model['hvac']=dict(

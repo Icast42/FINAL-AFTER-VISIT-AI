@@ -223,6 +223,20 @@ for l in lines(3):
         if w.get('stoneFace') and w['stoneFace']!=f: w['stoneBoth']=True   # labelled from both sides
         elif not w.get('stoneFace'): _stone+=1
         w['stoneFace']=f
+# stone the callouts alone miss, from the sheet 2 interior perspectives and the sheet 8 great room elevation:
+# both foyer side walls full height, and the great-room wall around the fireplace built-ins
+def _stone_face(xc,yc,face,ext_inner=False):
+    global _stone
+    for w in walls:
+        if w['lvl']!=1 or w['post']: continue
+        cx,cy,ux,uy,L,T=w['r']
+        if abs((xc-cx)*ux+(yc-cy)*uy)>L/2+0.1 or abs(-(xc-cx)*uy+(yc-cy)*ux)>T/2+0.2: continue
+        if w['ext']: w['stoneInner']=True
+        elif w.get('stoneFace') and w['stoneFace']!=face: w['stoneBoth']=True
+        else: w['stoneFace']=face
+        _stone+=1
+for xc,yc,face in ((12.38,30.15,[1.0,0.0]),(12.38,34.23,[1.0,0.0]),(26.88,30.15,[-1.0,0.0]),(26.88,34.27,[-1.0,0.0]),(35.22,9.47,[-1.0,0.0])):
+    _stone_face(xc,yc,face)
 print('interior stone faces',_stone)
 # ---------- openings ----------
 ops=[]
@@ -409,6 +423,17 @@ for o in ops:
 ops=[o for o in ops if not (o['kind']=='cased' and not o.get('tag') and o['w']<2.4)]
 # bogus 14' 'opening' through the foyer (no wall there on sheet 3) — audit 12/02
 ops=[o for o in ops if not (o['lvl']==1 and abs(o['c'][0]-19.63)<0.3 and abs(o['c'][1]-33.23)<0.3 and o['w']>12)]
+# interior walls run up to the highest ceiling beside them (great room 14', kitchen 12', L2 landing 11'), sampled
+# at three points per side; they were capped at 11' on L1 / 10' on L2 and the ceiling floated above them
+_RG=[(r['lvl'],min(r['clg'],14.0),Polygon(r['poly']).buffer(0)) for r in rooms]
+for w in walls:
+    if w['ext'] or w['post']: continue
+    cx,cy,ux,uy,L,T=w['r']; n=(-uy,ux); hs=[]
+    for s_ in (-1,1):
+        for off in (-0.3,0,0.3):
+            p=Point(cx+ux*L*off+n[0]*s_*(T/2+0.8),cy+uy*L*off+n[1]*s_*(T/2+0.8))
+            hs+=[c for l,c,g in _RG if l==w['lvl'] and g.contains(p)]
+    if hs and max(hs)>w['h']+0.05: w['h']=r2(max(hs))
 model['walls']=walls; model['openings']=ops
 model['doorTagsUnplaced']=[dict(lvl=a,tag=b,x=c,y=d,w=e) for a,b,c,d,e in UNASSIGNED]
 # ---------- garage (detached) ----------

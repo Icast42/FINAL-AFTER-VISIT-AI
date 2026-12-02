@@ -82,7 +82,7 @@ The electrical layer is a typed transcription of every device on sheets 9–10 (
 |---|---|---|
 | Scale (330 dimension strings, sheets 3–4) | as written | all within ±0.2" once paired correctly |
 | House framing | 138'-0" × 103'-4" | 138.06' × 103.37' |
-| House overall incl. stone | 138'-11" × 104'-3" | 138'-11½" × 104'-4½" (5½" stone + air space + sheathing per side) |
+| House overall incl. stone | 138'-11" × 104'-3" | 139'-1¾" × 104'-4½" (5½" stone each side; the steam-room bump-out is stone per sheets 5–6 and ends 1" past the sheet 3 overall dimension line) |
 | Garage | 21'-8" × 49'-11" framing · 22'-7" × 50'-10" stone | 22'-7¼" × 50'-10¼" stone; all four walls, D01 ×2, D02 and 4 windows from the sheet 4 plan, placed from the site plan |
 | First floor living | 7,110 SF | ≈7,131 SF |
 | House slab · patios + carport + entry | 9,485 SF · 2,391 SF | 9,406 · 2,417 SF |
@@ -94,7 +94,36 @@ The electrical layer is a typed transcription of every device on sheets 9–10 (
 | Roof ridges and eaves (21 roof pieces) | elevations + sections, ±0.1' | each within 0.2', edges snapped to the sheet 7 roof-plan outline |
 | Chimney tops | 18.1 · 36.3 · 28.9 ft | same |
 
-Fixed in that audit:
+### Plan-vs-model overlay audit (12/02)
+
+Every sheet was compared against the model drawn at the drawing's own scale:
+- **Plans (sheets 3–4):** the model sliced at 4', 5'-6" and 2'-6" (casework) and laid over the 1/4" plans
+- **Elevations (sheets 5–7, including the garage):** orthographic renders registered to each drawing by edge and silhouette matching, plus material-coded renders (stone red, siding orange)
+- **Roof plan (sheet 7):** top view laid over the roof plan
+- **Interiors (sheet 2 perspectives, sheet 8 elevations and Section A):** the model rendered from the same camera positions
+- **Site (sheet 2):** contours, plus a watertightness check that floods each floor slice from outside and reports any room it reaches
+
+Found and fixed:
+- **Stone vs siding:** 22 wall faces were re-read from the four elevations, plus both L2 main gable ends.
+- **Bedroom 4:** the 9' mulled window in the rear wall was a 6' hole.
+- **Gable infill** covered Bed 3's window, the balcony and the kid's loft. It now fills only open gable triangles.
+- **Grade** now comes from the sheet 2 contours (all 21 labels exact, FF 981.5'). The house, pool terrace, garage (lot cut) and motor court sit on pads, with stone foundation and concrete retaining walls down to grade on the river side, as on sheets 5–6.
+- **Casework:** 51 built-ins measured off the plans and sized from sheet 8.
+  - Kitchen: range wall with hood, island 5'-1" × 9'-1", perimeter runs
+  - Wet bar, pantry and coffee tower
+  - Game-room bar and outdoor kitchen
+  - Mud bench, utility run, washer/dryer counter, craft desk
+  - Every vanity, the primary closet system and island
+  - Great-room built-ins and raised hearths
+- **Columns:** 17" stone column wraps at the patio, carport and balcony posts.
+- **Doors:** the D05 doors are solid, per the door schedule.
+- **Exterior details:** tower metal panel; entry lanterns, eave floods and garage sconces; garage front siding bay.
+- **Interior stone:** both foyer walls and the great-room fireplace wall (sheet 2 perspectives, Section A).
+- **Wall heights:** interior walls now reach the highest ceiling beside them. They were stopping short of the 14' great room, the 12' kitchen and the 11' L2 landing.
+- **Vaults:** walls beside vaulted rooms run up to the vault, and the foyer vault is closed at its end.
+- **Valleys:** roof pieces stop where they run under another roof. Their buried parts were hanging into the great room. Roof area is now counted only where it is real roof.
+
+Fixed in the earlier audit:
 - **Great-room roof** was 2'-5" too low.
 - **Garage roof** was 1'-6" too high.
 - **Shed eaves** were up to 1'-4" off.
