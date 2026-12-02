@@ -91,6 +91,7 @@ let H = null; // build result
 let needsRender = true;
 const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e5);
 const sysPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e5);
+const lowPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e5); // hides everything below -constant (2nd-floor view)
 
 function setVisible() {
   if (!H) return;
@@ -124,23 +125,40 @@ function applyStage(i, keepChips = false) {
   $("#stageName").textContent = st.name;
   $("#stageDesc").textContent = st.desc;
   $$("#ticks span").forEach((s, k) => s.classList.toggle("on", k <= i));
-  renderChips(); setVisible(); badge(); renderCashFlow(); saveHash();
+  renderChips(); setVisible(); badge(); renderCashFlow(); saveHash(); syncXrBar();
 }
 function renderChips() {
   $("#sysChips").innerHTML = CHIPS.map((c) => `<button type="button" class="chip" data-chip="${c.id}" aria-pressed="${!!S.chips[c.id]}"><span class="sw" style="background:${c.sw}"></span>${c.label}</button>`).join("");
-  $$("[data-chip]").forEach((b) => b.addEventListener("click", () => { S.chips[b.dataset.chip] = !S.chips[b.dataset.chip]; renderChips(); setVisible(); badge(); saveHash(); }));
+  $$("[data-chip]").forEach((b) => b.addEventListener("click", () => { S.chips[b.dataset.chip] = !S.chips[b.dataset.chip]; renderChips(); setVisible(); badge(); saveHash(); syncXrBar(); }));
 }
-const XRAY_MATS = ["chimCap", "stone", "siding", "tile", "metal", "fascia", "drywall", "trim", "ceil", "ceilWood", "soffit", "soffitWood", "wrap", "batt", "foam", "underlay", "doorPaint", "osb"];
+// X-ray fades the building in three tiers so systems read clearly: the shell almost disappears, floors stay as a
+// faint plan, fixtures stay as light context. Systems (pipes, wires, ducts, devices) are drawn on top (see render()).
+const XRAY_TIERS = [
+  [0.965, ["chimCap", "stone", "siding", "tile", "metal", "fascia", "drywall", "trim", "ceil", "ceilWood", "soffit", "soffitWood", "wrap", "batt", "foam", "underlay", "doorPaint", "door", "osb", "beam", "frame", "frost"]],
+  [0.86, ["wood", "tileFloor", "conc", "rubber", "epoxy", "slab", "beamConc"]],
+  [0.6, ["porcelain", "vanity", "counter", "steel", "cab"]],
+];
+const SYS_GROUPS = ["electrical", "plumbing", "hvac"];
+let glassOp = null;
 function applyXray() {
   if (!H) return;
   const a = S.xray / 100;
-  for (const k of XRAY_MATS) {
-    const m = H.M[k]; if (!m) continue;
-    const op = 1 - a * 0.93;
+  for (const [k, names] of XRAY_TIERS) for (const n of names) {
+    const m = H.M[n]; if (!m) continue;
+    const op = 1 - a * k;
     m.transparent = op < 0.999; m.opacity = op; m.depthWrite = op >= 0.999; m.needsUpdate = true;
   }
-  const finishGroups = ["exterior", "roof", "drywall", "sheathing", "insulation"];
+  if (glassOp == null) glassOp = H.M.glass.opacity;
+  H.M.glass.opacity = glassOp * (1 - a * 0.85);
+  const finishGroups = ["exterior", "roof", "drywall", "sheathing", "insulation", "interior", "openings", "doors", "fixtures"];
   for (const k of finishGroups) H.G[k].traverse((o) => { if (o.isMesh) o.castShadow = a < 0.3; });
+  // systems glow a little brighter in X-ray
+  for (const n of ["cold", "hot", "dwv", "gas", "duct", "switch", "can"]) {
+    const m = H.M[n]; if (!m) continue;
+    if (m.userData.e0 == null) m.userData.e0 = m.emissiveIntensity;
+    m.emissiveIntensity = m.userData.e0 * (1 + a * 0.8);
+  }
+  syncXrBar();
   $("#xrayOut").textContent = `${S.xray}%`;
   needsRender = true; badge(); saveHash();
 }
@@ -151,6 +169,10 @@ function applyCut() {
   $("#cutOut").textContent = on ? `${S.cut.toFixed(1)}'` : "off";
   $("#cut").value = on ? S.cut : 40;
   $$("#cutSeg button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cut === (on ? String(S.cut) : "off") || (b.dataset.cut !== "off" && on && Math.abs(+b.dataset.cut - S.cut) < 0.01))));
+  if (typeof floorMode !== "undefined" && floorMode !== "2") {
+    const f = S.cut == null ? "all" : Math.abs(S.cut - 12.3) < 0.01 ? "1" : "";
+    if (f !== floorMode) { floorMode = f || "all"; $$("[data-fl]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.fl === f))); }
+  }
   setVisible(); badge(); saveHash();
 }
 function badge() {
@@ -158,7 +180,8 @@ function badge() {
   const sys = SYSTEM_IDS.filter((k) => S.chips[k]).map((k) => CHIPS.find((c) => c.id === k).label);
   if (sys.length) bits.push(`<span class="pill c">${esc(sys.join(" · "))}</span>`);
   if (S.xray) bits.push(`<span class="pill a">X-ray ${S.xray}%</span>`);
-  if (S.cut != null) bits.push(`<span class="pill g">Cut @ ${S.cut.toFixed(1)}'</span>`);
+  if (S.cut != null) bits.push(`<span class="pill g">${Math.abs(S.cut - 12.3) < 0.01 ? "1st floor" : `Cut @ ${S.cut.toFixed(1)}'`}</span>`);
+  if (typeof floorMode !== "undefined" && floorMode === "2") bits.push(`<span class="pill g">2nd floor</span>`);
   if (hl) bits.push(`<span class="pill hlpill">Showing: ${esc(hl.label)} <button type="button" id="hlClear" aria-label="Clear highlight">✕</button></span>`);
   $("#badge").innerHTML = bits.join("");
   const hc = $("#hlClear"); if (hc) hc.addEventListener("click", () => { clearHighlight(true); badge(); });
@@ -276,7 +299,10 @@ canvas.addEventListener("pointerup", (e) => {
   ray.setFromCamera(ndc, camera);
   const shown = (o) => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
   const hits = ray.intersectObjects(H.picks.filter(shown), false).filter((h) => (S.cut == null || h.point.y <= S.cut + 0.01) && !(h.object.material && h.object.material.opacity < 0.2));
-  const hit = hits[0];
+  // in X-ray, what you tap is the system (pipe, wire, duct, stud), not the ghosted finish behind it
+  const groupOf = (o) => { let g = o; while (g.parent && g.parent !== H.root) g = g.parent; return g.name; };
+  const pref = S.xray >= 40 ? hits.find((h) => [...SYS_GROUPS, "framing"].includes(groupOf(h.object))) : null;
+  const hit = pref || hits[0];
   const card = $("#info");
   if (!hit) { card.hidden = true; return; }
   let info = hit.object.userData.info || "";
@@ -404,12 +430,7 @@ $("#ticks").innerHTML = STAGES.map((s, i) => `<span data-tick="${i}" title="${es
 $$("[data-tick]").forEach((s) => s.addEventListener("click", () => applyStage(+s.dataset.tick)));
 $("#stage").addEventListener("input", (e) => applyStage(+e.target.value));
 $("#xray").addEventListener("input", (e) => { S.xray = +e.target.value; applyXray(); });
-$("#allSys").addEventListener("click", () => {
-  const on = !SYSTEM_IDS.filter((k) => k !== "foundation").every((k) => S.chips[k]);
-  for (const k of SYSTEM_IDS) S.chips[k] = on && k !== "insulation";
-  if (on && S.xray < 55) { S.xray = 70; $("#xray").value = 70; applyXray(); }
-  renderChips(); setVisible(); badge();
-});
+$("#allSys").addEventListener("click", () => xrPreset(xrMode === "all" ? "off" : "all"));
 $$("#cutSeg button").forEach((b) => b.addEventListener("click", () => { S.cut = b.dataset.cut === "off" ? null : +b.dataset.cut; applyCut(); if (S.cut != null && S.cut < 22) flyTo([28, 165, 135], [-4, 0, 2]); }));
 $("#cut").addEventListener("input", (e) => { const v = +e.target.value; S.cut = v >= 40 ? null : v; applyCut(); });
 $("#skyBtn").addEventListener("click", () => {
@@ -628,7 +649,7 @@ function loadHash() {
   return true;
 }
 function snapshot() {
-  renderer.render(scene, camera);
+  render();
   const url = renderer.domElement.toDataURL("image/png");
   const a = document.createElement("a"); a.href = url; a.download = `furney-${STAGES[S.stage].name.toLowerCase().replace(/[^a-z]+/g, "-")}.png`;
   document.body.appendChild(a); a.click(); a.remove();
@@ -686,6 +707,75 @@ $("#shareBtn").addEventListener("click", async () => {
 canvas.addEventListener("pointerdown", () => stopPlay());
 window.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (hl) { clearHighlight(true); badge(); } } });
 
+/* ───────── render: true X-ray puts the systems on top of the ghosted building ───────── */
+function render() {
+  const sysOn = H && S.xray >= 40 && !hl && SYS_GROUPS.some((g) => H.G[g].visible);
+  if (!sysOn) { renderer.autoClear = true; renderer.render(scene, camera); return; }
+  const vis = SYS_GROUPS.map((g) => H.G[g].visible);
+  SYS_GROUPS.forEach((g) => (H.G[g].visible = false));
+  renderer.autoClear = true; renderer.render(scene, camera); // pass 1: ghosted building + site
+  const others = Object.entries(H.G).filter(([k]) => !SYS_GROUPS.includes(k)).map(([, g]) => [g, g.visible]);
+  others.forEach(([g]) => (g.visible = false));
+  SYS_GROUPS.forEach((g, i) => (H.G[g].visible = vis[i]));
+  const bg = scene.background, mg = measure ? measure.group.visible : false;
+  scene.background = null; if (measure) measure.group.visible = false;
+  renderer.autoClear = false; renderer.shadowMap.autoUpdate = false;
+  renderer.clearDepth(); renderer.render(scene, camera); // pass 2: systems, depth-tested only against each other
+  renderer.shadowMap.autoUpdate = true; renderer.autoClear = true;
+  scene.background = bg; if (measure) measure.group.visible = mg;
+  others.forEach(([g, v]) => (g.visible = v));
+}
+
+/* ───────── X-ray quick bar ───────── */
+const XR = {
+  all: { chips: ["framing", "electrical", "plumbing", "hvac"], x: 88 },
+  plumbing: { chips: ["plumbing"], x: 92 },
+  electrical: { chips: ["electrical"], x: 92 },
+  framing: { chips: ["framing"], x: 90 },
+  hvac: { chips: ["hvac"], x: 92 },
+};
+const XR_CAM = { pos: [96, 108, 132], tgt: [-6, 7, 3] };
+let xrMode = "off";
+function xrPreset(id) {
+  stopPlay(); if (hl) clearHighlight(false);
+  xrMode = id;
+  if (id === "off") {
+    S.xray = 0; $("#xray").value = 0;
+    applyStage(S.stage); applyXray();
+  } else {
+    const p = XR[id];
+    for (const k of SYSTEM_IDS) S.chips[k] = p.chips.includes(k);
+    for (const k of ["exterior", "roof", "openings", "interior"]) S.chips[k] = true; // ghosted context
+    S.xray = p.x; $("#xray").value = p.x;
+    renderChips(); setVisible(); applyXray(); badge();
+    const d = camera.position.distanceTo(controls.target);
+    if (S.cut == null && (d > 260 || d < 40)) flyTo(XR_CAM.pos, XR_CAM.tgt, 1100);
+  }
+  syncXrBar(); needsRender = true; saveHash();
+  if (mobile) closePanels();
+}
+function syncXrBar() {
+  const sys = SYSTEM_IDS.filter((k) => S.chips[k] && k !== "foundation" && k !== "insulation");
+  let m = "off";
+  if (S.xray >= 40) m = Object.keys(XR).find((k) => XR[k].chips.length === sys.length && XR[k].chips.every((c) => sys.includes(c))) || (sys.length ? "custom" : "off");
+  xrMode = m;
+  $$("[data-xr]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.xr === m)));
+}
+$$("[data-xr]").forEach((b) => b.addEventListener("click", () => xrPreset(b.dataset.xr)));
+
+/* floor filter: Both · 1st (cut just under the 2nd floor) · 2nd (hide everything below it) */
+let floorMode = "all";
+function setFloor(f) {
+  floorMode = f;
+  if (f === "1") { lowPlane.constant = 1e5; S.cut = 12.3; applyCut(); }
+  else if (f === "2") { S.cut = null; applyCut(); lowPlane.constant = -11.2; }
+  else { lowPlane.constant = 1e5; S.cut = null; applyCut(); }
+  for (const m of H.G.interior.userData.vaults || []) m.visible = f === "all" && !liftTarget;
+  $$("[data-fl]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.fl === f)));
+  needsRender = true; badge();
+}
+$$("[data-fl]").forEach((b) => b.addEventListener("click", () => { if (H) setFloor(b.dataset.fl); }));
+
 /* ───────── resize & loop ───────── */
 function resize() {
   const el = $("#stageView"), w = el.clientWidth, h = el.clientHeight;
@@ -702,7 +792,7 @@ function loop(now) {
   tickPlay(now); tickLift();
   const moved = controls.update();
   if (moved || needsRender || controls.autoRotate) {
-    renderer.render(scene, camera); needsRender = false; frames++;
+    render(); needsRender = false; frames++;
     updateLabels();
     if (measure) measure.update();
   }
@@ -725,10 +815,10 @@ async function boot() {
   const skip = new Set([H.M.grass, H.M.leaf, H.M.trunk]);
   H.root.traverse((o) => {
     const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
-    for (const m of mats) if (!skip.has(m)) { m.clippingPlanes = [clipPlane]; if (m.isShaderMaterial) m.clipping = true; }
+    for (const m of mats) if (!skip.has(m)) { m.clippingPlanes = [clipPlane, lowPlane]; if (m.isShaderMaterial) m.clipping = true; }
   });
-  for (const g of ["electrical", "plumbing", "hvac"]) H.G[g].traverse((o) => { if (o.material) for (const m of [].concat(o.material)) m.clippingPlanes = [sysPlane]; });
-  H.M.underlay.clippingPlanes = [clipPlane];
+  for (const g of ["electrical", "plumbing", "hvac"]) H.G[g].traverse((o) => { if (o.material) for (const m of [].concat(o.material)) m.clippingPlanes = [sysPlane, lowPlane]; });
+  H.M.underlay.clippingPlanes = [clipPlane, lowPlane];
   window.__twin = { H, S, scene, camera, controls, renderer, frames: () => frames, buildMs: Math.round(performance.now() - t0), highlight: (k, l) => highlight(new Set(k), l), clearHighlight: () => clearHighlight(true), showRoom: (r) => showRoom(r), lastR: () => lastR };
   const sf = model.meta.sf;
   $("#stats").innerHTML = [`${sf.living.toLocaleString()} SF living`, `${sf.covered.toLocaleString()} SF under roof`, "5 bed · 6 bath · 2 powder", `${model.meta.windows} windows · ${model.meta.storefronts} storefronts`].map((t, i) => `<span class="pill ${i ? "" : "c"}">${t}</span>`).join("");

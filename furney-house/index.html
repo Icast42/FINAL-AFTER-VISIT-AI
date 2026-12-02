@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#05070D">
 <title>Furney Residence · Digital Twin</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 16 16 5l12 11v11H4z' fill='%2319C3E6'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/app.css?v=3">
+<link rel="stylesheet" href="css/app.css?v=6">
 <script type="importmap">
 { "imports": {
   "three": "./vendor/three/three.module.js",
@@ -96,6 +96,23 @@
     <div class="hud tr card room-card" id="roomCard" hidden></div>
     <div class="measure-layer" id="measureLayer"></div>
     <div class="hud bl card" id="info" hidden></div>
+    <div class="hud bc">
+      <div class="xr-bar sm" id="flBar" role="toolbar" aria-label="Floor">
+        <span class="xr-l">Floor</span>
+        <button type="button" data-fl="all" aria-pressed="true">Both</button>
+        <button type="button" data-fl="1" aria-pressed="false">1st</button>
+        <button type="button" data-fl="2" aria-pressed="false">2nd</button>
+      </div>
+      <div class="xr-bar" id="xrBar" role="toolbar" aria-label="X-ray">
+        <span class="xr-l">X-ray</span>
+        <button type="button" data-xr="off" aria-pressed="true">Off</button>
+        <button type="button" data-xr="all" aria-pressed="false">All</button>
+        <button type="button" data-xr="plumbing" aria-pressed="false"><i style="background:#2f7bff"></i>Plumbing</button>
+        <button type="button" data-xr="electrical" aria-pressed="false"><i style="background:#ff5a3c"></i>Electrical</button>
+        <button type="button" data-xr="framing" aria-pressed="false"><i style="background:#d9b98a"></i>Studs</button>
+        <button type="button" data-xr="hvac" aria-pressed="false"><i style="background:#b8c2cc"></i>HVAC</button>
+      </div>
+    </div>
     <div class="hud br">
       <button type="button" class="chip" id="labelsBtn" aria-pressed="false">Room labels</button>
       <button type="button" class="chip" id="spinBtn" aria-pressed="false">Orbit</button>
@@ -150,6 +167,6 @@
     <button type="button" data-tab="estimate">Estimate</button>
   </nav>
 </div>
-<script type="module" src="js/main.js?v=3"></script>
+<script type="module" src="js/main.js?v=6"></script>
 </body>
 </html>

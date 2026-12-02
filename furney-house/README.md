@@ -20,7 +20,8 @@ node furney-house/serve.mjs        # http://localhost:4400   (PORT=5000 to chang
 |---|---|
 | **Build sequence slider (0–9)** | Steps through construction: lot → foundation (PT slab, grade beams, tendons) → framing (studs @ 16", I-joists, rafters) → dry-in → MEP rough-in → insulation → drywall → exterior finishes → interior finishes → complete |
 | **System chips** | Turn on any layer at any stage: walls & stone, roof, windows & doors, floors/ceilings/fixtures, studs & framing, electrical, plumbing & gas, HVAC, insulation, foundation, site & pool |
-| **X-ray slider** | Fades the finishes so the systems inside the walls show through |
+| **X-ray bar (on the 3D view)** | One tap: **All · Plumbing · Electrical · Studs · HVAC**. The building ghosts out in tiers (shell almost invisible, floors as a faint plan, fixtures as context) and the chosen system is drawn on top, so pipes, wires and ducts are never hidden behind walls. **Floor: Both · 1st · 2nd** isolates one level. Tapping in X-ray selects the pipe/wire/stud under the cursor. |
+| **X-ray slider** | Fine control of how much the finishes fade |
 | **Cut / level** | Dollhouse section at Level 2, Level 1 or slab. The plane is adjustable. Ceiling-level systems stay visible for the level you cut. |
 | **Views** | Front, rear/pool, drive-up, walk-up entry, aerial, top/plan, great room, garage. These match the perspectives on sheets 1, 4 and 5. |
 | **Tap anything** | Shows what it is and where it came from: sheet reference, level, room, coordinates |
