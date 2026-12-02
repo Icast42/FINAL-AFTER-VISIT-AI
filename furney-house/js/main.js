@@ -591,7 +591,7 @@ function saveHash() {
     const ch = CHIPS.map((c) => (S.chips[c.id] ? 1 : 0)).join("");
     const c = camera.position, tg = controls.target, r1 = (v) => Math.round(v * 10) / 10;
     const h = `s=${S.stage}&x=${S.xray}&c=${S.cut ?? ""}&k=${ch}&t=${S.tier}&cam=${[c.x, c.y, c.z, tg.x, tg.y, tg.z].map(r1).join(",")}${S.dark ? "&d=1" : ""}`;
-    history.replaceState(null, "", `#${h}`);
+    try { history.replaceState(null, "", `#${h}`); } catch { /* sandboxed viewer */ }
   }, 350);
 }
 function loadHash() {
@@ -659,6 +659,9 @@ async function loadTools() {
 $("#playBtn").addEventListener("click", () => (play ? stopPlay() : startPlay()));
 $("#liftBtn").addEventListener("click", () => { liftTarget = liftTarget ? 0 : 26; $("#liftBtn").setAttribute("aria-pressed", String(!!liftTarget)); setVisible(); needsRender = true; });
 $("#shotBtn").addEventListener("click", snapshot);
+// Inside a sandboxed viewer (e.g. a claude.ai page) downloads and URL sharing are blocked: hide those buttons there.
+const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
+if (framed) for (const id of ["#shotBtn", "#shareBtn", "#csvBtn"]) { const b = $(id); if (b) b.hidden = true; }
 $("#shareBtn").addEventListener("click", async () => {
   for (let i = 0; i < 40 && tween; i++) await new Promise((r) => setTimeout(r, 50));
   booting = false; saveHash(); await new Promise((r) => setTimeout(r, 400));
