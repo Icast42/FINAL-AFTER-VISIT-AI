@@ -233,6 +233,11 @@ if __name__=='__main__':
     for g in g2:
         if g.get('corner') and not g.get('cos') and g['ext'] and g['w']<=4.2: g['weak']=True  # kept only if a door tag claims it
     g2[:]=[g for g in g2 if not g.get('corner') or g.get('cos') or g['w']<=4.2]
+    # Kid's Loft north wall: the wall-gap finder misses this window because the gap meets a corner (audit 12/02).
+    if not any(abs(g['c'][0]+1.385)<0.6 and abs(g['c'][1]+14.13)<0.6 for g in g2):
+        cx_,cy_,w_,t_=-1.385,-14.13,2.99,0.5
+        g2.append(dict(c=(cx_,cy_),u=(1.0,0.0),w=w_,t=t_,ext=True,poly=box(cx_-w_/2,cy_-t_/2,cx_+w_/2,cy_+t_/2),
+                       cos=[dict(kind='fixed',n=1,w=3.0,h=6.0,head=8.0,abv=False,sdl=True,safety=True,pt=(cx_,cy_),text="3'-0\" x 6'-0\" FG /DL SFTY GL (added)")]))
     r2,o2=rooms(4,R2,w2,g2,DX,DY)
     # garage from page 4 left
     RG=box(700,880,1250,1800)

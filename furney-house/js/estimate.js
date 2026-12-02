@@ -21,14 +21,15 @@ export function lineItems(Q, meta, opt) {
   const L = [];
   const add = (div, name, qty, unit, rate, note = "", est = false) => L.push({ div, name, qty, unit, rate, note, est });
   const E = Q.elec || {};
+  const imp = meta.impervious || {};
   // 02 · Site
   if (opt.site) {
     add("Sitework", "Clearing, cut/fill & rock excavation · sloped river lot", 1, "ls", [60000, 95000, 160000], "Hill Country limestone; built-up circle drive", true);
     add("Sitework", "Retaining / stone-faced foundation walls", Math.round(Q.plinthSF + 600), "sf face", [35, 45, 70], "measured where grade falls to river + circle-drive wall");
     add("Sitework", "Aerobic septic system", 1, "ls", [22000, 30000, 45000], "Comal County OSSF", true);
     add("Sitework", "Utilities · water, electric service, gas tap, trenching", 1, "ls", [25000, 40000, 65000], "", true);
-    add("Sitework", "Concrete driveway + motor court", Math.round(Q.driveSF), "sf", [8, 10, 14], "sheet 2 IC plan ≈8,637 SF");
-    add("Sitework", "Pool deck / flatwork", Math.round(Q.flatworkSF), "sf", [12, 16, 24], "sheet 2 ≈2,078 SF");
+    add("Sitework", "Concrete driveway + motor court", imp.drive || Math.round(Q.driveSF), "sf", [8, 10, 14], `sheet 2 impervious-cover table · model outline measures ${Math.round(Q.driveSF).toLocaleString()} SF`);
+    add("Sitework", "Pool deck / flatwork", imp.flatwork || Math.round(Q.flatworkSF), "sf", [12, 16, 24], "sheet 2 impervious-cover table");
     add("Sitework", "Landscape, irrigation, lighting", 1, "ls", [60000, 110000, 200000], "", true);
   }
   if (opt.pool) {
@@ -36,7 +37,8 @@ export function lineItems(Q, meta, opt) {
     add("Pool & outdoor", "Outdoor kitchen + patio fireplace surround", 1, "ea", [35000, 55000, 90000], "BBQ, sink, UC ref (sheet 8)");
   }
   // 03 · Concrete
-  add("Concrete", "Post-tensioned slab w/ grade beams (house, patios, carport, garage)", Math.round(Q.slabSF), "sf", [13, 16, 21], `${Math.round(Q.beamLF)} LF beams · ${Math.round(Q.tendonLF).toLocaleString()} LF tendons modeled`);
+  const slab = imp.houseSlab ? imp.houseSlab + (imp.garageSlab || 0) : Math.round(Q.slabSF);
+  add("Concrete", "Post-tensioned slab w/ grade beams (house, patios, carport, garage)", slab, "sf", [13, 16, 21], `sheet 2: house ${(imp.houseSlab || 0).toLocaleString()} + garage ${(imp.garageSlab || 0).toLocaleString()} SF · ${Math.round(Q.beamLF)} LF beams modeled`);
   // 04 · Masonry
   add("Masonry", "Chopped Texas limestone veneer", Math.round(Q.stoneSF), "sf", [28, 36, 48], "full-bed, includes chimneys & columns");
   add("Masonry", "Interior stone walls, hearths & fireplace surrounds", 1, "ls", [40000, 65000, 100000], "great room, den, foyer, kitchen stone walls (sheet 3/8)", true);
@@ -44,7 +46,10 @@ export function lineItems(Q, meta, opt) {
   add("Framing", "Wall, floor & roof framing · labor + lumber", underRoof, "sf under roof", [20, 25, 32], `${Q.studs.toLocaleString()} studs · ${Q.joists} I-joists · ${Q.rafters} rafters modeled`);
   add("Framing", "Steel / flitch beams, hardware, cable rails", 1, "ls", [25000, 40000, 70000], "", true);
   add("Carpentry", "Exposed beams + wood T&G ceilings", Math.round(Q.woodCeilSF + 2200), "sf", [14, 18, 26], "rooms tagged WOOD TG + patio ceilings");
-  add("Carpentry", "Custom cabinetry", Math.round(Q.cabinetsLF), "lf", [900, 1200, 1600], "kitchen, pantry, utility, baths, closets");
+  // Cabinet runs estimated from the plan layouts on sheets 3, 4 and 8 (LF of base/tall cabinet; uppers included in the rate)
+  const CAB = { kitchen: 54, pantry: 24, "game-room bar": 10, utility: 20, "craft desk": 12, "mud bench + lockers": 14, "primary vanities": 16, "baths 2–6 + powders": 41, "media + great-room built-ins": 26 };
+  const cabLF = Object.values(CAB).reduce((a, v) => a + v, 0);
+  add("Carpentry", "Custom cabinetry", cabLF, "lf", [900, 1200, 1600], "LF estimated from plan layouts: " + Object.entries(CAB).map(([k, v]) => `${k} ${v}`).join(" · "));
   add("Carpentry", "Interior doors, casing & hardware (D07/D08/D09/D18)", (meta.schedule && meta.schedule.intDoors) || 36, "door", [1400, 2000, 3000], `door schedule: 36 · model places ${Q.intDoors} from the plan door tags`);
   add("Carpentry", "Base, casing, built-ins (per living SF)", living, "sf", [6, 9, 14], "", true);
   add("Carpentry", "Stair · 20 risers, wood treads, 34\" rail", 1, "ls", [25000, 40000, 65000], "sheet 3", true);
@@ -57,8 +62,8 @@ export function lineItems(Q, meta, opt) {
   add("Envelope", "Wall insulation", Math.round(Q.battSF), "sf", [1.3, 1.8, 2.6]);
   // 08 · Openings
   const sch = meta.schedule || {};
-  add("Openings", "Steel-look aluminum windows · 66 units (window schedule)", sch.windowSF || Math.round(Q.windowSF), "sf", [110, 140, 200], `schedule ${sch.windowSF} SF · model measures ${Math.round(Q.windowSF)} SF / ${Q.windowUnits} units`);
-  add("Openings", "Storefront / multi-slide walls · SF01–SF09 (storefront schedule)", sch.storefrontSF || Math.round(Q.storefrontSF), "sf", [135, 175, 250], `model finds ${Q.storefronts} of 9 · tariff-exposed (50% §232 on aluminum)`);
+  add("Openings", "Steel-look aluminum windows · 66 units (window schedule)", sch.windowSF || Math.round(Q.windowSF), "sf", [120, 150, 210], `schedule ${sch.windowSF} SF · model measures ${Math.round(Q.windowSF)} SF / ${Q.windowUnits} units`);
+  add("Openings", "Storefront / multi-slide walls · SF01–SF09 (storefront schedule)", sch.storefrontSF || Math.round(Q.storefrontSF), "sf", [145, 185, 260], `model finds ${Q.storefronts} of 9 · tariff-exposed (50% §232 on aluminum)`);
   add("Openings", "Exterior doors + hardware (D02/D04/D05)", sch.extDoors || Q.extDoors, "door", [4500, 7000, 11000], "door schedule · pivot entry is part of SF09");
   add("Openings", "Full-view glass garage doors 18'×8' (D01)", sch.garageDoors || 2, "ea", [9000, 12000, 16000]);
   // 09 · Finishes
@@ -72,6 +77,7 @@ export function lineItems(Q, meta, opt) {
   // 10/11 · Specialties & equipment
   add("Specialties", "Fireplaces (3 interior/patio + faux chimney)", 3, "ea", [8000, 12000, 20000]);
   add("Specialties", "Shower glass, mirrors, closet systems, safe-room door", 1, "ls", [45000, 70000, 110000], "", true);
+  add("Specialties", "Engineering, survey, permits & testing (structural, MEP, PT slab, energy)", 1, "ls", [40000, 60000, 90000], "by others per sheet 1 note 22 · Comal County / New Braunfels ETJ", true);
   add("Equipment", "Appliance package (48\" range, 48\" ref, DW, ice, bev, W/D ×2, grill)", 1, "ls", [85000, 120000, 180000], "", true);
   // MEP
   add("Plumbing", "Rough-in + set fixtures", Q.plumbingFixtures, "fixture", [1400, 1900, 2600], `${Math.round(Q.pipeLF.cold + Q.pipeLF.hot)} LF supply · ${Math.round(Q.pipeLF.dwv)} LF DWV modeled`);
@@ -97,7 +103,7 @@ const TAGS = [
   [/^Spray foam/, "foam", 5], [/^Wall insulation/, "batt", 5],
   [/^Steel-look aluminum windows/, "windows", 3], [/^Storefront/, "storefront", 3], [/^Exterior doors/, "extdoors", 3], [/^Full-view glass garage/, "garagedoors", 7],
   [/^Drywall/, "drywall", 6], [/^Paint/, "paint", 8], [/^Wide-plank white oak/, "woodfloor", 8], [/^Tile floors/, "tilefloor", 8], [/^Shower \/ tub/, "walltile", 8], [/^Countertops/, "counters", 8],
-  [/^Fireplaces/, "fireplaces", 4], [/^Shower glass/, "specialties", 8], [/^Appliance package/, "appliances", 8],
+  [/^Fireplaces/, "fireplaces", 4], [/^Shower glass/, "specialties", 8], [/^Engineering, survey/, "other", 0], [/^Appliance package/, "appliances", 8],
   [/^Rough-in \+ set/, "plumb", 4], [/^Fixtures & trim/, "plumbfix", 8], [/^Tankless WH/, "plumbmisc", 4],
   [/^Heat pumps/, "hvac", 4], [/^Service, rough/, "elec", 4], [/^Light fixtures/, "lights", 8], [/^Whole-house generator/, "generator", 9], [/^Low voltage/, "lowvolt", 4],
 ];

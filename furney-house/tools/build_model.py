@@ -12,7 +12,9 @@ model=dict(meta=dict(
     sf=dict(l1=7110,l2=2140,living=9250,balcony=94,carport=358,entry=77,garage=1136,patio1=1131,patio2=825,unconditioned=3620,covered=12870),
     windows=66, storefronts=9, doors=44, l2ffl=L2FFL,
     schedule=dict(windowUnits=66, windowSF=1002.5, storefronts=9, storefrontSF=979.5, storefrontLF=107.5,
-                  extDoors=6, garageDoors=2, intDoors=36, pivot=1)))
+                  extDoors=6, garageDoors=2, intDoors=36, pivot=1),
+    # sheet 2 impervious cover table
+    impervious=dict(drive=8637, flatwork=2078, garageSlab=1148, houseSlab=9495, total=21358)))
 # ---------- rooms ----------
 def clean_rooms(R,lvl):
     out=[];seen=set()
@@ -34,6 +36,41 @@ def clean_rooms(R,lvl):
         out.append(dict(lvl=lvl,name=nm.title().replace("'S","'s") if nm else '',finish=f,clg=r2(clg),vaulted=r['vaulted'],woodClg=r['woodClg'],poly=[[r2(x),r2(y)] for x,y in r['poly']][:-1],area=r['area']))
     return out
 rooms=clean_rooms(P['r1'],1)+clean_rooms(P['r2'],2)
+# ---- room corrections from the plan audit (12/02) ----
+from shapely.geometry import box as _box
+def _P(r): return Polygon(r['poly']).buffer(0)
+def _set(rm, g):
+    g=g.buffer(0)
+    if g.geom_type!='Polygon': g=max(getattr(g,'geoms',[g]),key=lambda q:q.area)
+    rm['poly']=[[r2(x),r2(y)] for x,y in g.exterior.coords][:-1]; rm['area']=round(g.area,1)
+def _find(name,lvl=1): return [r for r in rooms if r['lvl']==lvl and r['name']==name]
+# Great Room / Kitchen split at the 22'-0" trim opening (X≈8.3), not by label Voronoi
+_k=_find('Kitchen'); _g=_find('Great Room')
+if _k and _g:
+    U=unary_union([_P(r) for r in _k+_g])
+    main=max(_k,key=lambda r:r['area'])
+    _set(_g[0], U.intersection(_box(8.3,-100,200,100))); _set(main, U.intersection(_box(-200,-100,8.3,100)))
+    main['clg']=12.0
+    for r in _k:
+        if r is not main: rooms.remove(r)
+# Foyer: one room (a bogus 14' opening at Y 33.2 split it)
+_f=_find('Foyer'); _fu=[r for r in rooms if r['lvl']==1 and not r['name'] and _P(r).intersects(_box(12.6,27.3,26.6,38.9)) and _P(r).intersection(_box(12.6,27.3,26.6,38.9)).area>0.6*_P(r).area]
+if _f:  # sheet 3: foyer runs from the gallery opening (Y 27.3) to the SF09 entry wall (Y 38.9)
+    _set(_f[0], unary_union([_P(r) for r in _f+_fu]+[_box(12.6,27.3,26.6,38.9)])); _f[0]['vaulted']=True; _f[0]['woodClg']=True
+    for r in _fu: rooms.remove(r)
+for r in _find('Game Room'): r['name']='Game Room + Golf Sim'
+_m=_find('Mud Rm.')
+if _m:
+    g=_P(_m[0]); _set(_m[0], g.intersection(_box(-200,18,200,200)))
+    hall=g.intersection(_box(-200,-200,200,18))
+    if hall.area>20:
+        rooms.append(dict(lvl=1,name='Stair Hall',finish='wood',clg=11.0,vaulted=False,woodClg=False,poly=[],area=0)); _set(rooms[-1],hall)
+for r in rooms:
+    if r['lvl']==2 and not r['name'] and r['area']>300: r['name']='Landing / Hall'
+if not _find("Kid's Loft",2):
+    rooms.append(dict(lvl=2,name="Kid's Loft",finish='wood',clg=10.0,vaulted=False,woodClg=False,poly=[[-8.6,-14.4],[8.3,-14.4],[8.3,5.8],[-8.6,5.8]],area=round(16.9*20.2,1)))
+if not _find('Balcony',2):
+    rooms.append(dict(lvl=2,name='Balcony',finish='tile',clg=10.0,vaulted=False,woodClg=False,poly=[[-8.4,-21.3],[5.8,-21.3],[5.8,-14.4],[-8.4,-14.4]],area=round(14.2*6.9,1)))
 model['rooms']=rooms
 # ---------- footprints ----------
 def footprint(walls,gaps,close=1.2):
@@ -41,6 +78,7 @@ def footprint(walls,gaps,close=1.2):
     polys=[Polygon(g.exterior) for g in getattr(U,'geoms',[U]) if g.geom_type=='Polygon']
     return unary_union(polys)
 FP1=footprint(P['w1'],P['g1']); FP2=footprint(P['w2'],P['g2'])
+FP2=unary_union([FP2,_box(-8.6,-14.4,8.3,5.8)])  # Kid's Loft (audit 12/02)
 model['l2footprint']=[pts(g) for g in getattr(FP2,'geoms',[FP2]) if g.area>50]
 # ---------- walls ----------
 _rr=pickle.load(open('roofraw.pkl','rb'))
@@ -267,15 +305,38 @@ for o in ops:   # second, looser pass (gap next to a short stub that reads as a 
 print('door tags unassigned',UNASSIGNED)
 print('untagged envelope gaps',ENV_UNTAGGED)
 print('ops without host',sum(1 for o in ops if o['host']<0),[ (o['kind'],o['c']) for o in ops if o['host']<0][:8])
+# second floor has no free-standing columns: short stubs are wall pieces (e.g. beside the loft's north window)
+for w in walls:
+    if w['lvl']==2 and w['post'] and FP2.buffer(0.3).contains(Point(w['r'][0],w['r'][1])):  # balcony posts stay posts
+        cx,cy=w['r'][0],w['r'][1]
+        w['post']=False
+        if FP2B.distance(Point(cx,cy))<0.6:
+            w['ext']=True; w['mat']='siding' if cy<0 else 'stone'
+            inside=FP2.contains(Point(cx,cy+0.8)); w['n']=[0.0,-1.0] if inside else [0.0,1.0]
+for o in ops:
+    if o['host']<0:
+        best=None
+        for i,w in enumerate(walls):
+            if w['lvl']!=o['lvl'] or w['post']: continue
+            cx,cy,ux,uy,L,T=w['r']
+            if abs(ux*o['u'][0]+uy*o['u'][1])<0.9: continue
+            acr=abs(-(o['c'][0]-cx)*uy+(o['c'][1]-cy)*ux); al=abs((o['c'][0]-cx)*ux+(o['c'][1]-cy)*uy)-L/2-o['w']/2
+            if acr<0.5 and al<0.6 and (best is None or al<best[0]): best=(al,i)
+        if best: o['host']=best[1]
+# bogus 14' 'opening' through the foyer (no wall there on sheet 3) — audit 12/02
+ops=[o for o in ops if not (o['lvl']==1 and abs(o['c'][0]-19.63)<0.3 and abs(o['c'][1]-33.23)<0.3 and o['w']>12)]
 model['walls']=walls; model['openings']=ops
 model['doorTagsUnplaced']=[dict(lvl=a,tag=b,x=c,y=d,w=e) for a,b,c,d,e in UNASSIGNED]
 # ---------- garage (detached) ----------
 WG=P['wg']; UG=unary_union(WG); gb=UG.bounds
-GX0,GY0=-137.6,21.4
-def gtf(x,y): return (x-gb[0]+GX0, y-gb[1]+GY0)
+# Garage framing 21'-8" x 49'-11" (sheet 4). Placed from the 1"=60' site plan registered on the house outline:
+# framing X -136.66..-114.99, Y 20.61..70.53 (audit 12/02). Sheet-4 east wall fill stops 4" short; stretch it.
+GX0,GY0=-136.66,20.61
+GW=21.67; dW=GW-(gb[2]-gb[0]); gmid=(gb[0]+gb[2])/2
+def gtf(x,y): return (x-gb[0]+GX0+(dW if x>gmid else 0), y-gb[1]+GY0)
 gw=[]
 for w in WG:
-    q=affine_transform(w,[1,0,0,1,-gb[0]+GX0,-gb[1]+GY0])
+    q=affine_transform(w,[1,0,0,1,-gb[0]+GX0+(dW if w.centroid.x>gmid else 0),-gb[1]+GY0])
     cen,u,L,T=wall_info(q)
     gw.append(dict(poly=pts(q),h=10.0,mat='stone'))
 gops=[]
@@ -283,7 +344,12 @@ for g in P['gg']:
     c=gtf(*g['c'])
     k='garage' if g['w']>14 else ('door' if g['w']<4 else 'window')
     gops.append(dict(c=[r2(c[0]),r2(c[1])],u=list(g['u']),w=r2(g['w']),t=r2(g['t']),kind=k,head=8.0 if k!='window' else 7.0,sill=0 if k!='window' else 3.0,ext=True,glass=True))
-gx0,gy0,gx1,gy1=GX0,GY0,GX0+gb[2]-gb[0],GY0+gb[3]-gb[1]
+gx0,gy0,gx1,gy1=GX0,GY0,GX0+GW,GY0+gb[3]-gb[1]
+# north/south walls must span the full width after the stretch
+for w in gw:
+    xs=[p[0] for p in w['poly']]; ys=[p[1] for p in w['poly']]
+    if max(xs)-min(xs) > max(ys)-min(ys):
+        y0_,y1_=min(ys),max(ys); w['poly']=[[r2(gx0),y0_],[r2(gx1),y0_],[r2(gx1),y1_],[r2(gx0),y1_]]
 model['garage']=dict(walls=gw,openings=gops,bbox=[r2(gx0),r2(gy0),r2(gx1),r2(gy1)])
 print('garage bbox',model['garage']['bbox'],'ops',[(o['kind'],o['w']) for o in gops])
 # ---------- site from impervious plan (page 2) ----------
