@@ -85,7 +85,7 @@ export function lineItems(Q, meta, opt) {
   add("Plumbing", "Fixtures & trim allowance (luxury)", Q.plumbingFixtures, "fixture", [1200, 2000, 3500]);
   add("Plumbing", "Tankless WH, softener, recirc, gas piping", 1, "ls", [12000, 18000, 26000], `${Math.round(Q.pipeLF.gas)} LF gas modeled`);
   add("HVAC", "Heat pumps + air handlers + ductwork (4 systems)", Q.tons, "ton", [5000, 6200, 8000], `${Q.registers} registers · ${Math.round(Q.flexLF)} LF flex modeled`);
-  add("Electrical", "Service, rough & devices (per living SF)", living, "sf", [9, 12, 16], `${Q.elecDevices || 0} devices counted on sheets 9–10: ${E.cans} lights, ${E.recs} receptacles, ${E.switches} switches, ${E.fans} fans`);
+  add("Electrical", "Service, rough & devices (per living SF)", living, "sf", [9, 12, 16], `${Q.elecDevices || 0} devices counted on sheets 7 and 9–10 (house + detached garage): ${E.cans} lights, ${E.recs} receptacles, ${E.switches} switches, ${E.fans} fans`);
   add("Electrical", "Light fixtures allowance", 1, "ls", [45000, 75000, 120000], "", true);
   add("Electrical", "Whole-house generator (26–38 kW)", 1, "ea", [28000, 38000, 52000], "generator area at garage (sheet 4)");
   add("Electrical", "Low voltage · AV, security, lighting control", 1, "ls", [35000, 60000, 110000], "", true);

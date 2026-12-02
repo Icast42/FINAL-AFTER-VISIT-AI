@@ -74,7 +74,7 @@ The plans are vector PDFs, so `tools/` reads the geometry directly instead of tr
 | Sheets 9 and 10 | Electrical, from symbol signatures in the vector data |
 | Sheet 2 | Site: slab, driveway, flatwork and garage pad, from the impervious cover plan |
 
-The electrical layer is a typed transcription of every device on sheets 9–10 (680 devices: 199 recessed cans, 228 receptacles of 11 types, 136 switches incl. 3-/4-way, 17 fans, sconces, floods, pendants, strips, smoke/CO, TV/data), each at its mounting height, plus every lighting circuit as drawn.
+The electrical layer is a typed transcription of every device on sheets 9–10 and the detached-garage electrical plan on sheet 7. That is 709 devices: 212 recessed cans, 243 receptacles (including GFI/WP, EV plugs and garage-door-opener receptacles), 142 switches including 3- and 4-way, 17 fans, sconces, floods, garage LED panels, pendants, strips, smoke/CO and TV/data. Each sits at its mounting height, and every lighting circuit is drawn as on the sheets.
 
 ### Checks against the drawings (re-audited 12/02 against every dimension string, elevation and section)
 
@@ -117,6 +117,7 @@ Found and fixed:
   - Great-room built-ins and raised hearths
 - **Columns:** 17" stone column wraps at the patio, carport and balcony posts.
 - **Doors:** the D05 doors are solid, per the door schedule.
+- **Garage electrical (sheet 7)** was missing: 4 LED panels, 11 GFI receptacles, 2 EV plugs, 2 door-opener receptacles, 3 switches, the generator receptacle and disconnect, 5 wall lights and 2 floods. The 10'-0" garage ceiling was missing too.
 - **Exterior details:** tower metal panel; entry lanterns, eave floods and garage sconces; garage front siding bay.
 - **Interior stone:** both foyer walls and the great-room fireplace wall (sheet 2 perspectives, Section A).
 - **Wall heights:** interior walls now reach the highest ceiling beside them. They were stopping short of the 14' great room, the 12' kitchen and the 11' L2 landing.

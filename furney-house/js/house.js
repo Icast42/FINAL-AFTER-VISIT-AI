@@ -685,15 +685,20 @@ export function buildHouse(model, opts = {}) {
       else boxFaces(glow, glow, glow, glow, cx + n[0] * 0.04, cy + n[1] * 0.04, u, w - 0.2, dpt - 0.04, z - h / 2 - 0.02, z - h / 2 + 0.05, null);
     };
     for (const L of model.electrical) for (const d of L.devices || []) {
-      if (d.t !== "ext_light" && d.t !== "flood") continue;
+      if (L.garage || (d.t !== "ext_light" && d.t !== "flood")) continue;
       const hit = nearestExt(d.x, d.y, L.lvl); if (!hit || hit.d > 2.5) continue;
       const ven = hit.w.mat === "siding" ? VEN_SIDING : VEN_STONE, off = hit.w.r[5] / 2 + ven;
       const z = (L.lvl === 1 ? 0 : ffl2At(d.x, d.y)) + (d.aff || 7);
       lantern(hit.px + hit.w.n[0] * off, hit.py + hit.w.n[1] * off, d.t === "flood" ? Math.min(z, (roofAt(hit.px, hit.py, 7) ?? z + 1) - 0.9) : z, hit.w.n, d.t);
     }
-    // detached garage: a wall sconce each side of the south window (sheet 7 front elevation)
-    const gw = model.garage.openings.filter((o) => o.kind === "window").sort((a, b) => b.c[1] - a.c[1])[0];
-    if (gw) for (const sg of [-1, 1]) lantern(gw.c[0] + sg * (gw.w / 2 + 3.4), model.garage.bbox[3] + VEN_STONE + 0.02, -0.5 + 6.3, [0, 1], "sconce");
+    // detached garage fixtures from its electrical plan (sheet 7): walls are axis-aligned, outward normal by side
+    { const GB = model.garage.bbox;
+      for (const L of model.electrical) if (L.garage) for (const d of L.devices) {
+        if (d.t !== "ext_light" && d.t !== "flood") continue;
+        const n = d.y > GB[3] - 0.1 ? [0, 1] : d.y < GB[1] + 0.1 ? [0, -1] : d.x > GB[2] - 0.1 ? [1, 0] : [-1, 0];
+        const fx = n[0] ? (n[0] > 0 ? GB[2] : GB[0]) + n[0] * VEN_STONE : d.x, fy = n[1] ? (n[1] > 0 ? GB[3] : GB[1]) + n[1] * VEN_STONE : d.y;
+        lantern(fx + n[0] * 0.02, fy + n[1] * 0.02, d.z, n, d.t);
+      } }
     addMesh(G.exterior, lan.geo(), M.lantern, "Exterior light fixture · lantern / flood (sheets 5-7, 9)");
     addMesh(G.exterior, glow.geo(), M.lanternGlass, null, { cast: false });
   }
@@ -787,6 +792,10 @@ export function buildHouse(model, opts = {}) {
     addMesh(G.foundation, gs.geo(), M.slab, "Detached 4-car garage slab · 1,148 SF (sheet 2)");
     const ge = new Buf(); ge.quad(P(GB[0] + 0.5, GB[1] + 0.5, gz + 0.02), P(GB[2] - 0.5, GB[1] + 0.5, gz + 0.02), P(GB[2] - 0.5, GB[3] - 0.5, gz + 0.02), P(GB[0] + 0.5, GB[3] - 0.5, gz + 0.02), [0, 0], [1, 0], [1, 1], [0, 1], V3(0, 1, 0));
     addMesh(G.interior, ge.geo(), M.epoxy, "Garage · epoxy floor · 10'-0\" clg");
+    const gc = new Buf(), cz = Math.min(GT, gz + 10.0) - 0.05; // 10'-0" flat gypsum ceiling at the plate (sheets 4, 7)
+    gc.quad(P(GB[0] + 0.25, GB[1] + 0.25, cz), P(GB[2] - 0.25, GB[1] + 0.25, cz), P(GB[2] - 0.25, GB[3] - 0.25, cz), P(GB[0] + 0.25, GB[3] - 0.25, cz), [0, 0], [1, 0], [1, 1], [0, 1], V3(0, -1, 0));
+    addMesh(G.drywall, gc.geo(), M.ceil, "Garage ceiling · gypsum board, 10'-0\" (sheets 4, 7)", { cast: false });
+    Q.ceilingSF += (GB[2] - GB[0]) * (GB[3] - GB[1]);
     Q.slabSF += (GB[2] - GB[0]) * (GB[3] - GB[1]);
   }
 
@@ -1492,7 +1501,7 @@ function buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, RT) {
       segs.push(x0, z, y0, x1, z, y1); Q.wireLF += Math.hypot(x1 - x0, y1 - y0);
     }
     for (const d of L.devices || []) {
-      const z = d.aff == null ? clg(d.x, d.y) : bAt(d.x, d.y) + d.aff;
+      const z = d.z != null ? d.z : d.aff == null ? clg(d.x, d.y) : bAt(d.x, d.y) + d.aff;
       const rot = d.o === "h" ? 0 : d.o === "v" ? Math.PI / 2 : 0;
       (byType[d.t] = byType[d.t] || []).push([d.x, z, d.y, rot, d]);
       const k = KIND(d.t); if (k) counts[k]++;
@@ -1501,10 +1510,10 @@ function buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, RT) {
       if (d.t === "fan") counts.fans++; else if (d.t === "smoke" || d.t === "smoke_co") counts.smoke++; else if (d.t === "exhaust") counts.exhaust++;
       else if (d.t === "ucl") counts.ucl++; else if (d.t === "toekick") counts.toekick++;
       else if (["pendant", "chandelier", "linear"].includes(d.t)) counts.pendants++;
-      else if (["sconce", "ext_light", "flood"].includes(d.t)) counts.lights++;
+      else if (["sconce", "ext_light", "flood", "panel24"].includes(d.t)) counts.lights++;
       else if (d.t === "tv_data") counts.lowv++;
       // switch legs: a riser from wall switches up to the circuits above the ceiling
-      if (KIND(d.t) === "switches") segs.push(d.x, z, d.y, d.x, clg(d.x, d.y) + 0.25, d.y);
+      if (KIND(d.t) === "switches") segs.push(d.x, z, d.y, d.x, L.garage ? 9.15 : clg(d.x, d.y) + 0.25, d.y);
     }
   }
   const mat = new LineMaterial({ color: 0xff5a3c, linewidth: 2.4, transparent: true, opacity: 0.95, dashed: false });
@@ -1532,6 +1541,8 @@ function buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, RT) {
   inst(["sconce", "ext_light"], new THREE.BoxGeometry(0.5, 0.8, 0.5), lamp, "Wall sconce / exterior wall light (sheets 9–10)");
   inst(["flood"], new THREE.BoxGeometry(0.9, 0.5, 0.6), lamp, LABEL.flood);
   inst(["ucl", "toekick"], new THREE.BoxGeometry(1, 0.06, 0.12), lamp, "Under-cabinet / toe-kick LED strip (sheets 9–10)", (d, v) => { const len = d.len || 1; if (d.dir === "v") v.set(0.12, 1, len / 0.12); else v.set(len, 1, 1); });
+  inst(["panel24"], new THREE.BoxGeometry(1, 0.12, 1), lamp, "2'x4' LED panel (garage, sheet 7)", (d, v) => (d.dir === "v" ? v.set(2, 1, 4) : v.set(4, 1, 2)));
+  inst(["rec_ev"], new THREE.BoxGeometry(0.45, 0.55, 0.3), M.panel, "EV charger receptacle · 240V (garage, sheet 7)");
   inst(["linear"], new THREE.BoxGeometry(1, 0.3, 0.4), lamp, "Linear fixture (great room)", (d, v) => v.set(d.dir === "v" ? 0.4 : d.len || 4, 1, d.dir === "v" ? (d.len || 4) / 0.4 : 1));
   // ceiling fans and hanging fixtures
   for (const [x, z, y] of byType.fan || []) {

@@ -554,7 +554,25 @@ def elec(pg,cc_file,dx,dy,lvl,region):
     return dict(lvl=lvl,cans=cans,recs=recs,switches=switches,wires=wires,labels=labels,devices=devices)
 E1=elec(9,'cc9.json',97.8,62.7,1,pymupdf.Rect(300,100,3350,2250))
 E2=elec(10,'cc10.json',268.2+1126.3,292.44+14.1,2,pymupdf.Rect(2300,900,3420,2200))
-model['electrical']=[E1,E2]
+# Detached garage electrical plan (sheet 7, 02): same orientation as sheet 4, framing 21'-8" x 49'-11" registered on
+# the model garage (pt = 18*ft + (470.9+136.66*18, 1220.9-20.61*18)). Read off a 1-ft grid crop; z is absolute (garage
+# slab at -0.5', plate at +9.5').
+GZ=-0.5
+def gd(t,x,y,aff=None,note='',**k):
+    d=dict(t=t,x=x,y=y,aff=None,z=round(GZ+aff,2) if aff is not None else round(GZ+9.4,2),note=note); d.update(k); return d
+EG=dict(lvl=1,garage=True,wires=[],devices=[
+  gd('panel24',-127.6,25.1,None,'2x4 LED',dir='h'),gd('panel24',-129.6,35.0,None,'2x4 LED',dir='v'),gd('panel24',-129.6,48.0,None,'2x4 LED',dir='v'),gd('panel24',-129.6,62.0,None,'2x4 LED',dir='v'),
+  gd('rec_gfi',-133.8,21.1,1.33),gd('rec_gfi',-121.0,21.1,1.33),gd('rec_gfi',-115.8,22.8,1.33),
+  gd('rec_gfi',-135.9,26.1,1.33),gd('rec_gfi',-135.9,38.3,1.33),gd('rec_gfi',-135.9,52.6,1.33),gd('rec_gfi',-135.9,64.7,1.33),
+  gd('rec_gfi',-132.3,70.3,1.33),gd('rec_gfi',-119.3,70.3,1.33),
+  gd('rec_ev',-135.9,39.3,2.0,'EV plug (240V)'),gd('rec_ev',-135.9,63.7,2.0,'EV plug (240V)'),
+  gd('rec',-115.6,47.6,9.0,'G.D.O. receptacle'),gd('rec',-115.6,67.7,9.0,'G.D.O. receptacle'),
+  gd('switch',-115.7,27.6,4.0),gd('switch',-115.7,28.0,4.0),gd('switch',-115.7,28.4,4.0),
+  gd('rec_wp',-125.5,19.6,1.5,'WP/GFI at generator pad'),gd('rec_220',-124.5,19.6,4.0,'Generator transfer / disconnect'),
+  gd('ext_light',-133.4,71.4,6.3),gd('ext_light',-119.4,71.4,6.3),
+  gd('ext_light',-114.1,29.2,7.0),gd('ext_light',-114.1,48.4,7.0),gd('ext_light',-114.1,69.3,7.0),
+  gd('flood',-137.4,20.2,9.0),gd('flood',-137.4,70.9,9.0)])
+model['electrical']=[E1,E2,EG]
 # ---------- plumbing fixtures (positions read from sheet 3/4 at 1/4" scale) ----------
 F=[]
 def fx(t,lvl,x,y,label,**k): F.append(dict(t=t,lvl=lvl,x=x,y=y,label=label,**k))
