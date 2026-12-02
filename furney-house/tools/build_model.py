@@ -116,20 +116,25 @@ def room_at(x,y,lvl):
         if r['lvl']==lvl and Polygon(r['poly']).contains(Point(x,y)): return r
     return None
 def siding_rule(lvl,cx,cy,n):
+    # Stone vs vertical wood siding per face, read off the four elevations (sheets 5-6, re-audited 12/02 with
+    # material-coded orthographic renders laid over each sheet).
     nx,ny=n
     south=ny>0.7; north=ny<-0.7; east=nx>0.7; west=nx<-0.7
     if lvl==2:
-        if north and -37.8<cx<-21: return 'stone'   # bedroom 3 rear gable wall (sheet 6)
-        if west: return 'siding'                    # media room / upper west faces (sheet 5 left elev.)
-        if east: return 'siding' if cy<0 else 'stone'   # sheet 6 right elev.
-        if south: return 'siding' if -10.6<cx<7.4 else 'stone'  # tower = siding, rest of L2 front = stone (sheet 5)
+        if north: return 'stone' if (-37.8<cx<-22.0) or (-8.7<cx<5.9) else 'siding'   # Bed 3 gable + kid's-loft balcony wall
+        if west: return 'siding' if (-13.8<cy<16.6) or cy>23.5 else 'stone'   # media-room wall under the metal shed + tower side; Bed 3 + stair hall stone
+        if east: return 'siding' if cy>8.5 else 'stone'           # tower side siding; loft / Bed 3 east faces stone
+        if south: return 'siding' if (-9.4<cx<7.4) or (-46.5<cx<-36.4) else 'stone'   # tower (x -9.3..6.1 on sheet 5) + media-room front
         return 'siding'
     if south and -10.6<cx<7.4: return 'siding'      # tower
-    if south and 7.2<cx<14.5: return 'siding'
-    if south and 50.5<cx<71: return 'siding'        # primary bath/closet wing front
-    if north and 49<cx<71: return 'siding'          # primary bath rear
+    if south and 7.2<cx<14.5: return 'siding'       # shed west of the entry
+    if south and 27.6<cx<33.6: return 'siding'      # shed east of the entry (bay between entry and study gables)
+    if south and 50.5<cx<66.7: return 'siding'      # primary bath/closet wing front (steam bump-out is stone)
+    if north and 49<cx<66.7: return 'siding'        # primary bath rear
     if north and 28<cx<34.5: return 'siding'
-    if east and cx>66 and -1<cy<17: return 'siding'
+    if north and -23.0<cx<-9.6: return 'siding'     # den rear incl. the storefront's header (sheet 6)
+    if north and 5.5<cx<9.8: return 'siding'        # strip beside the great-room doors (sheet 6)
+    if east and cx>65.5 and 15.8<cy<28: return 'siding'   # primary bath east wall + gable (sheet 6 right elev.)
     return 'stone'
 walls=[]
 def add_walls(W,G,lvl,FP,Ulist):
@@ -372,8 +377,24 @@ for w in walls:
         cx,cy=w['r'][0],w['r'][1]
         w['post']=False
         if FP2B.distance(Point(cx,cy))<0.6:
-            w['ext']=True; w['mat']='siding' if cy<0 else 'stone'
+            w['ext']=True
             inside=FP2.contains(Point(cx,cy+0.8)); w['n']=[0.0,-1.0] if inside else [0.0,1.0]
+            w['mat']=siding_rule(2,cx,cy,w['n'])
+# Bedroom 4 north wall: the callout is three 3'-0" x 6'-0" units @ 8'-0" HDR (CSMT/DL + FG/DL + CSMT/DL, sheet 4);
+# only the west unit was matched, leaving a 6' hole in the rear wall (watertightness check 12/02).
+# One mulled 9' rough opening (three units), like the other mulled callouts.
+if not any(o['lvl']==2 and abs(o['c'][1]+21.46)<0.4 and -16.4<o['c'][0]<-10.4 for o in ops):
+    ops=[o for o in ops if not (o['lvl']==2 and abs(o['c'][1]+21.46)<0.4 and abs(o['c'][0]+17.89)<0.3)]
+    ops.append(dict(lvl=2,c=[-14.89,-21.46],u=[1.0,0.0],w=9.0,t=0.5,ext=True,kind='window',head=8.0,sill=2.0,panes=3,sdl=True,op='csmt',host=-1))
+# D05 (outdoor storage closet, water-softener closet) is a plain single swing door per the door schedule (sheet 1)
+for o in ops:
+    if o.get('tag')=='D05': o['glass']=False
+# finished column wraps drawn around the 6" posts (1.08 pt squares on sheets 3-4): patio, carport, balcony, hearth
+COLS=[(1,32.47,5.09,1.33,1.42),(1,32.47,12.35,1.33,1.42),(1,5.7,-21.04,1.42,1.41),(1,35.22,-21.04,1.42,1.41),(1,52.23,-21.04,1.41,1.41),(1,-54.78,41.99,1.42,1.42),(2,5.7,-21.04,1.41,1.42)]
+for lv,cxc,cyc,sx,sy in COLS:
+    for w in walls:
+        if w['lvl']==lv and abs(w['r'][0]-cxc)<0.35 and abs(w['r'][1]-cyc)<0.35 and w['r'][4]<2.6:
+            w['r'][0],w['r'][1]=cxc,cyc; w['r'][2],w['r'][3]=1.0,0.0; w['r'][4],w['r'][5]=sx,sy; w['t']=sy; w['col']=True; w['post']=True; w['mat']='stone'
 for o in ops:
     if o['host']<0:
         best=None
@@ -440,6 +461,8 @@ site['pool']=dict(water=[[-4.5,-47.1],[25.4,-47.1],[25.4,-41.1],[31.5,-41.1],[31
                   coping=[[-5.5,-48.1],[25.5,-48.1],[25.5,-41.1],[32.5,-41.1],[32.5,-31.1],[-5.5,-31.1]],
                   spa=dict(inner=[26.5,-50.1,34.5,-42.1],outer=[25.5,-51.1,35.5,-41.1]))
 site['deck']=[[-21.6,-22.7],[39.7,-22.7],[39.7,-22.0],[52.9,-21.0],[57.3,-21.0],[57.3,-36.4],[43.8,-36.4],[43.8,-59.5],[22.1,-59.5],[22.1,-55.1],[-21.6,-55.1]]
+import site_terrain
+site['terrain']=site_terrain.build()   # existing grade from the sheet 2 contours (z relative to FF)
 model['site']=site
 pickle.dump(model,open('model_partial.pkl','wb'))
 print('walls',len(walls),'ext',sum(w['ext'] for w in walls),'posts',sum(w['post'] for w in walls),'ops',len(ops))

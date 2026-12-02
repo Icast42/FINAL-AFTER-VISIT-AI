@@ -118,6 +118,9 @@ function makeMaterials() {
     poolTile: std({ color: 0x2a8fb3, roughness: 0.3 }),
     beam: std({ map: TX.planks({ base: "#9b7149", board: 12, len: 20, seed: 13, ft: [8, 8], dark: 0.05 }), roughness: 0.65 }),
     frame: std({ color: 0x15171a, roughness: 0.45, metalness: 0.6 }),
+    metalPanel: std({ color: 0x2a2d31, roughness: 0.5, metalness: 0.55 }),
+    lantern: std({ color: 0x1a1b1d, roughness: 0.5, metalness: 0.6 }),
+    lanternGlass: std({ color: 0xfff1d0, emissive: 0xffc870, emissiveIntensity: 0.9, roughness: 0.3 }),
     glass: new THREE.MeshPhysicalMaterial({ color: 0x8fa9b8, roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false }),
     frost: std({ color: 0xc9d3d9, roughness: 0.35, metalness: 0.2, transparent: true, opacity: 0.75 }),
     door: std({ map: TX.planks({ base: "#a77e55", board: 6, len: 8, seed: 17, ft: [4, 8], dark: 0.08 }), roughness: 0.6 }),
@@ -331,7 +334,9 @@ export function buildHouse(model, opts = {}) {
     const [cx, cy, ux, uy, L, T] = w.r;
     const base = wallBase(w);
     if (w.post) { // patio posts / columns
-      const top = Math.max(base + 11, (roofAt(cx, cy, base + 7) ?? base + 11) - 0.3);
+      // up to the lowest roof over any corner of the column (a sloped roof falls across a 17" wrap)
+      const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => roofAt(cx + (a * L / 2) * ux - (b * T / 2) * uy, cy + (a * L / 2) * uy + (b * T / 2) * ux, base + 7)).filter((z) => z != null);
+      const top = Math.max(base + 11, (corners.length ? Math.min(...corners) : base + 11.3) - 0.35);
       boxFaces(B.stone, B.stone, B.stone, B.cap, cx, cy, [ux, uy], L, T, base, top, null);
       boxFaces(B.stone, null, null, null, cx, cy, [-uy, ux], T, L, base, top, null);
       boxFaces(null, null, B.stone, null, cx, cy, [-uy, ux], T, L, base, top, null);
@@ -444,7 +449,10 @@ export function buildHouse(model, opts = {}) {
     const w = o.host >= 0 ? walls[o.host] : null;
     const lvl = o.lvl, base = o.host >= 0 ? wallBase(walls[o.host]) : baseAt(lvl, o.c[0], o.c[1]);
     const ext = o.ext;
-    const host0 = w || { lvl, ext, h: lvl === 1 ? 12 : 10, mat: "stone", n: null };
+    // no host wall: borrow geometry from the opening and cladding/facing from the nearest wall in line with it
+    const inLine = w ? null : walls.filter((q) => q.lvl === lvl && q.ext && !q.post && Math.abs(q.r[2] * o.u[0] + q.r[3] * o.u[1]) > 0.9 && Math.abs(-(o.c[0] - q.r[0]) * q.r[3] + (o.c[1] - q.r[1]) * q.r[2]) < 0.6)
+      .sort((a, b) => Math.abs((o.c[0] - a.r[0]) * a.r[2] + (o.c[1] - a.r[1]) * a.r[3]) - Math.abs((o.c[0] - b.r[0]) * b.r[2] + (o.c[1] - b.r[1]) * b.r[3]))[0];
+    const host0 = w || { lvl, ext, h: inLine ? inLine.h : lvl === 1 ? 12 : 10, mat: inLine ? inLine.mat : "stone", n: inLine ? inLine.n : null, r: [o.c[0], o.c[1], o.u[0], o.u[1], o.w, o.t || 0.5] };
     let host = ext && !host0.ext ? { ...host0, ext: true, mat: "stone" } : host0;
     if (ext && !host.n) {
       const nr = [-o.u[1], o.u[0]], side = (sg) => [o.c[0] + nr[0] * sg * 1.5, o.c[1] + nr[1] * sg * 1.5];
@@ -600,10 +608,75 @@ export function buildHouse(model, opts = {}) {
   }
   for (const w of model.garage.walls) void w;
 
-  let garageTop = null;
+  let garageTop = null, garageBay = null;
+  /* ---- metal panel between stacked windows (front tower: METAL PANEL between the 1st- and 2nd-floor units, sheet 5) ---- */
+  {
+    const mp = new Buf();
+    for (const o2 of model.openings) {
+      if (o2.lvl !== 2 || !o2.ext || o2.kind !== "window") continue;
+      const o1 = model.openings.find((q) => q.lvl === 1 && q.ext && q.kind === "window" && Math.hypot(q.c[0] - o2.c[0], q.c[1] - o2.c[1]) < 0.4 && Math.abs(q.w - o2.w) < 0.3);
+      if (!o1 || o1.host < 0) continue;
+      const w1 = walls[o1.host]; if (!w1.n) continue;
+      const ven = w1.mat === "siding" ? VEN_SIDING : VEN_STONE, d = w1.r[5] / 2 + ven + 0.03;
+      const z0 = o1.head, z1 = ffl2At(o2.c[0], o2.c[1]) + (o2.sill || 0);
+      if (z1 - z0 < 0.5) continue;
+      const u = o1.u, fx = o1.c[0] + w1.n[0] * d, fy = o1.c[1] + w1.n[1] * d;
+      const a = [fx - u[0] * o1.w / 2, fy - u[1] * o1.w / 2], b = [fx + u[0] * o1.w / 2, fy + u[1] * o1.w / 2];
+      mp.quad(P(a[0], a[1], z0), P(b[0], b[1], z0), P(b[0], b[1], z1), P(a[0], a[1], z1), [0, z0], [o1.w, z0], [o1.w, z1], [0, z1], V3(w1.n[0], 0, w1.n[1]));
+    }
+    addMesh(G.exterior, mp.geo(), M.metalPanel, "Metal panel between tower windows (sheet 5)");
+  }
+
+  /* ---- exterior light fixtures that show on the elevations: entry lanterns, eave floods, garage sconces ---- */
+  {
+    const lan = new Buf(), glow = new Buf();
+    const nearestExt = (x, y, lvl) => {
+      let best = null;
+      for (const w of walls) {
+        if (!w.ext || w.post || w.lvl !== lvl || !w.n) continue;
+        const [cx, cy, ux, uy, L, T] = w.r;
+        const al = (x - cx) * ux + (y - cy) * uy, ac = -(x - cx) * uy + (y - cy) * ux;
+        if (Math.abs(al) > L / 2 + 0.5) continue;
+        const d = Math.abs(ac); if (!best || d < best.d) best = { d, w, px: cx + ux * al, py: cy + uy * al };
+      }
+      return best;
+    };
+    const lantern = (x, y, z, n, kind) => {
+      const [w, h, dpt] = kind === "flood" ? [0.9, 0.45, 0.6] : [0.55, 1.05, 0.5];
+      const cx = x + n[0] * dpt / 2, cy = y + n[1] * dpt / 2, u = [-n[1], n[0]];
+      boxFaces(lan, lan, lan, lan, cx, cy, u, w, dpt, z - h / 2, z + h / 2, null);
+      if (kind !== "flood") boxFaces(glow, glow, glow, glow, cx, cy, u, w - 0.14, dpt + 0.02, z - h / 2 + 0.12, z + h / 2 - 0.16, null);
+      else boxFaces(glow, glow, glow, glow, cx + n[0] * 0.04, cy + n[1] * 0.04, u, w - 0.2, dpt - 0.04, z - h / 2 - 0.02, z - h / 2 + 0.05, null);
+    };
+    for (const L of model.electrical) for (const d of L.devices || []) {
+      if (d.t !== "ext_light" && d.t !== "flood") continue;
+      const hit = nearestExt(d.x, d.y, L.lvl); if (!hit || hit.d > 2.5) continue;
+      const ven = hit.w.mat === "siding" ? VEN_SIDING : VEN_STONE, off = hit.w.r[5] / 2 + ven;
+      const z = (L.lvl === 1 ? 0 : ffl2At(d.x, d.y)) + (d.aff || 7);
+      lantern(hit.px + hit.w.n[0] * off, hit.py + hit.w.n[1] * off, d.t === "flood" ? Math.min(z, (roofAt(hit.px, hit.py, 7) ?? z + 1) - 0.9) : z, hit.w.n, d.t);
+    }
+    // detached garage: a wall sconce each side of the south window (sheet 7 front elevation)
+    const gw = model.garage.openings.filter((o) => o.kind === "window").sort((a, b) => b.c[1] - a.c[1])[0];
+    if (gw) for (const sg of [-1, 1]) lantern(gw.c[0] + sg * (gw.w / 2 + 3.4), model.garage.bbox[3] + VEN_STONE + 0.02, -0.5 + 6.3, [0, 1], "sconce");
+    addMesh(G.exterior, lan.geo(), M.lantern, "Exterior light fixture · lantern / flood (sheets 5-7, 9)");
+    addMesh(G.exterior, glow.geo(), M.lanternGlass, null, { cast: false });
+  }
+
   /* ---- detached garage (sheet 4 plan: wall pieces already split around every opening) ---- */
   {
     const GB = model.garage.bbox, gz = -0.5, PLATE = gz + 10.0, gcx = (GB[0] + GB[2]) / 2, gcy = (GB[1] + GB[3]) / 2;
+    const gSouthWin = model.garage.openings.filter((o) => o.kind === "window").sort((a, b) => b.c[1] - a.c[1])[0];
+    const BAY = gSouthWin ? [gSouthWin.c[0] - gSouthWin.w / 2 - 1.5, gSouthWin.c[0] + gSouthWin.w / 2 + 1.5] : null;
+    garageBay = BAY;
+    const southFace = (x0, x1, yF, z0, z1) => { // outer face of the south wall, split into stone | siding bay | stone
+      const cuts = [x0, x1]; if (BAY) for (const b of BAY) if (b > x0 && b < x1) cuts.push(b);
+      cuts.sort((p, q) => p - q);
+      for (let i = 0; i < cuts.length - 1; i++) {
+        const a = cuts[i], b = cuts[i + 1], mid = (a + b) / 2, buf = BAY && mid > BAY[0] && mid < BAY[1] ? B.siding : B.stone;
+        buf.quad(P(a, yF, z0), P(b, yF, z0), P(b, yF, z1), P(a, yF, z1), [a, z0], [b, z0], [b, z1], [a, z1], V3(0, 0, 1));
+        if (buf === B.siding) Q.sidingSF += (b - a) * (z1 - z0);
+      }
+    };
     const GR = roofs.find((r) => r.id === "Garage");
     const GT = GR ? Math.min(PLATE, Math.min(roofZ(GR, GB[0] - VEN_STONE, gcy) ?? PLATE, roofZ(GR, GB[2] + VEN_STONE, gcy) ?? PLATE) - 0.12) : PLATE; // cladding top
     garageTop = GT; // the gable-end triangles start where the walls stop
@@ -617,7 +690,9 @@ export function buildHouse(model, opts = {}) {
       const a0 = horiz ? x0 : y0, a1 = horiz ? x1 : y1, lo = horiz ? GB[0] : GB[1], hi = horiz ? GB[2] : GB[3];
       const s0 = Math.abs(a0 - lo) < 0.05 ? -L / 2 - VEN_STONE : -L / 2, s1 = Math.abs(a1 - hi) < 0.05 ? L / 2 + VEN_STONE : L / 2;
       const t = (s0 + s1) / 2, len = s1 - s0;
-      boxFaces(null, B.stone, B.dry, B.cap, cx + u[0] * t + outN[0] * VEN_STONE / 2, cy + u[1] * t + outN[1] * VEN_STONE / 2, u, len, T + VEN_STONE, gz, GT, outN, true, B.stone); // stone returns at corners and jambs
+      const southW = horiz && outN[1] > 0;
+      boxFaces(null, southW ? null : B.stone, B.dry, B.cap, cx + u[0] * t + outN[0] * VEN_STONE / 2, cy + u[1] * t + outN[1] * VEN_STONE / 2, u, len, T + VEN_STONE, gz, GT, outN, true, B.stone); // stone returns at corners and jambs
+      if (southW) southFace(cx + t - len / 2, cx + t + len / 2, cy + T / 2 + VEN_STONE, gz, GT);
       Q.stoneSF += len * 10.0; Q.extWallLF += L;
       for (let s = -L / 2 + 0.06; s <= L / 2 - 0.05; s += 4 / 3) studInst.push([cx + u[0] * s, cy + u[1] * s, gz + 0.13, PLATE - 0.38, u[0], u[1], 0.46]);
       studInst.push([cx + u[0] * (L / 2 - 0.06), cy + u[1] * (L / 2 - 0.06), gz + 0.13, PLATE - 0.38, u[0], u[1], 0.46]);
@@ -627,8 +702,9 @@ export function buildHouse(model, opts = {}) {
       const u = o.u, horiz = Math.abs(u[0]) > 0.9, outN = outOf(horiz, o.c[0], o.c[1]), T = o.t || 0.33; // the wall thickness on sheet 4
       const cx = o.c[0], cy = o.c[1], head = gz + o.head, sill = gz + (o.sill || 0);
       const vx = cx + outN[0] * VEN_STONE / 2, vy = cy + outN[1] * VEN_STONE / 2;
-      if (GT > head + 0.05) boxFaces(null, B.stone, B.dry, B.cap, vx, vy, u, o.w, T + VEN_STONE, head, GT, outN);
-      if (sill > gz + 0.05) boxFaces(null, B.stone, B.dry, B.cap, vx, vy, u, o.w, T + VEN_STONE, gz, sill, outN);
+      const southO = horiz && outN[1] > 0, yO = cy + T / 2 + VEN_STONE;
+      if (GT > head + 0.05) { boxFaces(null, southO ? null : B.stone, B.dry, B.cap, vx, vy, u, o.w, T + VEN_STONE, head, GT, outN); if (southO) southFace(cx - o.w / 2, cx + o.w / 2, yO, head, GT); }
+      if (sill > gz + 0.05) { boxFaces(null, southO ? null : B.stone, B.dry, B.cap, vx, vy, u, o.w, T + VEN_STONE, gz, sill, outN); if (southO) southFace(cx - o.w / 2, cx + o.w / 2, yO, gz, sill); }
       Q.stoneSF += o.w * (GT - head + (sill - gz));
       // framing around the opening: header, king + jack studs, rough sill
       headerInst.push([cx, cy, head + 0.45, o.w + 0.5, u[0], u[1], 0.46, 0.9]); Q.headers++;
@@ -768,9 +844,16 @@ export function buildHouse(model, opts = {}) {
             const ven = e.mat === "siding" ? VEN_SIDING : VEN_STONE;
             const yy = e.side === "s" ? r.y1 - 1.2 + ven : r.y0 + 1.2 - ven, zb = r.id === "Garage" ? garageTop ?? -0.5 + 10.0 : zW + k * 1.2;
             const d = Math.max(0.5, (r.zr - 0.12 - zb) / k), zt = r.zr - 0.12;
-            const bf = e.mat === "siding" ? B2.siding : B2.stone, nz = V3(0, 0, e.side === "s" ? 1 : -1);
-            bf.tri(P(r.ridge - d, yy, zb), P(r.ridge + d, yy, zb), P(r.ridge, yy, zt), [r.ridge - d, zb], [r.ridge + d, zb], [r.ridge, zt], nz);
-            bf.tri(P(r.ridge - d, yy, zb), P(r.ridge + d, yy, zb), P(r.ridge, yy, zt), [r.ridge - d, zb], [r.ridge + d, zb], [r.ridge, zt], nz.clone().negate());
+            const nz = V3(0, 0, e.side === "s" ? 1 : -1);
+            const bay = r.id === "Garage" && e.side === "s" ? garageBay : null;
+            const zAt = (x) => zb + (zt - zb) * Math.max(0, 1 - Math.abs(x - r.ridge) / d);
+            const xs = [r.ridge - d, r.ridge, r.ridge + d]; if (bay) for (const b of bay) if (b > r.ridge - d && b < r.ridge + d) xs.push(b);
+            xs.sort((p, q) => p - q);
+            for (let i = 0; i < xs.length - 1; i++) {
+              const a = xs[i], b = xs[i + 1], mid = (a + b) / 2;
+              const bf = bay ? (mid > bay[0] && mid < bay[1] ? B2.siding : B2.stone) : e.mat === "siding" ? B2.siding : B2.stone;
+              for (const n2 of [nz, nz.clone().negate()]) bf.quad(P(a, yy, zb), P(b, yy, zb), P(b, yy, zAt(b)), P(a, yy, zAt(a)), [a, zb], [b, zb], [b, zAt(b)], [a, zAt(a)], n2);
+            }
             if (e.mat === "siding") Q.sidingSF += d * (zt - zb); else Q.stoneSF += d * (zt - zb);
           }
         }
@@ -803,7 +886,26 @@ export function buildHouse(model, opts = {}) {
     for (const r0 of roofs) {
       if (r0.type !== "gable" || r0.ends) continue;
       const r = { ...r0, zr: r0.zr - 0.17 }, k = r.pitch / 12, OH = 1.0;
-      const clad = r0.zr > 24 ? B2.siding : B2.stone;
+      // L2 main gable ends are stone on both elevations (sheets 5-6); other upper gables siding, lower ones stone
+      const CLAD = { "L2 main": "stone", "Primary bath": "siding", "Bed 3 gable": "stone", "Great room": "stone" };
+      const clad = (CLAD[r0.id] || (r0.zr > 24 ? "siding" : "stone")) === "siding" ? B2.siding : B2.stone;
+      const pu = r.axis === "x" ? [0, 1] : [1, 0];
+      const wallCloses = (x, y, top) => { // an exterior wall right there already rises to this roof: no infill
+        for (const w of walls) {
+          if (!w.ext || w.post) continue;
+          const [cx, cy, ux, uy, L] = w.r;
+          if (Math.abs(ux * pu[0] + uy * pu[1]) < 0.9) continue;
+          const al = Math.abs((x - cx) * ux + (y - cy) * uy), ac = Math.abs(-(x - cx) * uy + (y - cy) * ux);
+          if (al > L / 2 + 0.3 || ac > 1.7) continue;
+          if (wallTop(w, cx + (x - cx) * Math.abs(ux), cy + (y - cy) * Math.abs(uy)) >= top - 1.2) return true;
+        }
+        for (const o of model.openings) { // a window/door in that wall line closes it too (its header fill runs to the roof)
+          if (!o.ext || Math.abs(o.u[0] * pu[0] + o.u[1] * pu[1]) < 0.9) continue;
+          const al = Math.abs((x - o.c[0]) * o.u[0] + (y - o.c[1]) * o.u[1]), ac = Math.abs(-(x - o.c[0]) * o.u[1] + (y - o.c[1]) * o.u[0]);
+          if (al <= o.w / 2 + 0.3 && ac <= 1.7 && (o.lvl === 2 || top < 20)) return true;
+        }
+        return false;
+      };
       const ends = r.axis === "x" ? [[r.x0 + OH, -1], [r.x1 - OH, 1]] : [[r.y0 + OH, -1], [r.y1 - OH, 1]];
       const lo = r.axis === "x" ? r.y0 : r.x0, hi = r.axis === "x" ? r.y1 : r.x1;
       for (const [e, sg] of ends) {
@@ -819,13 +921,14 @@ export function buildHouse(model, opts = {}) {
           let bp = null;
           for (const q of roofs) { if (q === r0 || q.id === "Garage" || q.type === "flat") continue; const z = roofZ(q, x, y); if (z != null && z < top - 0.3 && (bp == null || z > bp)) bp = z; }
           if (bp != null && below != null && bp < below && below - bp < 1.5) below = bp;
-          const cur = below != null && top - below > 0.3 ? [x, y, below - 0.35, top, t] : null;
+          const cur = below != null && top - below > 0.3 && !wallCloses(x, y, top) ? [x, y, below - 0.35, top, t] : null;
           if (prev && cur) {
             const nrm = r.axis === "x" ? V3(sg, 0, 0) : V3(0, 0, sg);
             clad.quad(P(prev[0], prev[1], prev[2]), P(cur[0], cur[1], cur[2]), P(cur[0], cur[1], cur[3]), P(prev[0], prev[1], prev[3]), [prev[4], prev[2]], [cur[4], cur[2]], [cur[4], cur[3]], [prev[4], prev[3]], nrm);
             clad.quad(P(prev[0], prev[1], prev[2]), P(cur[0], cur[1], cur[2]), P(cur[0], cur[1], cur[3]), P(prev[0], prev[1], prev[3]), [prev[4], prev[2]], [cur[4], cur[2]], [cur[4], cur[3]], [prev[4], prev[3]], nrm.clone().negate());
             const sf = Math.abs(cur[4] - prev[4]) * ((cur[3] - cur[2] + prev[3] - prev[2]) / 2);
             if (clad === B2.siding) Q.sidingSF += sf; else Q.stoneSF += sf;
+            (Q.infill = Q.infill || {})[`${r0.id} ${sg < 0 ? "start" : "end"}`] = ((Q.infill || {})[`${r0.id} ${sg < 0 ? "start" : "end"}`] || 0) + sf;
           }
           prev = cur;
         }
@@ -1048,32 +1151,108 @@ export function buildHouse(model, opts = {}) {
   }
 
   /* ---- site, pool, plinth, drive, trees ---- */
+  // Existing grade from the sheet 2 contours (model.site.terrain, z relative to FF). The house, patios, pool deck,
+  // garage and motor court sit on pads: where natural grade is higher the pad is cut in with a graded slope (the
+  // "lot cut" at the garage, sheet 7), where it falls away stone / concrete retaining walls run down to it (sheets 5-6).
+  const TER = model.site.terrain;
+  const natural = (x, y) => {
+    if (!TER) return -0.7;
+    const fx = Math.min(Math.max((x - TER.x0) / TER.step, 0), TER.nx - 1.0001), fy = Math.min(Math.max((y - TER.y0) / TER.step, 0), TER.ny - 1.0001);
+    const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, Z = TER.z, w = TER.nx;
+    return (Z[j * w + i] * (1 - u) + Z[j * w + i + 1] * u) * (1 - v) + (Z[(j + 1) * w + i] * (1 - u) + Z[(j + 1) * w + i + 1] * u) * v;
+  };
+  const GBx = model.garage.bbox;
+  const houseBox = [-70, -53, 70, 53];
+  const driveZ = (x, y) => { // motor court level near the house, following the land (cut) out toward the street
+    const dx = Math.max(houseBox[0] - x, 0, x - houseBox[2]), dy = Math.max(houseBox[1] - y, 0, y - houseBox[3]), d = Math.hypot(dx, dy);
+    const w = Math.min(1, Math.max(0, (d - 45) / 90)), k = w * w * (3 - 2 * w);
+    return -0.6 + Math.max(0, natural(x, y) + 0.6) * k;
+  };
+  const pads = [
+    ...slabPolys.map((p) => ({ poly: p, z: () => -0.15, wall: "stone" })),
+    { poly: model.site.deck, z: () => -0.15, wall: "stone" },
+    { poly: [[GBx[0] - 0.6, GBx[1] - 0.6], [GBx[2] + 0.6, GBx[1] - 0.6], [GBx[2] + 0.6, GBx[3] + 0.6], [GBx[0] - 0.6, GBx[3] + 0.6]], z: () => -0.55, wall: "conc" },
+    ...model.site.drive.map((p) => ({ poly: p, z: driveZ, wall: "conc" })),
+  ];
+  // fine ground grid around the house (2 ft): pad levels, cut slopes, natural grade
+  const tG0 = performance.now();
+  const FG = { x0: -290, y0: -215, s: 2, nx: 266, ny: 216 }, CUT = 16;
+  const GZ = new Float32Array(FG.nx * FG.ny);
+  {
+    const N = FG.nx * FG.ny, padZ = new Float32Array(N).fill(NaN), dOut = new Float32Array(N).fill(1e9), zOut = new Float32Array(N), dIn = new Float32Array(N).fill(1e9);
+    const cx = (i) => FG.x0 + i * FG.s, cy = (j) => FG.y0 + j * FG.s;
+    const segD = (px, py, ax, ay, bx, by) => { const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy; let t = L2 ? ((px - ax) * vx + (py - ay) * vy) / L2 : 0; t = Math.max(0, Math.min(1, t)); return [Math.hypot(px - ax - vx * t, py - ay - vy * t), ax + vx * t, ay + vy * t]; };
+    const inside = new Uint8Array(N);
+    for (const pd of pads) {
+      const poly = pd.poly; inside.fill(0);
+      const ys = poly.map((p) => p[1]);
+      const j0 = Math.max(0, Math.floor((Math.min(...ys) - FG.y0) / FG.s)), j1 = Math.min(FG.ny - 1, Math.ceil((Math.max(...ys) - FG.y0) / FG.s));
+      for (let j = j0; j <= j1; j++) { // scanline fill: cells whose centre is inside this pad
+        const y = cy(j), X = [];
+        for (let e = 0, f = poly.length - 1; e < poly.length; f = e++) { const [ax, ay] = poly[f], [bx, by] = poly[e]; if ((ay > y) !== (by > y)) X.push(ax + ((y - ay) * (bx - ax)) / (by - ay)); }
+        X.sort((p, q) => p - q);
+        for (let t = 0; t + 1 < X.length; t += 2) {
+          const i0 = Math.max(0, Math.ceil((X[t] - FG.x0) / FG.s)), i1 = Math.min(FG.nx - 1, Math.floor((X[t + 1] - FG.x0) / FG.s));
+          for (let i = i0; i <= i1; i++) { const k = j * FG.nx + i; inside[k] = 1; const z = pd.z(cx(i), y); padZ[k] = isNaN(padZ[k]) ? z : Math.min(padZ[k], z); }
+        }
+      }
+      for (let e = 0, f = poly.length - 1; e < poly.length; f = e++) { // edge-centric distances within CUT
+        const [ax, ay] = poly[f], [bx, by] = poly[e];
+        const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - CUT - FG.x0) / FG.s)), i1 = Math.min(FG.nx - 1, Math.ceil((Math.max(ax, bx) + CUT - FG.x0) / FG.s));
+        const j0b = Math.max(0, Math.floor((Math.min(ay, by) - CUT - FG.y0) / FG.s)), j1b = Math.min(FG.ny - 1, Math.ceil((Math.max(ay, by) + CUT - FG.y0) / FG.s));
+        let zEdge = null;
+        for (let j = j0b; j <= j1b; j++) for (let i = i0; i <= i1; i++) {
+          const k = j * FG.nx + i, [d, qx, qy] = segD(cx(i), cy(j), ax, ay, bx, by);
+          if (d > CUT) continue;
+          if (inside[k]) { if (d < dIn[k]) dIn[k] = d; }
+          else if (d < dOut[k]) { dOut[k] = d; zOut[k] = pd.z === driveZ ? driveZ(qx, qy) : (zEdge ??= pd.z(qx, qy)); }
+        }
+      }
+    }
+    for (let j = 0; j < FG.ny; j++) for (let i = 0; i < FG.nx; i++) {
+      const k = j * FG.nx + i, nat = natural(cx(i), cy(j));
+      if (!isNaN(padZ[k])) { const pz = padZ[k] - 0.3; GZ[k] = nat < pz && dIn[k] < 3.0 ? nat : Math.min(nat, pz); continue; } // fill drops inside the edge, under the slab
+      if (dOut[k] < CUT && nat > zOut[k] - 0.25) { const t = dOut[k] / CUT, sm = t * t * (3 - 2 * t); GZ[k] = zOut[k] - 0.25 + (nat - zOut[k] + 0.25) * sm; continue; }
+      GZ[k] = nat;
+    }
+  }
+  Q.tGrid = Math.round(performance.now() - tG0);
   const ground = (x, y) => {
-    let z = -0.7;
-    if (y < -12) z -= Math.min(16, (-12 - y) * 0.13);
-    if (x > 75) z -= Math.min(10, (x - 75) * 0.05);
-    return z;
+    const fx = (x - FG.x0) / FG.s, fy = (y - FG.y0) / FG.s;
+    if (fx < 0 || fy < 0 || fx > FG.nx - 1.001 || fy > FG.ny - 1.001) return natural(x, y);
+    const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, w = FG.nx;
+    return (GZ[j * w + i] * (1 - u) + GZ[j * w + i + 1] * u) * (1 - v) + (GZ[(j + 1) * w + i] * (1 - u) + GZ[(j + 1) * w + i + 1] * u) * v;
   };
   {
-    const N = 200, S = 3200, cx = -40, cy = -10; // lawn runs to the horizon
-    const g = new THREE.PlaneGeometry(S, S, N, N); g.rotateX(-Math.PI / 2);
-    const pos = g.attributes.position, uv = g.attributes.uv;
-    for (let i = 0; i < pos.count; i++) { const x = pos.getX(i) + cx, y = pos.getZ(i) + cy; pos.setX(i, x); pos.setZ(i, y); pos.setY(i, ground(x, y) - 0.04); uv.setXY(i, x, y); }
-    g.computeVertexNormals();
-    const m = new THREE.Mesh(g, M.grass); m.receiveShadow = true; m.name = "terrain"; G.site.add(pick(m, "Lot 232R · slopes to the Guadalupe River (sheet 2)"));
+    // terrain mesh: 2 ft cells on the fine grid, widening steps out to the horizon
+    const axis = (lo, hi, a0, a1) => { const v = []; for (let t = lo; t < a0; t += Math.max(4, Math.min(120, (a0 - t) / 3))) v.push(t); for (let t = a0; t <= a1 + 1e-6; t += 2) v.push(t); let t = a1; while (t < hi) { t += Math.max(4, Math.min(120, (t - a1) / 3)); v.push(Math.min(t, hi)); } return v; };
+    const XS = axis(-1700, 1650, FG.x0, FG.x0 + (FG.nx - 1) * FG.s), YS = axis(-1650, 1650, FG.y0, FG.y0 + (FG.ny - 1) * FG.s);
+    const pos = new Float32Array(XS.length * YS.length * 3), uvs = new Float32Array(XS.length * YS.length * 2), idx = [];
+    for (let j = 0; j < YS.length; j++) for (let i = 0; i < XS.length; i++) { const k = j * XS.length + i; pos[k * 3] = XS[i]; pos[k * 3 + 1] = ground(XS[i], YS[j]) - 0.04; pos[k * 3 + 2] = YS[j]; uvs[k * 2] = XS[i]; uvs[k * 2 + 1] = YS[j]; }
+    for (let j = 0; j < YS.length - 1; j++) for (let i = 0; i < XS.length - 1; i++) { const a = j * XS.length + i, b2 = a + 1, c = a + XS.length, d = c + 1; idx.push(a, c, b2, b2, c, d); }
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.BufferAttribute(uvs, 2)); g.setIndex(idx); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, M.grass); m.receiveShadow = true; m.name = "terrain"; G.site.add(pick(m, "Lot 232R · existing grade from the sheet 2 contours, falling to the Guadalupe River"));
     G.site.userData.terrain = m;
     // driveway, island, pool deck
     const flat = (polys, mat, z, label, grp = G.landscape, q = null) => {
       const b = new Buf();
       for (const poly of polys) {
         const t = THREE.ShapeUtils.triangulateShape(poly.map(([x, y]) => new THREE.Vector2(x, y)), []);
-        for (const [a, bb, c] of t) { const A = poly[a], Bp = poly[bb], C = poly[c]; b.tri(P(A[0], A[1], z(A)), P(Bp[0], Bp[1], z(Bp)), P(C[0], C[1], z(C)), A, Bp, C, V3(0, 1, 0)); }
+        for (const [a, bb, c] of t) { // split long triangles so a curved surface (drive levels) follows z(p) closely
+          const stack = [[poly[a], poly[bb], poly[c]]];
+          while (stack.length) {
+            const [A, Bp, C] = stack.pop();
+            const e = [[A, Bp, C], [Bp, C, A], [C, A, Bp]].map(([p, q, r]) => [Math.hypot(q[0] - p[0], q[1] - p[1]), p, q, r]).sort((m1, m2) => m2[0] - m1[0])[0];
+            if (e[0] > 6) { const [, p, q, r] = e, mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; stack.push([p, mid, r], [mid, q, r]); continue; }
+            b.tri(P(A[0], A[1], z(A)), P(Bp[0], Bp[1], z(Bp)), P(C[0], C[1], z(C)), A, Bp, C, V3(0, 1, 0));
+          }
+        }
         if (q) Q[q] += polyArea(poly);
       }
       const mm = addMesh(grp, b.geo(), mat, label, { cast: false }); return mm;
     };
-    flat(model.site.drive, M.drive, (p) => ground(p[0], p[1]) + 0.06, "Concrete driveway + motor court · ≈8,600 SF (sheet 2 IC plan)", G.landscape, "driveSF");
-    flat(model.site.island, M.grass, (p) => ground(p[0], p[1]) + 0.12, "Circle-drive island");
+    flat(model.site.drive, M.drive, (p) => driveZ(p[0], p[1]) + 0.02, "Concrete driveway + motor court · ≈8,600 SF (sheet 2 IC plan)", G.landscape, "driveSF");
+    flat(model.site.island, M.grass, (p) => driveZ(p[0], p[1]) + 0.1, "Circle-drive island");
     const pl = model.site.pool;
     {
       const deck = model.site.deck, hole = pl.coping, b = new Buf();
@@ -1100,20 +1279,30 @@ export function buildHouse(model, opts = {}) {
     addMesh(G.landscape, spa.geo(), M.stone, "Raised spa · stone veneer");
     const sw = new Buf(); sw.quad(P(ix0, iy0, 1.4), P(ix1, iy0, 1.4), P(ix1, iy1, 1.4), P(ix0, iy1, 1.4), [ix0, iy0], [ix1, iy0], [ix1, iy1], [ix0, iy1], V3(0, 1, 0));
     const spw = addMesh(G.landscape, sw.geo(), M.water, "Spa"); if (spw) spw.renderOrder = 4;
-    // stone plinth / retaining walls where the lot falls away (rear + river side)
-    const pl2 = new Buf();
-    const edges = [...slabPolys, model.site.deck];
-    for (const poly of edges) for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-      const [x0, y0] = poly[j], [x1, y1] = poly[i], L = Math.hypot(x1 - x0, y1 - y0); const n = Math.max(1, Math.ceil(L / 2));
-      for (let k = 0; k < n; k++) {
-        const a = [x0 + ((x1 - x0) * k) / n, y0 + ((y1 - y0) * k) / n], b = [x0 + ((x1 - x0) * (k + 1)) / n, y0 + ((y1 - y0) * (k + 1)) / n];
-        const ga = ground(...a), gb = ground(...b); if (ga > -0.9 && gb > -0.9) continue;
-        const s0 = a[0] * (x1 - x0) / L + a[1] * (y1 - y0) / L, s1 = s0 + L / n;
-        pl2.quad(P(a[0], a[1], ga - 0.3), P(b[0], b[1], gb - 0.3), P(b[0], b[1], -0.1), P(a[0], a[1], -0.1), [s0, ga], [s1, gb], [s1, 0], [s0, 0], null);
-        Q.plinthSF += (L / n) * (-(ga + gb) / 2);
+    // stone foundation (house, pool terrace) and concrete retaining walls (garage pad, built-up motor court) down to grade
+    const pl2 = new Buf(), rw = new Buf();
+    for (const pd of pads) {
+      const poly = pd.poly;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const [x0, y0] = poly[j], [x1, y1] = poly[i], L = Math.hypot(x1 - x0, y1 - y0); if (L < 0.05) continue;
+        const n = Math.max(1, Math.ceil(L / 2)), ux = (x1 - x0) / L, uy = (y1 - y0) / L;
+        for (let k = 0; k < n; k++) {
+          const a = [x0 + ((x1 - x0) * k) / n, y0 + ((y1 - y0) * k) / n], b = [x0 + ((x1 - x0) * (k + 1)) / n, y0 + ((y1 - y0) * (k + 1)) / n];
+          const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+          // the outside of this edge: the side that is not in the pad
+          const o = inPoly(m[0] - uy * 0.4, m[1] + ux * 0.4, poly) ? [uy, -ux] : [-uy, ux];
+          const outside = (p) => [p[0] + o[0] * 1.2, p[1] + o[1] * 1.2];
+          if (pads.some((q) => q !== pd && inPoly(...outside(m), q.poly))) continue; // another pad continues there
+          const za = pd.z(...a), zb = pd.z(...b), ga = Math.min(natural(...outside(a)), ground(...outside(a))), gb = Math.min(natural(...outside(b)), ground(...outside(b)));
+          if (za - ga < 0.7 && zb - gb < 0.7) continue;
+          const buf = pd.wall === "stone" ? pl2 : rw, s0 = a[0] * ux + a[1] * uy, s1 = s0 + L / n;
+          buf.quad(P(a[0], a[1], Math.min(ga, za) - 0.3), P(b[0], b[1], Math.min(gb, zb) - 0.3), P(b[0], b[1], zb + 0.08), P(a[0], a[1], za + 0.08), [s0, ga], [s1, gb], [s1, zb], [s0, za], null);
+          if (pd.wall === "stone") Q.plinthSF += (L / n) * Math.max(0, (za - ga + zb - gb) / 2);
+        }
       }
     }
-    pl2.p.length && (() => { const geo = pl2.geo(); const mm = new THREE.Mesh(geo, M.stone.clone()); mm.material.side = THREE.DoubleSide; mm.castShadow = true; mm.receiveShadow = true; G.site.add(pick(mm, "Stone-faced foundation / retaining wall where grade drops toward the river (sheets 5–6)")); })();
+    if (pl2.p.length) { const mm = new THREE.Mesh(pl2.geo(), M.stone.clone()); mm.material.side = THREE.DoubleSide; mm.castShadow = true; mm.receiveShadow = true; G.site.add(pick(mm, "Stone-faced foundation where the lot falls away toward the river (sheets 5-6)")); }
+    if (rw.p.length) { const mm = new THREE.Mesh(rw.geo(), M.conc.clone()); mm.material.side = THREE.DoubleSide; mm.castShadow = true; mm.receiveShadow = true; G.site.add(pick(mm, "Retaining wall · built-up motor court / garage pad (sheets 5-7)")); }
     Q.trees = 0; // no trees: clean presentation lawn
   }
 
