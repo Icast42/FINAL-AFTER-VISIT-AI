@@ -1,0 +1,107 @@
+// Bottom-up estimate: quantities measured from the 3D model (Q) × unit rates for New Braunfels /
+// Texas Hill Country luxury custom work, 2025–2026. Rates: [low, typical, high].
+// Sources (search-level, see README): customhomequote.com NB 2026 guide, HomeGuide, HomeAdvisor TX, Fixr, Angi,
+// NAHB cost reports. Items marked est:true are allowances we set where no source gave a number.
+
+export const SOURCES = [
+  ["New Braunfels luxury custom $/SF", "customhomequote.com — Custom home building costs in New Braunfels, TX (2026 guide)"],
+  ["Boerne / Cordillera luxury $/SF", "mykccustomhomes.com — Building a custom home in Boerne, TX"],
+  ["Austin 2026 custom costs", "neuhausre.com — Custom home building costs Austin TX 2026"],
+  ["Stone veneer, cedar siding, drywall, tile, quartzite", "homeguide.com cost guides; homeadvisor.com; fixr.com"],
+  ["Concrete tile / standing-seam roofing (TX)", "homeadvisor.com Texas roof cost; modernize.com"],
+  ["Steel-look aluminum windows, multi-slide doors", "viewluxwindows.com 2026; swivl.tech multi-slide guide"],
+  ["Builder fee, materials inflation", "NAHB cost-of-constructing & materials PPI (Oct 2026: +5.8% y/y)"],
+];
+
+const fmt = (n) => "$" + Math.round(n).toLocaleString("en-US");
+export const money = (n) => (n >= 1e6 ? "$" + (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? "$" + Math.round(n / 1e3).toLocaleString("en-US") + "k" : fmt(n));
+
+export function lineItems(Q, meta, opt) {
+  const sf = meta.sf, living = sf.living, underRoof = sf.covered;
+  const L = [];
+  const add = (div, name, qty, unit, rate, note = "", est = false) => L.push({ div, name, qty, unit, rate, note, est });
+  const E = Q.elec || {};
+  // 02 · Site
+  if (opt.site) {
+    add("Sitework", "Clearing, cut/fill & rock excavation · sloped river lot", 1, "ls", [60000, 95000, 160000], "Hill Country limestone; built-up circle drive", true);
+    add("Sitework", "Retaining / stone-faced foundation walls", Math.round(Q.plinthSF + 600), "sf face", [35, 45, 70], "measured where grade falls to river + circle-drive wall");
+    add("Sitework", "Aerobic septic system", 1, "ls", [22000, 30000, 45000], "Comal County OSSF", true);
+    add("Sitework", "Utilities · water, electric service, gas tap, trenching", 1, "ls", [25000, 40000, 65000], "", true);
+    add("Sitework", "Concrete driveway + motor court", Math.round(Q.driveSF), "sf", [8, 10, 14], "sheet 2 IC plan ≈8,637 SF");
+    add("Sitework", "Pool deck / flatwork", Math.round(Q.flatworkSF), "sf", [12, 16, 24], "sheet 2 ≈2,078 SF");
+    add("Sitework", "Landscape, irrigation, lighting", 1, "ls", [60000, 110000, 200000], "", true);
+  }
+  if (opt.pool) {
+    add("Pool & outdoor", "Gunite pool + raised spa", 1, "ea", [120000, 165000, 250000], `${Math.round(Q.poolSF)} SF water + spa (sheet 3)`);
+    add("Pool & outdoor", "Outdoor kitchen + patio fireplace surround", 1, "ea", [35000, 55000, 90000], "BBQ, sink, UC ref (sheet 8)");
+  }
+  // 03 · Concrete
+  add("Concrete", "Post-tensioned slab w/ grade beams (house, patios, carport, garage)", Math.round(Q.slabSF), "sf", [13, 16, 21], `${Math.round(Q.beamLF)} LF beams · ${Math.round(Q.tendonLF).toLocaleString()} LF tendons modeled`);
+  // 04 · Masonry
+  add("Masonry", "Chopped Texas limestone veneer", Math.round(Q.stoneSF), "sf", [28, 36, 48], "full-bed, includes chimneys & columns");
+  add("Masonry", "Interior stone walls, hearths & fireplace surrounds", 1, "ls", [40000, 65000, 100000], "great room, den, foyer, kitchen stone walls (sheet 3/8)", true);
+  // 05/06 · Structure & carpentry
+  add("Framing", "Wall, floor & roof framing · labor + lumber", underRoof, "sf under roof", [20, 25, 32], `${Q.studs.toLocaleString()} studs · ${Q.joists} I-joists · ${Q.rafters} rafters modeled`);
+  add("Framing", "Steel / flitch beams, hardware, cable rails", 1, "ls", [25000, 40000, 70000], "", true);
+  add("Carpentry", "Exposed beams + wood T&G ceilings", Math.round(Q.woodCeilSF + 2200), "sf", [14, 18, 26], "rooms tagged WOOD TG + patio ceilings");
+  add("Carpentry", "Custom cabinetry", Math.round(Q.cabinetsLF), "lf", [900, 1200, 1600], "kitchen, pantry, utility, baths, closets");
+  add("Carpentry", "Interior doors, casing & hardware (D07/D08/D09/D18)", (meta.schedule && meta.schedule.intDoors) || 36, "door", [1400, 2000, 3000], `door schedule: 36 · model shows ${Q.intDoors} leaves incl. cased openings`);
+  add("Carpentry", "Base, casing, built-ins (per living SF)", living, "sf", [6, 9, 14], "", true);
+  add("Carpentry", "Stair · 20 risers, wood treads, 34\" rail", 1, "ls", [25000, 40000, 65000], "sheet 3", true);
+  // 07 · Envelope
+  add("Roofing", "Flat concrete tile roofing", Math.round(Q.tileSF / 100), "sq", [1100, 1400, 1800], "8/12 & 4/12 gables");
+  add("Roofing", "Standing-seam metal roofing", Math.round(Q.metalSF / 100), "sq", [1100, 1400, 1800], "low-slope sheds & awning");
+  add("Roofing", "Gutters, flashing, crickets", 1, "ls", [18000, 28000, 40000], "", true);
+  add("Envelope", "Vertical wood siding", Math.round(Q.sidingSF), "sf", [14, 18, 26]);
+  add("Envelope", "Spray foam at roof deck (unvented attic)", Math.round(Q.foamSF), "sf", [2.0, 2.6, 3.2]);
+  add("Envelope", "Wall insulation", Math.round(Q.battSF), "sf", [1.3, 1.8, 2.6]);
+  // 08 · Openings
+  const sch = meta.schedule || {};
+  add("Openings", "Steel-look aluminum windows · 66 units (window schedule)", sch.windowSF || Math.round(Q.windowSF), "sf", [110, 140, 200], `schedule ${sch.windowSF} SF · model measures ${Math.round(Q.windowSF)} SF / ${Q.windowUnits} units`);
+  add("Openings", "Storefront / multi-slide walls · SF01–SF09 (storefront schedule)", sch.storefrontSF || Math.round(Q.storefrontSF), "sf", [135, 175, 250], `model finds ${Q.storefronts} of 9 · tariff-exposed (50% §232 on aluminum)`);
+  add("Openings", "Exterior doors + hardware (D02/D04/D05)", sch.extDoors || Q.extDoors, "door", [4500, 7000, 11000], "door schedule · pivot entry is part of SF09");
+  add("Openings", "Full-view glass garage doors 18'×8' (D01)", sch.garageDoors || 2, "ea", [9000, 12000, 16000]);
+  // 09 · Finishes
+  const board = Math.round(Q.drywallSF + Q.ceilingSF);
+  add("Finishes", "Drywall · level 4/5", board, "sf", [2.6, 3.2, 4.0]);
+  add("Finishes", "Paint · interior + exterior trim", board, "sf", [1.8, 2.4, 3.2]);
+  add("Finishes", "Wide-plank white oak flooring", Math.round(Q.woodFloorSF), "sf", [16, 20, 26]);
+  add("Finishes", "Tile floors", Math.round(Q.tileFloorSF), "sf", [28, 38, 55]);
+  add("Finishes", "Shower / tub / backsplash wall tile", 11, "room", [6000, 9000, 15000], "", true);
+  add("Finishes", "Countertops · quartzite / natural stone", Math.round(Q.counterSF + 180), "sf", [110, 150, 220]);
+  // 10/11 · Specialties & equipment
+  add("Specialties", "Fireplaces (3 interior/patio + faux chimney)", 3, "ea", [8000, 12000, 20000]);
+  add("Specialties", "Shower glass, mirrors, closet systems, safe-room door", 1, "ls", [45000, 70000, 110000], "", true);
+  add("Equipment", "Appliance package (48\" range, 48\" ref, DW, ice, bev, W/D ×2, grill)", 1, "ls", [85000, 120000, 180000], "", true);
+  // MEP
+  add("Plumbing", "Rough-in + set fixtures", Q.plumbingFixtures, "fixture", [1400, 1900, 2600], `${Math.round(Q.pipeLF.cold + Q.pipeLF.hot)} LF supply · ${Math.round(Q.pipeLF.dwv)} LF DWV modeled`);
+  add("Plumbing", "Fixtures & trim allowance (luxury)", Q.plumbingFixtures, "fixture", [1200, 2000, 3500]);
+  add("Plumbing", "Tankless WH, softener, recirc, gas piping", 1, "ls", [12000, 18000, 26000], `${Math.round(Q.pipeLF.gas)} LF gas modeled`);
+  add("HVAC", "Heat pumps + air handlers + ductwork (4 systems)", Q.tons, "ton", [5000, 6200, 8000], `${Q.registers} registers · ${Math.round(Q.flexLF)} LF flex modeled`);
+  add("Electrical", "Service, rough & devices (per living SF)", living, "sf", [9, 12, 16], `${E.cans} cans · ${E.recs} receptacles · ${E.switches} switches · ${E.fans} fans counted from sheets 9–10`);
+  add("Electrical", "Light fixtures allowance", 1, "ls", [45000, 75000, 120000], "", true);
+  add("Electrical", "Whole-house generator (26–38 kW)", 1, "ea", [28000, 38000, 52000], "generator area at garage (sheet 4)");
+  add("Electrical", "Low voltage · AV, security, lighting control", 1, "ls", [35000, 60000, 110000], "", true);
+  return L;
+}
+
+export function priceIt(Q, meta, opt) {
+  const L = lineItems(Q, meta, opt);
+  const tiers = [0, 1, 2];
+  const direct = tiers.map((t) => L.reduce((s, it) => s + it.qty * it.rate[t], 0));
+  const gc = tiers.map((t, i) => direct[i] * [0.07, 0.09, 0.11][t]);
+  const sub = tiers.map((t, i) => direct[i] + gc[i]);
+  const soft = tiers.map((t, i) => (opt.soft ? sub[i] * [0.04, 0.05, 0.07][t] : 0));
+  const fee = tiers.map((t, i) => (sub[i] + soft[i]) * (opt.fee / 100));
+  const cont = tiers.map((t, i) => (sub[i] + soft[i] + fee[i]) * (opt.cont / 100));
+  const esc = tiers.map((t, i) => (sub[i] + soft[i] + fee[i] + cont[i]) * (opt.esc / 100));
+  const total = tiers.map((t, i) => sub[i] + soft[i] + fee[i] + cont[i] + esc[i]);
+  // group by division
+  const byDiv = new Map();
+  for (const it of L) {
+    const d = byDiv.get(it.div) || { div: it.div, items: [], v: [0, 0, 0] };
+    d.items.push(it); tiers.forEach((t) => (d.v[t] += it.qty * it.rate[t])); byDiv.set(it.div, d);
+  }
+  return { L, divs: [...byDiv.values()], direct, gc, soft, fee, cont, esc, total, living: meta.sf.living, underRoof: meta.sf.covered };
+}
+export { fmt };

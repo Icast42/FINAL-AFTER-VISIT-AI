@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "furney": "node furney-house/serve.mjs"
   },
   "dependencies": {
     "express": "^4.19.2",

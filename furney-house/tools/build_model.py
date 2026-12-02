@@ -1,0 +1,222 @@
+import sys; sys.path.insert(0,'tools')
+from common import *
+import pickle
+from shapely.affinity import affine_transform
+P=pickle.load(open('plan.pkl','rb'))
+r2=lambda v:round(v,2)
+def pts(poly): return [[r2(x),r2(y)] for x,y in poly.exterior.coords][:-1]
+L2FFL=12.5
+model=dict(meta=dict(
+    name='Furney Residence', builder='Keith Wing Custom Builders', architect='MSA Architecture + Interiors',
+    sheet='2GL-5-9250 · Issue 01.14.26', city='New Braunfels, TX (Comal County)',
+    sf=dict(l1=7110,l2=2140,living=9250,balcony=94,carport=358,entry=77,garage=1136,patio1=1131,patio2=825,unconditioned=3620,covered=12870),
+    windows=66, storefronts=9, doors=44, l2ffl=L2FFL,
+    schedule=dict(windowUnits=66, windowSF=1002.5, storefronts=9, storefrontSF=979.5, storefrontLF=107.5,
+                  extDoors=6, garageDoors=2, intDoors=36, pivot=1)))
+# ---------- rooms ----------
+def clean_rooms(R,lvl):
+    out=[];seen=set()
+    for r in R:
+        key=(r['name'],round(r['area']))
+        if key in seen: continue
+        seen.add(key)
+        fin=r['finish'] or ''
+        f='wood'
+        if 'TILE' in fin: f='tile'
+        elif 'CONC' in fin: f='conc'
+        elif 'RUBBER' in fin: f='rubber'
+        elif 'EPOXY' in fin: f='epoxy'
+        nm=r['name'] or ''
+        if any(k in nm for k in ('BATH','PWDR')) and f=='wood': f='tile'
+        if 'UTILITY' in nm: f='tile'
+        clg=r['clg'] or (11.0 if lvl==1 else 10.0)
+        if clg>15: clg=11.0
+        out.append(dict(lvl=lvl,name=nm.title().replace("'S","'s") if nm else '',finish=f,clg=r2(clg),vaulted=r['vaulted'],woodClg=r['woodClg'],poly=[[r2(x),r2(y)] for x,y in r['poly']][:-1],area=r['area']))
+    return out
+rooms=clean_rooms(P['r1'],1)+clean_rooms(P['r2'],2)
+model['rooms']=rooms
+# ---------- footprints ----------
+def footprint(walls,gaps,close=1.2):
+    U=unary_union(walls+[g['poly'].buffer(0.05) for g in gaps]).buffer(close).buffer(-close)
+    polys=[Polygon(g.exterior) for g in getattr(U,'geoms',[U]) if g.geom_type=='Polygon']
+    return unary_union(polys)
+FP1=footprint(P['w1'],P['g1']); FP2=footprint(P['w2'],P['g2'])
+model['l2footprint']=[pts(g) for g in getattr(FP2,'geoms',[FP2]) if g.area>50]
+# ---------- walls ----------
+_rr=pickle.load(open('roofraw.pkl','rb'))
+_T=lambda p:((p[0]-2094.48)/9-68.913,(p[1]-982.08)/9-51.638)
+BLUE=unary_union([LineString([_T(a),_T(b)]) for a,b in _rr['blue'] if min(a[0],b[0])>2050])
+FP2B=unary_union([g.exterior for g in getattr(FP2,'geoms',[FP2])])
+_BU=BLUE.buffer(0.75)
+FBLUE=unary_union([Polygon(r) for g in getattr(_BU,'geoms',[_BU]) for r in g.interiors if Polygon(r).area>400])
+BLUEB=BLUE.buffer(0.9)
+FP2BB=FP2B.buffer(0.9)
+print('FBLUE area',round(FBLUE.area))
+
+def wall_info(w):
+    mr=w.minimum_rotated_rectangle; c=list(mr.exterior.coords)
+    e1=(c[1][0]-c[0][0],c[1][1]-c[0][1]); e2=(c[2][0]-c[1][0],c[2][1]-c[1][1])
+    l1=math.hypot(*e1); l2=math.hypot(*e2)
+    ax=e1 if l1>=l2 else e2; L=max(l1,l2); T=min(l1,l2)
+    u=(ax[0]/L,ax[1]/L) if L>0 else (1,0)
+    return mr.centroid, u, L, T
+def room_at(x,y,lvl):
+    for r in rooms:
+        if r['lvl']==lvl and Polygon(r['poly']).contains(Point(x,y)): return r
+    return None
+def siding_rule(lvl,cx,cy,n):
+    nx,ny=n
+    south=ny>0.7; north=ny<-0.7; east=nx>0.7; west=nx<-0.7
+    if lvl==2:
+        if north and -37.8<cx<-21: return 'stone'   # bedroom 3 rear gable wall (sheet 6)
+        if west: return 'siding'                    # media room / upper west faces (sheet 5 left elev.)
+        if east: return 'siding' if cy<0 else 'stone'   # sheet 6 right elev.
+        if south: return 'siding' if -10.6<cx<7.4 else 'stone'  # tower = siding, rest of L2 front = stone (sheet 5)
+        return 'siding'
+    if south and -10.6<cx<7.4: return 'siding'      # tower
+    if south and 7.2<cx<14.5: return 'siding'
+    if south and 50.5<cx<71: return 'siding'        # primary bath/closet wing front
+    if north and 49<cx<71: return 'siding'          # primary bath rear
+    if north and 28<cx<34.5: return 'siding'
+    if east and cx>66 and -1<cy<17: return 'siding'
+    return 'stone'
+walls=[]
+def add_walls(W,G,lvl,FP,Ulist):
+    U=unary_union(W)
+    for w in W:
+        cen,u,L,T=wall_info(w)
+        n=(-u[1],u[0]); post=L<1.6*T and L<2.6
+        ext=False; out=None
+        if not post:
+            # roof-plan wall outline (blue dashed on sheet 7) marks the exterior envelope
+            REFB = BLUEB if lvl==1 else FP2BB
+            REFP = FBLUE if lvl==1 else FP
+            for s in (-1,1):
+                fx,fy=cen.x+n[0]*s*T/2, cen.y+n[1]*s*T/2
+                seg=LineString([(fx-u[0]*L*0.45,fy-u[1]*L*0.45),(fx+u[0]*L*0.45,fy+u[1]*L*0.45)])
+                if seg.intersection(REFB).length > 0.6*seg.length:
+                    pin=Point(cen.x+n[0]*s*(T/2+0.6),cen.y+n[1]*s*(T/2+0.6))
+                    pout=Point(cen.x-n[0]*s*(T/2+0.6),cen.y-n[1]*s*(T/2+0.6))
+                    if not REFP.contains(pin) and REFP.contains(pout): ext=True; out=(n[0]*s,n[1]*s); break
+            for s in (-1,1) if not ext else ():
+                hits=0
+                for off in (-0.25,0,0.25):
+                    ox=cen.x+u[0]*L*off; oy=cen.y+u[1]*L*off
+                    a=(ox+n[0]*s*(T/2+0.1),oy+n[1]*s*(T/2+0.1)); b=(ox+n[0]*s*150,oy+n[1]*s*150)
+                    if LineString([a,b]).intersects(U.difference(w.buffer(0.02))): hits+=1
+                if hits<=1: ext=True; out=(n[0]*s,n[1]*s); break
+        # heights from rooms on each side
+        hs=[]
+        for s in (-1,1):
+            r=room_at(cen.x+n[0]*s*(T/2+0.8),cen.y+n[1]*s*(T/2+0.8),lvl)
+            if r: hs.append(min(r['clg'],14.0))
+        h=max(hs) if hs else (11.0 if lvl==1 else 10.0)
+        if lvl==1 and h<11: h=11.0
+        if lvl==2: h=10.0
+        if post: h=11.0
+        mat='int'
+        if ext: mat=siding_rule(lvl,cen.x,cen.y,out)
+        if post: mat='stone'
+        walls.append(dict(lvl=lvl,r=[r2(cen.x),r2(cen.y),round(u[0],4),round(u[1],4),r2(L),r2(T)],poly=pts(w),h=r2(h),ext=ext,n=[r2(out[0]),r2(out[1])] if out else None,mat=mat,post=post,t=r2(T)))
+add_walls(P['w1'],P['g1'],1,FP1,None)
+add_walls(P['w2'],P['g2'],2,FP2,None)
+# ---------- openings ----------
+ops=[]
+def on_envelope(g,lvl):
+    if g.get('cos'): return True
+    c=Point(g['c'])
+    return (BLUE.distance(c) < 1.1) if lvl==1 else (FP2B.distance(c) < 1.0)
+def dedupe(G):
+    out=[]
+    for g in sorted(G,key=lambda g:-len(g.get('cos',[]))):
+        if any(abs(g['u'][0]-h['u'][0])<0.01 and math.hypot(g['c'][0]-h['c'][0],g['c'][1]-h['c'][1])<0.8 and abs(g['w']-h['w'])<1.0 for h in out): continue
+        out.append(g)
+    return out
+def add_ops(G,lvl):
+    G=dedupe(G)
+    for g in G:
+        g['ext']=bool(on_envelope(g,lvl))
+        cos=g.get('cos',[])
+        o=dict(lvl=lvl,c=[r2(g['c'][0]),r2(g['c'][1])],u=[r2(g['u'][0]),r2(g['u'][1])],w=r2(g['w']),t=r2(g['t']),ext=bool(g['ext']))
+        if cos:
+            co=cos[0]
+            if co['kind']=='storefront':
+                o.update(kind='storefront',head=r2(co['head']),sill=0,panes=max(2,round(g['w']/4)))
+            else:
+                o.update(kind='window',head=r2(co['head']),sill=r2(max(0,co['head']-co['h'])),panes=co['n'],sdl=co.get('sdl',False),op=co['kind'])
+            if g.get('abv'):
+                a=g['abv'][0]; o['transom']=dict(head=r2(a['head']),h=r2(a['h']),n=a['n'])
+        elif g['ext']:
+            if g['w']<=3.7: o.update(kind='door',head=8.0,sill=0,glass=True)
+            elif g['w']<=6.6: o.update(kind='door2',head=8.0,sill=0,glass=True)
+            elif lvl==2: o.update(kind='window',head=8.0,sill=2.0,panes=max(1,round(g['w']/3)),op='csmt',sdl=True)
+            else: o.update(kind='open',head=9.0,sill=0)   # open side of a covered patio
+        else:
+            if g['w']<=3.5: o.update(kind='door',head=8.0,sill=0,glass=False)
+            elif g['w']<=6.6: o.update(kind='door2',head=8.0,sill=0,glass=False)
+            else: o.update(kind='cased',head=9.0 if lvl==1 else 8.0,sill=0)
+        ops.append(o)
+add_ops(P['g1'],1); add_ops(P['g2'],2)
+
+for o in ops:
+    best=None
+    for i,w in enumerate(walls):
+        if w['lvl']!=o['lvl'] or w['post']: continue
+        cx,cy,ux,uy,L,T=w['r']
+        par=abs(ux*o['u'][0]+uy*o['u'][1])
+        if par<0.9: continue
+        # across distance between centerlines
+        acr=abs(-(o['c'][0]-cx)*uy+(o['c'][1]-cy)*ux)
+        if acr>0.5: continue
+        al=abs((o['c'][0]-cx)*ux+(o['c'][1]-cy)*uy)-L/2-o['w']/2
+        d=max(al,0)+acr
+        if al>0.6: continue
+        if best is None or d<best[0]: best=(d,i)
+    o['host']=best[1] if best else -1
+print('ops without host',sum(1 for o in ops if o['host']<0),[ (o['kind'],o['c']) for o in ops if o['host']<0][:8])
+model['walls']=walls; model['openings']=ops
+# ---------- garage (detached) ----------
+WG=P['wg']; UG=unary_union(WG); gb=UG.bounds
+GX0,GY0=-137.6,21.4
+def gtf(x,y): return (x-gb[0]+GX0, y-gb[1]+GY0)
+gw=[]
+for w in WG:
+    q=affine_transform(w,[1,0,0,1,-gb[0]+GX0,-gb[1]+GY0])
+    cen,u,L,T=wall_info(q)
+    gw.append(dict(poly=pts(q),h=10.0,mat='stone'))
+gops=[]
+for g in P['gg']:
+    c=gtf(*g['c'])
+    k='garage' if g['w']>14 else ('door' if g['w']<4 else 'window')
+    gops.append(dict(c=[r2(c[0]),r2(c[1])],u=list(g['u']),w=r2(g['w']),t=r2(g['t']),kind=k,head=8.0 if k!='window' else 7.0,sill=0 if k!='window' else 3.0,ext=True,glass=True))
+gx0,gy0,gx1,gy1=GX0,GY0,GX0+gb[2]-gb[0],GY0+gb[3]-gb[1]
+model['garage']=dict(walls=gw,openings=gops,bbox=[r2(gx0),r2(gy0),r2(gx1),r2(gy1)])
+print('garage bbox',model['garage']['bbox'],'ops',[(o['kind'],o['w']) for o in gops])
+# ---------- site from impervious plan (page 2) ----------
+p2=D[1]; ds=p2.get_drawings(extended=True)
+SX=613.8/138.06; SY=465.72/103.374
+def t2(x,y): return ((x-827.04)/SX-68.913,(y-945.84)/SY-51.638)
+def clip_poly(idx):
+    g=poly(ds[idx]['items'])
+    g=affine_transform(g,[1/SX,0,0,1/SY,-827.04/SX-68.913,-945.84/SY-51.638])
+    return g.buffer(0)
+site={}
+for k,i in (('slab',729),('flatwork',731),('drive',733),('island',1148)):
+    g=clip_poly(i)
+    if k=='slab':
+        parts=[Polygon(q.exterior) for q in getattr(g,'geoms',[g]) if q.geom_type=='Polygon']
+        g=unary_union(parts+[FP1]).buffer(1.0).buffer(-1.0)
+        g=unary_union([Polygon(q.exterior) for q in getattr(g,'geoms',[g]) if q.geom_type=='Polygon'])
+        g=g.simplify(0.05)
+    site[k]=[pts(q) for q in getattr(g,'geoms',[g]) if q.geom_type=='Polygon' and q.area>20]
+    print(k,[round(Polygon(q).area) for q in site[k]])
+site['pool']=dict(water=[[-4.5,-47.1],[25.4,-47.1],[25.4,-41.1],[31.5,-41.1],[31.5,-32.1],[-4.5,-32.1]],
+                  coping=[[-5.5,-48.1],[25.5,-48.1],[25.5,-41.1],[32.5,-41.1],[32.5,-31.1],[-5.5,-31.1]],
+                  spa=dict(inner=[26.5,-50.1,34.5,-42.1],outer=[25.5,-51.1,35.5,-41.1]))
+site['deck']=[[-21.6,-22.7],[39.7,-22.7],[39.7,-22.0],[52.9,-21.0],[57.3,-21.0],[57.3,-36.4],[43.8,-36.4],[43.8,-59.5],[22.1,-59.5],[22.1,-55.1],[-21.6,-55.1]]
+model['site']=site
+pickle.dump(model,open('model_partial.pkl','wb'))
+print('walls',len(walls),'ext',sum(w['ext'] for w in walls),'posts',sum(w['post'] for w in walls),'ops',len(ops))
+import collections
+print(collections.Counter((o['lvl'],o['kind']) for o in ops))
+print(collections.Counter((w['lvl'],w['mat']) for w in walls))
