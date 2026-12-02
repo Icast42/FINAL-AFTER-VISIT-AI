@@ -106,7 +106,7 @@ function setVisible() {
   // roof finish vs underlayment
   for (const m of H.G.roof.userData.finishMeshes) m.material = S.stage >= 7 ? m.userData.finishMat : H.M.underlay;
   // ceilings hide when looking from above with a cut, so the plan reads
-  for (const m of H.G.interior.userData.ceilings || []) m.visible = S.cut == null && !liftTarget;
+  for (const m of [...(H.G.interior.userData.ceilings || []), ...(H.G.interior.userData.vaults || [])]) m.visible = S.cut == null && !liftTarget;
   needsRender = true;
   renderLegend();
 }

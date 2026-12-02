@@ -11,6 +11,9 @@ model=dict(meta=dict(
     sheet='2GL-5-9250 · Issue 01.14.26', city='New Braunfels, TX (Comal County)',
     sf=dict(l1=7110,l2=2140,living=9250,balcony=94,carport=358,entry=77,garage=1136,patio1=1131,patio2=825,unconditioned=3620,covered=12870),
     windows=66, storefronts=9, doors=44, l2ffl=L2FFL,
+    # Kid's loft + front tower (bed 5) sit 2 risers up: 'LINE OF LOFT FIN FLR' on the rear elevation, 12' + 1'-6" stack
+    # on the front, '2-6" RISERS UP' on sheet 4 (audit 12/02). Everything else on L2 is at 12'-6".
+    l2raised=dict(ffl=13.5, zones=[[-17.2,3.0,8.5,38.5],[-8.8,-14.6,8.5,3.0]]),
     schedule=dict(windowUnits=66, windowSF=1002.5, storefronts=9, storefrontSF=979.5, storefrontLF=107.5,
                   extDoors=6, garageDoors=2, intDoors=36, pivot=1),
     # sheet 2 impervious cover table
@@ -80,6 +83,16 @@ def footprint(walls,gaps,close=1.2):
 FP1=footprint(P['w1'],P['g1']); FP2=footprint(P['w2'],P['g2'])
 FP2=unary_union([FP2,_box(-8.6,-14.4,8.3,5.8)])  # Kid's Loft (audit 12/02)
 model['l2footprint']=[pts(g) for g in getattr(FP2,'geoms',[FP2]) if g.area>50]
+# second-floor deck pieces at their two finish levels; open-to-below at the stair cut out
+_RAISED=unary_union([_box(*z) for z in model['meta']['l2raised']['zones']])
+_HOLE=_box(-27.6,3.0,-19.8,21.2)
+def _ser(g):
+    out=[]
+    for q in getattr(g,'geoms',[g]):
+        if q.geom_type!='Polygon' or q.area<4: continue
+        out.append(dict(ext=pts(q),holes=[[[r2(x),r2(y)] for x,y in h.coords][:-1] for h in q.interiors]))
+    return out
+model['l2deck']=[dict(z=L2FFL,polys=_ser(FP2.difference(_RAISED).difference(_HOLE))),dict(z=model['meta']['l2raised']['ffl'],polys=_ser(FP2.intersection(_RAISED)))]
 # ---------- walls ----------
 _rr=pickle.load(open('roofraw.pkl','rb'))
 _T=lambda p:((p[0]-2094.48)/9-68.913,(p[1]-982.08)/9-51.638)

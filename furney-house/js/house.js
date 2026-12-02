@@ -163,7 +163,7 @@ function makeMaterials() {
 function roofZ(r, x, y) {
   if (x < r.x0 - 1e-6 || x > r.x1 + 1e-6 || y < r.y0 - 1e-6 || y > r.y1 + 1e-6) return null;
   const k = r.pitch / 12;
-  if (r.type === "gable") return r.axis === "x" ? r.zr - k * Math.abs(y - r.ridge) : r.zr - k * Math.abs(x - r.ridge);
+  if (r.type === "gable") return r.axis === "x" ? r.zr - 0.17 - k * Math.abs(y - r.ridge) : r.zr - 0.17 - k * Math.abs(x - r.ridge);
   if (r.type === "shed") {
     if (r.low === "n") return r.zlow + k * (y - r.y0);
     if (r.low === "s") return r.zlow + k * (r.y1 - y);
@@ -177,6 +177,17 @@ function roofZ(r, x, y) {
 export function buildHouse(model, opts = {}) {
   const M = makeMaterials();
   const FFL2 = model.meta.l2ffl;
+  // Second floor is split-level: kid's loft + front tower are 2 risers (1'-0") above the rest (elevations, sheet 4).
+  const RZ = (model.meta.l2raised && model.meta.l2raised.zones) || [], RF = model.meta.l2raised ? model.meta.l2raised.ffl : FFL2;
+  const ffl2At = (x, y) => (RZ.some(([x0, y0, x1, y1]) => x > x0 && x < x1 && y > y0 && y < y1) ? RF : FFL2);
+  const baseAt = (lvl, x, y) => (lvl === 1 ? 0 : ffl2At(x, y));
+  // a wall on the step line starts at the lower floor of its two sides
+  const wallBase = (w) => {
+    if (w.lvl === 1) return 0;
+    const [cx, cy, ux, uy] = w.r;
+    if (w.ext && w.n) return ffl2At(cx - w.n[0] * 1.2, cy - w.n[1] * 1.2); // exterior: the room inside sets the floor
+    return Math.min(ffl2At(cx - uy, cy + ux), ffl2At(cx + uy, cy - ux), ffl2At(cx, cy));
+  };
   const roofs = model.roofs;
   const l2fp = model.l2footprint;
   const rooms = model.rooms;
@@ -221,12 +232,12 @@ export function buildHouse(model, opts = {}) {
   const B2 = { stone: new Buf(), siding: new Buf() };
   const walls = model.walls;
   const wallTop = (w, x, y) => {
-    const base = w.lvl === 1 ? 0 : FFL2;
-    const plate = base + w.h;
+    const base = wallBase(w);
+    const plate = (w.lvl === 1 ? 0 : ffl2At(w.r[0], w.r[1])) + w.h;
     if (!w.ext) return plate;
     if (w.lvl === 1) {
       const nx = w.n ? w.n[0] : 0, ny = w.n ? w.n[1] : 0;
-      if (underL2(x - nx * 0.7, y - ny * 0.7)) return FFL2 + 0.05;
+      if (underL2(x - nx * 0.7, y - ny * 0.7)) return ffl2At(x - nx * 0.7, y - ny * 0.7) + 0.05;
     }
     const r = roofAt(x, y, base + 7);
     if (r == null) return plate;
@@ -247,7 +258,7 @@ export function buildHouse(model, opts = {}) {
   });
   for (const w of walls) {
     const [cx, cy, ux, uy, L, T] = w.r;
-    const base = w.lvl === 1 ? 0 : FFL2;
+    const base = wallBase(w);
     if (w.post) { // patio posts / columns
       const top = Math.max(base + 11, (roofAt(cx, cy, base + 7) ?? base + 11) - 0.3);
       boxFaces(B.stone, B.stone, B.stone, B.cap, cx, cy, [ux, uy], L, T, base, top, null);
@@ -332,7 +343,7 @@ export function buildHouse(model, opts = {}) {
   const frameBox = (buf, x, y, z0, z1, u, len, depth) => boxFaces(buf, buf, buf, buf, x, y, u, len, depth, z0, z1, null);
   for (const o of model.openings) {
     const w = o.host >= 0 ? walls[o.host] : null;
-    const lvl = o.lvl, base = lvl === 1 ? 0 : FFL2;
+    const lvl = o.lvl, base = o.host >= 0 ? wallBase(walls[o.host]) : baseAt(lvl, o.c[0], o.c[1]);
     const ext = o.ext;
     const host0 = w || { lvl, ext, h: lvl === 1 ? 12 : 10, mat: "stone", n: null };
     const host = ext && !host0.ext ? { ...host0, ext: true, mat: "stone" } : host0;
@@ -409,12 +420,15 @@ export function buildHouse(model, opts = {}) {
           if (zt > z1 + 0.2) frameBox(frameBuf, mx, my, z1, zt, u, 0.15, d);
         }
         frameBox(frameBuf, cx, cy, base + 12.9, base + 13.1, u, o.w, d);
-        const g0 = -o.w / 2, g1 = o.w / 2, steps2 = 12;
-        for (let k = 0; k < steps2; k++) { // sloped head bars following the gable
+        const g0 = -o.w / 2, g1 = o.w / 2, steps2 = 24;
+        for (let k = 0; k < steps2; k++) { // sloped head bar following the gable (front + back faces)
           const ta = g0 + (k / steps2) * (g1 - g0), tb = g0 + ((k + 1) / steps2) * (g1 - g0);
           const xa = cx + u[0] * ta, ya = cy + u[1] * ta, xb = cx + u[0] * tb, yb = cy + u[1] * tb;
           const za = wallTop(host, xa + no[0] * T / 2, ya + no[1] * T / 2) - 0.9, zb = wallTop(host, xb + no[0] * T / 2, yb + no[1] * T / 2) - 0.9;
-          frameBox(frameBuf, (xa + xb) / 2, (ya + yb) / 2, Math.min(za, zb) - 0.08, Math.max(za, zb) + 0.08, u, tb - ta, d);
+          for (const sg of [1, -1]) {
+            const ox = no[0] * sg * d / 2, oy = no[1] * sg * d / 2;
+            frameBuf.quad(P(xa + ox, ya + oy, za - 0.09), P(xb + ox, yb + oy, zb - 0.09), P(xb + ox, yb + oy, zb + 0.09), P(xa + ox, ya + oy, za + 0.09), [0, 0], [1, 0], [1, 1], [0, 1], V3(no[0] * sg, 0, no[1] * sg));
+          }
         }
       }
       if (o.kind === "storefront") { Q.storefronts++; Q.storefrontSF += o.w * H; Q.storefrontLF += o.w; }
@@ -469,7 +483,7 @@ export function buildHouse(model, opts = {}) {
         const t = (o.c[0] - cx) * u[0] + (o.c[1] - cy) * u[1], a = t - o.w / 2, b = t + o.w / 2;
         segs = segs.flatMap(([s0, s1]) => (b <= s0 || a >= s1 ? [[s0, s1]] : [[s0, a], [b, s1]].filter(([p, q]) => q - p > 0.05)));
         // header & sill
-        const topZ = gz + 10.3;
+        const topZ = gz + 10.0;
         const gvx = cx + u[0] * t + outN[0] * VEN_STONE / 2, gvy = cy + u[1] * t + outN[1] * VEN_STONE / 2;
         boxFaces(null, B.stone, B.dry, B.cap, gvx, gvy, u, o.w, T + VEN_STONE, gz + o.head, topZ, outN);
         if (o.sill) boxFaces(null, B.stone, B.dry, B.cap, gvx, gvy, u, o.w, T + VEN_STONE, gz, gz + o.sill, outN);
@@ -493,9 +507,9 @@ export function buildHouse(model, opts = {}) {
       for (const [q0, q1] of segs) {
         const s0 = q0 <= -L / 2 + 0.01 ? q0 - VEN_STONE : q0, s1 = q1 >= L / 2 - 0.01 ? q1 + VEN_STONE : q1;
         const t = (s0 + s1) / 2, len = s1 - s0;
-        boxFaces(null, B.stone, B.dry, B.cap, cx + u[0] * t + outN[0] * VEN_STONE / 2, cy + u[1] * t + outN[1] * VEN_STONE / 2, u, len, T + VEN_STONE, gz, gz + 10.3, outN, true);
-        Q.stoneSF += len * 10.3;
-        for (let s = s0 + 0.06; s <= s1; s += 4 / 3) studInst.push([cx + u[0] * (t - len / 2 + (s - s0)), cy + u[1] * (t - len / 2 + (s - s0)), gz + 0.13, gz + 10.3 - 0.38, u[0], u[1], 0.46]);
+        boxFaces(null, B.stone, B.dry, B.cap, cx + u[0] * t + outN[0] * VEN_STONE / 2, cy + u[1] * t + outN[1] * VEN_STONE / 2, u, len, T + VEN_STONE, gz, gz + 10.0, outN, true);
+        Q.stoneSF += len * 10.0;
+        for (let s = s0 + 0.06; s <= s1; s += 4 / 3) studInst.push([cx + u[0] * (t - len / 2 + (s - s0)), cy + u[1] * (t - len / 2 + (s - s0)), gz + 0.13, gz + 10.0 - 0.38, u[0], u[1], 0.46]);
       }
       Q.extWallLF += L;
     }
@@ -572,21 +586,23 @@ export function buildHouse(model, opts = {}) {
       const e1 = P(...b).sub(P(...a)), e2 = P(...d).sub(P(...a));
       Q[area] += e1.cross(e2).length(); void label;
     };
-    for (const r of roofs) {
+    for (const r0 of roofs) {
+      // elevations dimension a ridge to the top of the ridge cap: run the roof planes 2" lower so the cap tops out at zr
+      const r = r0.type === "gable" ? { ...r0, zr: r0.zr - 0.17 } : r0;
       const k = r.pitch / 12;
       if (r.type === "gable") {
         if (r.axis === "x") {
           const zN = r.zr - k * (r.ridge - r.y0), zS = r.zr - k * (r.y1 - r.ridge);
           plane(r, [[r.x0, r.y0, zN], [r.x1, r.y0, zN], [r.x1, r.ridge, r.zr], [r.x0, r.ridge, r.zr]], [0, -1]);
           plane(r, [[r.x0, r.ridge, r.zr], [r.x1, r.ridge, r.zr], [r.x1, r.y1, zS], [r.x0, r.y1, zS]], [0, 1]);
-          boxFaces(ridge, ridge, ridge, ridge, (r.x0 + r.x1) / 2, r.ridge, [1, 0], r.x1 - r.x0, 0.5, r.zr - 0.02, r.zr + 0.18, null);
+          boxFaces(ridge, ridge, ridge, ridge, (r.x0 + r.x1) / 2, r.ridge, [1, 0], r.x1 - r.x0, 0.5, r.zr - 0.02, r.zr + 0.17, null);
           for (let x = r.x0 + 1; x < r.x1 - 0.5; x += 2) { rafters.push([x, r.y0, zN - TH, x, r.ridge, r.zr - TH]); rafters.push([x, r.y1, zS - TH, x, r.ridge, r.zr - TH]); }
           Q.roofPlanSF += (r.x1 - r.x0) * (r.y1 - r.y0);
         } else {
           const zW = r.zr - k * (r.ridge - r.x0), zE = r.zr - k * (r.x1 - r.ridge);
           plane(r, [[r.x0, r.y0, zW], [r.ridge, r.y0, r.zr], [r.ridge, r.y1, r.zr], [r.x0, r.y1, zW]], [-1, 0]);
           plane(r, [[r.ridge, r.y0, r.zr], [r.x1, r.y0, zE], [r.x1, r.y1, zE], [r.ridge, r.y1, r.zr]], [1, 0]);
-          boxFaces(ridge, ridge, ridge, ridge, r.ridge, (r.y0 + r.y1) / 2, [0, 1], r.y1 - r.y0, 0.5, r.zr - 0.02, r.zr + 0.18, null);
+          boxFaces(ridge, ridge, ridge, ridge, r.ridge, (r.y0 + r.y1) / 2, [0, 1], r.y1 - r.y0, 0.5, r.zr - 0.02, r.zr + 0.17, null);
           for (let y = r.y0 + 1; y < r.y1 - 0.5; y += 2) { rafters.push([r.x0, y, zW - TH, r.ridge, y, r.zr - TH]); rafters.push([r.x1, y, zE - TH, r.ridge, y, r.zr - TH]); }
           Q.roofPlanSF += (r.x1 - r.x0) * (r.y1 - r.y0);
           for (const e of r.ends || []) { // explicit gable-end infill (garage)
@@ -600,21 +616,21 @@ export function buildHouse(model, opts = {}) {
         const c = [[r.x0, r.y0], [r.x1, r.y0], [r.x1, r.y1], [r.x0, r.y1]].map(([x, y]) => [x, y, z(x, y)]);
         const dir = { n: [0, -1], s: [0, 1], w: [-1, 0], e: [1, 0] }[r.low];
         plane(r, c, dir);
-        if (r.endFill) { // close the triangular ends of mid-roof sheds with stone
-          const zl = r.zlow - 0.6;
+        if (r.endFill) { // close the triangular ends of mid-roof sheds with stone, held back to the wall line (no fill in the overhang)
+          const zl = r.zlow - 0.6, OH = 1.0, RK = 0.8;
           if (r.low === "n" || r.low === "s") {
-            const yl = r.low === "n" ? r.y0 : r.y1, yh = r.low === "n" ? r.y1 : r.y0;
-            for (const x of [r.x0 + 0.05, r.x1 - 0.05]) B2.stone.tri(P(x, yl, zl), P(x, yh, z(x, yh) - 0.6), P(x, yh, zl), [yl, zl], [yh, z(x, yh)], [yh, zl], V3(x === r.x0 + 0.05 ? -1 : 1, 0, 0));
+            const yl = r.low === "n" ? r.y0 + OH : r.y1 - OH, yh = r.low === "n" ? r.y1 : r.y0;
+            for (const x of [r.x0 + RK, r.x1 - RK]) B2.stone.tri(P(x, yl, z(x, yl) - 0.6), P(x, yh, z(x, yh) - 0.6), P(x, yh, zl), [yl, zl], [yh, z(x, yh)], [yh, zl], V3(x < (r.x0 + r.x1) / 2 ? -1 : 1, 0, 0));
           } else {
-            const xl = r.low === "w" ? r.x0 : r.x1, xh = r.low === "w" ? r.x1 : r.x0;
-            for (const y of [r.y0 + 0.05, r.y1 - 0.05]) B2.stone.tri(P(xl, y, zl), P(xh, y, z(xh, y) - 0.6), P(xh, y, zl), [xl, zl], [xh, z(xh, y)], [xh, zl], V3(0, 0, y === r.y0 + 0.05 ? -1 : 1));
+            const xl = r.low === "w" ? r.x0 + OH : r.x1 - OH, xh = r.low === "w" ? r.x1 : r.x0;
+            for (const y of [r.y0 + RK, r.y1 - RK]) B2.stone.tri(P(xl, y, z(xl, y) - 0.6), P(xh, y, z(xh, y) - 0.6), P(xh, y, zl), [xl, zl], [xh, z(xh, y)], [xh, zl], V3(0, 0, y < (r.y0 + r.y1) / 2 ? -1 : 1));
           }
         }
         if (r.low === "n" || r.low === "s") for (let x = r.x0 + 1; x < r.x1 - 0.5; x += 2) rafters.push([x, r.y0, z(x, r.y0) - TH, x, r.y1, z(x, r.y1) - TH]);
         else for (let y = r.y0 + 1; y < r.y1 - 0.5; y += 2) rafters.push([r.x0, y, z(r.x0, y) - TH, r.x1, y, z(r.x1, y) - TH]);
         Q.roofPlanSF += (r.x1 - r.x0) * (r.y1 - r.y0);
       } else if (r.type === "flat") {
-        boxFaces(metal, metal, metal, metal, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, [1, 0], r.x1 - r.x0, r.y1 - r.y0, r.z - 0.35, r.z, null);
+        boxFaces(metal, metal, metal, metal, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, [1, 0], r.x1 - r.x0, r.y1 - r.y0, r.z - (r.th || 0.35), r.z, null);
         Q.metalSF += (r.x1 - r.x0) * (r.y1 - r.y0);
       }
     }
@@ -702,7 +718,8 @@ export function buildHouse(model, opts = {}) {
     const tri = (poly) => { const s = new THREE.Shape(); poly.forEach(([x, y], i) => (i ? s.lineTo(x, y) : s.moveTo(x, y))); return THREE.ShapeUtils.triangulateShape(poly.map(([x, y]) => new THREE.Vector2(x, y)), []); };
     for (const r of rooms) {
       if (polyArea(r.poly) < 4) continue;
-      const base = r.lvl === 1 ? 0 : FFL2;
+      const rcx = r.poly.reduce((a, p) => a + p[0], 0) / r.poly.length, rcy = r.poly.reduce((a, p) => a + p[1], 0) / r.poly.length;
+      const base = baseAt(r.lvl, rcx, rcy);
       const t = tri(r.poly);
       const buf = bufs[r.finish] || bufs.wood;
       for (const [a, b, c] of t) {
@@ -717,39 +734,54 @@ export function buildHouse(model, opts = {}) {
       if (r.finish === "wood") Q.woodFloorSF += a; else if (r.finish === "tile") Q.tileFloorSF += a; else Q.concFloorSF += a;
       if (!r.vaulted) { Q.ceilingSF += a; if (r.woodClg) Q.woodCeilSF += a; }
     }
+    // vaulted rooms: ceiling follows the roof underside (subdivided so it bends at ridges)
+    const vaultW = new Buf(), vaultP = new Buf();
+    for (const r of rooms) {
+      if (!r.vaulted || polyArea(r.poly) < 20) continue;
+      const base = r.lvl === 1 ? 0 : FFL2, cb = r.woodClg ? vaultW : vaultP;
+      const zAt = (x, y) => { const z = roofAt(x, y, base + 7); return (z == null ? base + r.clg + 0.6 : z) - 0.62; };
+      const split = (A, Bv, C, depth) => {
+        const L = Math.max(Math.hypot(A[0] - Bv[0], A[1] - Bv[1]), Math.hypot(Bv[0] - C[0], Bv[1] - C[1]), Math.hypot(C[0] - A[0], C[1] - A[1]));
+        if (L > 2.2 && depth < 7) {
+          const ab = [(A[0] + Bv[0]) / 2, (A[1] + Bv[1]) / 2], bc = [(Bv[0] + C[0]) / 2, (Bv[1] + C[1]) / 2], ca = [(C[0] + A[0]) / 2, (C[1] + A[1]) / 2];
+          split(A, ab, ca, depth + 1); split(ab, Bv, bc, depth + 1); split(ca, bc, C, depth + 1); split(ab, bc, ca, depth + 1); return;
+        }
+        cb.tri(P(A[0], A[1], zAt(...A)), P(Bv[0], Bv[1], zAt(...Bv)), P(C[0], C[1], zAt(...C)), A, Bv, C, V3(0, -1, 0));
+      };
+      for (const [a, b, c] of tri(r.poly)) split(r.poly[a], r.poly[b], r.poly[c], 0);
+      Q.woodCeilSF += r.woodClg ? polyArea(r.poly) : 0;
+    }
+    const vw = addMesh(G.interior, vaultW.geo(), M.ceilWood, "Vaulted wood tongue & groove ceiling (sheet 3)", { cast: false });
+    const vp = addMesh(G.drywall, vaultP.geo(), M.ceil, "Vaulted ceiling · gypsum board", { cast: false });
+    G.interior.userData.vaults = [vw, vp].filter(Boolean);
     addMesh(G.interior, bufs.wood.geo(), M.wood, "Wide-plank white oak flooring (finish schedule: WOOD)", { cast: false });
     addMesh(G.interior, bufs.tile.geo(), M.tileFloor, "Porcelain / stone tile (finish schedule: TILE)", { cast: false });
     addMesh(G.interior, bufs.conc.geo(), M.conc, "Sealed concrete", { cast: false });
     addMesh(G.interior, bufs.rubber.geo(), M.rubber, "Rubber gym mat (Exercise room)", { cast: false });
     G.interior.userData.ceilings = [addMesh(G.drywall, ceil.geo(), M.ceil, "Ceiling · gypsum board", { cast: false }), addMesh(G.interior, ceilW.geo(), M.ceilWood, "Wood tongue & groove ceiling (sheet 3 notes)", { cast: false })].filter(Boolean);
 
-    // L2 floor deck (subfloor + finish underside) with the open-to-below cut
-    const hole = [[-27.6, 3.0], [-19.8, 3.0], [-19.8, 21.2], [-27.6, 21.2]];
+    // L2 floor deck pieces at their own finish levels (open-to-below at the stair already cut out in model.l2deck)
     const deck = new Buf(), under = new Buf(), joists = [];
-    for (const fp of l2fp) {
-      const t = THREE.ShapeUtils.triangulateShape(fp.map(([x, y]) => new THREE.Vector2(x, y)), [hole.map(([x, y]) => new THREE.Vector2(x, y))].filter(() => hole.every(([x, y]) => inPoly(x, y, fp))));
-      const pts = hole.every(([x, y]) => inPoly(x, y, fp)) ? [...fp, ...hole] : fp;
-      for (const [a, b, c] of t) {
-        const A = pts[a], Bp = pts[b], C = pts[c];
-        deck.tri(P(A[0], A[1], FFL2 - 0.02), P(Bp[0], Bp[1], FFL2 - 0.02), P(C[0], C[1], FFL2 - 0.02), A, Bp, C, V3(0, 1, 0));
-        under.tri(P(A[0], A[1], FFL2 - 1.25), P(Bp[0], Bp[1], FFL2 - 1.25), P(C[0], C[1], FFL2 - 1.25), A, Bp, C, V3(0, -1, 0));
+    for (const piece of model.l2deck || []) {
+      const z = piece.z;
+      for (const pg of piece.polys) {
+        const t = THREE.ShapeUtils.triangulateShape(pg.ext.map(([x, y]) => new THREE.Vector2(x, y)), pg.holes.map((h) => h.map(([x, y]) => new THREE.Vector2(x, y))));
+        const pts = [pg.ext, ...pg.holes].flat();
+        for (const [ia, ib, ic] of t) {
+          const A = pts[ia], Bp = pts[ib], C = pts[ic];
+          deck.tri(P(A[0], A[1], z - 0.02), P(Bp[0], Bp[1], z - 0.02), P(C[0], C[1], z - 0.02), A, Bp, C, V3(0, 1, 0));
+          under.tri(P(A[0], A[1], z - 1.25), P(Bp[0], Bp[1], z - 1.25), P(C[0], C[1], z - 1.25), A, Bp, C, V3(0, -1, 0));
+        }
+        const rings = [pg.ext, ...pg.holes], xs = pg.ext.map((p) => p[0]);
+        for (let x = Math.min(...xs) + 0.5; x < Math.max(...xs); x += 4 / 3) for (const [ya, yb] of scanX(rings, x)) if (yb - ya > 0.5) joists.push([x, ya, yb, z]);
       }
     }
-    addMesh(G.framing, deck.geo(), M.osb, "Second-floor subfloor · ¾\" T&G OSB over 11⅞\" I-joists @ 16\" o.c.", { cast: false });
+    addMesh(G.framing, deck.geo(), M.osb, "Second-floor subfloor · ¾\" T&G OSB over 11⅞\" I-joists @ 16\" o.c. (loft + tower 1'-0\" higher)", { cast: false });
     addMesh(G.drywall, under.geo(), M.ceil, null, { cast: false });
-    const xs = l2fp.flat().map((p) => p[0]);
-    for (let x = Math.min(...xs) + 0.5; x < Math.max(...xs); x += 4 / 3) {
-      for (const [a, b] of scanX(l2fp, x)) {
-        if (x > hole[0][0] && x < hole[1][0]) {
-          if (a < hole[0][1]) joists.push([x, a, Math.min(b, hole[0][1])]);
-          if (b > hole[2][1]) joists.push([x, Math.max(a, hole[2][1]), b]);
-        } else joists.push([x, a, b]);
-      }
-    }
     const box = new THREE.BoxGeometry(1, 1, 1);
     const im = new THREE.InstancedMesh(box, M.joist, joists.length);
     const m4 = new THREE.Matrix4();
-    joists.forEach(([x, a, b], i) => { m4.makeScale(0.2, 0.99, b - a); m4.setPosition(x, FFL2 - 0.6, (a + b) / 2); im.setMatrixAt(i, m4); });
+    joists.forEach(([x, a, b, z], i) => { m4.makeScale(0.2, 0.99, b - a); m4.setPosition(x, z - 0.6, (a + b) / 2); im.setMatrixAt(i, m4); });
     im.castShadow = true; pick(im, "Floor I-joist · 11⅞\" TJI @ 16\" o.c. (second floor)"); G.framing.add(im);
     Q.joists = joists.length;
 
@@ -777,7 +809,7 @@ export function buildHouse(model, opts = {}) {
     const por = new Buf(), van = new Buf(), ctr = new Buf(), stl = new Buf(), cab = new Buf(), gls = new Buf();
     const bx = (buf, x, y, w, d, z0, z1) => boxFaces(buf, buf, buf, buf, x, y, [1, 0], w, d, z0, z1, null);
     for (const f of F) {
-      const b = f.lvl === 1 ? 0 : FFL2;
+      const b = baseAt(f.lvl, f.x, f.y);
       if (f.t === "wc") { bx(por, f.x, f.y, 1.5, 1.0, b, b + 1.3); bx(por, f.x, f.y, 0.6, 1.6, b + 1.3, b + 2.5); }
       else if (f.t === "lav") { bx(van, f.x, f.y, 2.6, 1.8, b, b + 2.85); bx(ctr, f.x, f.y, 2.7, 1.9, b + 2.85, b + 3.0); bx(por, f.x, f.y, 1.4, 1.0, b + 3.0, b + 3.25); }
       else if (f.t === "tub") { bx(por, f.x, f.y, 5.0, 2.6, b, b + 1.8); }
@@ -809,11 +841,11 @@ export function buildHouse(model, opts = {}) {
   const ground = (x, y) => {
     let z = -0.7;
     if (y < -12) z -= Math.min(16, (-12 - y) * 0.13);
-    if (x > 75) z -= (x - 75) * 0.05;
+    if (x > 75) z -= Math.min(10, (x - 75) * 0.05);
     return z;
   };
   {
-    const N = 120, S = 640, cx = -40, cy = -10;
+    const N = 200, S = 3200, cx = -40, cy = -10; // lawn runs to the horizon
     const g = new THREE.PlaneGeometry(S, S, N, N); g.rotateX(-Math.PI / 2);
     const pos = g.attributes.position, uv = g.attributes.uv;
     for (let i = 0; i < pos.count; i++) { const x = pos.getX(i) + cx, y = pos.getZ(i) + cy; pos.setX(i, x); pos.setZ(i, y); pos.setY(i, ground(x, y) - 0.04); uv.setXY(i, x, y); }
@@ -876,9 +908,9 @@ export function buildHouse(model, opts = {}) {
   }
 
   /* ---- MEP systems ---- */
-  buildElectrical(model, G, M, Q, pick, roomAt, FFL2);
-  buildPlumbing(model, G, M, Q, pick, roofAt, FFL2);
-  buildHVAC(model, G, M, Q, pick, FFL2);
+  buildElectrical(model, G, M, Q, pick, roomAt, ffl2At);
+  buildPlumbing(model, G, M, Q, pick, roofAt, ffl2At);
+  buildHVAC(model, G, M, Q, pick, ffl2At);
 
   // shadows: only big things cast
   root.traverse((o) => { if (o.isMesh && o.material === M.glass) o.castShadow = false; });
@@ -886,21 +918,21 @@ export function buildHouse(model, opts = {}) {
 }
 
 /* ───────────────────────── electrical ───────────────────────── */
-function buildElectrical(model, G, M, Q, pick, roomAt, FFL2) {
+function buildElectrical(model, G, M, Q, pick, roomAt, ffl2At) {
   const E = model.electrical;
   const segs = [];
   const counts = { cans: 0, recs: 0, switches: 0, fans: 0, pendants: 0, smoke: 0, exhaust: 0, gfi: 0, wpgfi: 0, ucl: 0, toekick: 0, other: 0 };
   const canInst = [], recInst = [], swInst = [];
   for (const L of E) {
-    const base = L.lvl === 1 ? 0 : FFL2;
-    const clg = (x, y) => { const r = roomAt(x, y, L.lvl); return base + (r && !r.vaulted ? Math.min(r.clg, 14) : L.lvl === 1 ? 11 : 10) - 0.25; };
+    const bAt = (x, y) => (L.lvl === 1 ? 0 : ffl2At(x, y));
+    const clg = (x, y) => { const r = roomAt(x, y, L.lvl); return bAt(x, y) + (r && !r.vaulted ? Math.min(r.clg, 14) : L.lvl === 1 ? 11 : 10) - 0.25; };
     for (const [x0, y0, x1, y1] of L.wires) {
       const z = clg((x0 + x1) / 2, (y0 + y1) / 2);
       segs.push(x0, z, y0, x1, z, y1); Q.wireLF += Math.hypot(x1 - x0, y1 - y0);
     }
     for (const [x, y] of L.cans) { canInst.push([x, clg(x, y), y]); counts.cans++; }
-    for (const [x, y] of L.recs) { recInst.push([x, base + 1.4, y]); counts.recs++; }
-    for (const [x, y] of L.switches) { swInst.push([x, base + 4.0, y]); counts.switches++; segs.push(x, base + 4.0, y, x, clg(x, y), y); }
+    for (const [x, y] of L.recs) { recInst.push([x, bAt(x, y) + 1.4, y]); counts.recs++; }
+    for (const [x, y] of L.switches) { swInst.push([x, bAt(x, y) + 4.0, y]); counts.switches++; segs.push(x, bAt(x, y) + 4.0, y, x, clg(x, y), y); }
     for (const lb of L.labels) {
       const z = clg(lb.x, lb.y);
       if (lb.k === "fan") {
@@ -935,7 +967,7 @@ function buildElectrical(model, G, M, Q, pick, roomAt, FFL2) {
 }
 
 /* ───────────────────────── plumbing (designed rough-in) ───────────────────────── */
-function buildPlumbing(model, G, M, Q, pick, roofAt, FFL2) {
+function buildPlumbing(model, G, M, Q, pick, roofAt, ffl2At) {
   const F = model.plumbing.fixtures;
   const pipes = { cold: [], hot: [], dwv: [], vent: [], gas: [] };
   const R = { cold: 0.16, hot: 0.16, dwv: 0.26, vent: 0.16, gas: 0.15 };
@@ -955,6 +987,7 @@ function buildPlumbing(model, G, M, Q, pick, roofAt, FFL2) {
   const mainY = 22.6; // building drain under the central gallery (assumed)
   const outlet = model.plumbing.service.septic;
   for (const f of F) {
+    const FFL2 = f.lvl === 1 ? 12.5 : ffl2At(f.x, f.y);
     const base = f.lvl === 1 ? 0 : FFL2;
     const sysList = need[f.t] || [];
     for (const sys of sysList) {
@@ -978,7 +1011,7 @@ function buildPlumbing(model, G, M, Q, pick, roofAt, FFL2) {
   // gas: meter on west wall by carport (assumed) → appliances
   const gm = model.plumbing.service.gasMeter;
   for (const f of F.filter((f) => ["range", "fp", "grill", "wh", "pool"].includes(f.t))) {
-    const z = 11.3, zf = (f.lvl === 1 ? 0 : FFL2) + (f.t === "fp" ? 1.0 : f.t === "wh" ? 4.2 : 1.0);
+    const z = 11.3, zf = (f.lvl === 1 ? 0 : ffl2At(f.x, f.y)) + (f.t === "fp" ? 1.0 : f.t === "wh" ? 4.2 : 1.0);
     path("gas", [[gm[0], gm[1], 3.0], [gm[0], gm[1], z], [gm[0], f.y, z], [f.x, f.y, z], [f.x, f.y, zf]]);
   }
   path("gas", [[gm[0], gm[1], 3.0], [gm[0], gm[1], -1.5], [-112, gm[1], -1.5], [-112, 18, -1.5], [-112, 18, 0.5]]); // generator pad by garage
@@ -1000,7 +1033,8 @@ function buildPlumbing(model, G, M, Q, pick, roofAt, FFL2) {
 }
 
 /* ───────────────────────── HVAC (designed) ───────────────────────── */
-function buildHVAC(model, G, M, Q, pick, FFL2) {
+function buildHVAC(model, G, M, Q, pick, ffl2At) {
+  const FFL2 = model.meta.l2ffl;
   const H = model.hvac;
   const box = (x, y, z, w, h, d, mat, label) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, z, y); m.castShadow = true; G.hvac.add(label ? pick(m, label) : m); return m; };
   H.condensers.forEach(([x, y], i) => box(x, y, 1.8, 3.0, 3.4, 3.0, M.unit, `Condenser ${i + 1} · heat pump (pads shown on sheet 3)`));
@@ -1013,7 +1047,7 @@ function buildHVAC(model, G, M, Q, pick, FFL2) {
   }
   // zone rooms to air handlers
   const zoneOf = (r) => (r.lvl === 2 ? "HP-3" : (() => { const cx = r.poly.reduce((s, p) => s + p[0], 0) / r.poly.length; return cx < -30 ? "HP-1" : cx < 22 ? "HP-2" : "HP-4"; })());
-  const trunkZ = (lvl) => (lvl === 2 ? FFL2 + 10.7 : 11.6);
+  const trunkZ = (lvl) => (lvl === 2 ? (model.meta.l2raised ? model.meta.l2raised.ffl : FFL2) + 10.7 : 11.6);
   const regs = [];
   for (const a of H.ahu) {
     const zr = rooms.filter((r) => zoneOf(r) === a.id);
@@ -1028,7 +1062,7 @@ function buildHVAC(model, G, M, Q, pick, FFL2) {
     for (const [x, y, r] of cs) {
       const n = Math.max(1, Math.round(Math.abs(r.area) / 220));
       for (let k = 0; k < n; k++) {
-        const rx = x + (k - (n - 1) / 2) * 4, rz = (r.lvl === 1 ? 0 : FFL2) + (r.vaulted ? 9 : Math.min(r.clg, 14)) - 0.05;
+        const rx = x + (k - (n - 1) / 2) * 4, rz = (r.lvl === 1 ? 0 : ffl2At(x, y)) + (r.vaulted ? 9 : Math.min(r.clg, 14)) - 0.05;
         flex.push([rx, ty, z, rx, y, z]); flex.push([rx, y, z, rx, y, rz + 0.1]);
         regs.push([rx, rz, y]);
       }
