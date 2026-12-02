@@ -102,6 +102,9 @@ Fixed in that audit:
 - **Foyer** was split by a phantom opening.
 - **Garage** was 4" too narrow and about 1' out of place.
 - **Exterior stone** had no thickness.
+- **Wall tops showing through roofs**: wall tops now follow the roof at the outside of the stone, not at the framing, so they stay under the roof. Interior walls and flat ceilings also stop under the roof deck. An automated check scans every wall, cap and ceiling vertex against the roof surfaces and found 340 spots before this fix. 5 remain: 2 at 0.03 ft, 1 exactly on an eave line, and 2 hidden inside the second-floor attic.
+- **Game-room roof extension** drew a phantom second slope because its ridge lies outside its footprint. Each roof piece is now clipped to its own footprint.
+- **Garage**: stone returns at corners and jambs, and the D02 man door has side jambs and a framed half-lite.
 
 ### Things the plan set does not include, modeled as design intent and labeled as such in the app
 
