@@ -1,4 +1,6 @@
-# Render Blueprint for the Furney digital twin (static site, no server needed).
+# Render Blueprint: the Furney digital twin as a free static site (no server, no keys).
+# Deploy: https://render.com/deploy?repo=https://github.com/Icast42/FINAL-AFTER-VISIT-AI/tree/claude/vigilant-faraday-jj89yl
+# The DripBar app in this repo is not part of this Blueprint and is not affected.
 # Publishes only the viewer: index.html, css, js, data, vendor, robots.txt.
 services:
   - type: web

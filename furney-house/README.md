@@ -14,7 +14,18 @@ node furney-house/serve.mjs        # http://localhost:4400   (PORT=5000 to chang
 - The server has no dependencies.
 - Three.js r160 is vendored in `vendor/three/`, so the viewer works offline.
 
-## What's in the viewer
+## Put it online (Render, free static site)
+
+1. Open https://render.com/deploy?repo=https://github.com/Icast42/FINAL-AFTER-VISIT-AI/tree/claude/vigilant-faraday-jj89yl, sign in to Render and click **Apply**. Render reads `render.yaml` at the repo root and creates a static site called `furney-residence`.
+2. The link is `https://furney-residence.onrender.com`, or `furney-residence-xxxx.onrender.com` if that name is taken.
+3. Every push to this branch redeploys it. After the PR merges, switch the site's branch to `main` in Render.
+
+Details:
+- Only the viewer files are published (`index.html`, `css`, `js`, `data`, `vendor`); the build tools and README are not.
+- Search engines are told not to index it.
+- Anyone who has the link can open it.
+
+
 
 | Control | What it does |
 |---|---|
