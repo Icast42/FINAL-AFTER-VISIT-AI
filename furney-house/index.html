@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#05070D">
 <title>Furney Residence · Digital Twin</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 16 16 5l12 11v11H4z' fill='%2319C3E6'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/app.css?v=2">
+<link rel="stylesheet" href="css/app.css?v=3">
 <script type="importmap">
 { "imports": {
   "three": "./vendor/three/three.module.js",
@@ -23,6 +23,7 @@
     </div>
     <div class="stats" id="stats"></div>
     <div class="grow"></div>
+    <button type="button" class="chip" id="clientBtn" aria-pressed="false" title="Hide pricing for a homeowner presentation">Client view</button>
     <button type="button" class="chip" id="skyBtn" aria-pressed="false" title="Daylight or studio background">Studio</button>
     <button type="button" class="chip only-m" id="estBtnM">Estimate</button>
   </header>
@@ -150,6 +151,6 @@
     <button type="button" data-tab="estimate">Estimate</button>
   </nav>
 </div>
-<script type="module" src="js/main.js?v=2"></script>
+<script type="module" src="js/main.js?v=3"></script>
 </body>
 </html>

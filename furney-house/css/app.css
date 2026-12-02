@@ -175,3 +175,8 @@ canvas#c{position:absolute;inset:0;width:100%;height:100%;display:block;touch-ac
 .it.click{cursor:pointer}.it.click:hover .n{color:var(--cyan)}
 .measure-layer{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:4}
 @media (max-width:980px){ .hud.tr{top:auto;bottom:62px;right:10px;left:10px;width:auto;max-height:45vh} }
+
+/* ---------- client presentation mode: no pricing ---------- */
+body.present .app{grid-template-columns:var(--lw) 1fr 0}
+body.present .right,body.present [data-tab="estimate"],body.present #estBtnM,body.present .cost-only{display:none!important}
+@media (max-width:980px){ body.present .app{grid-template-columns:1fr} }

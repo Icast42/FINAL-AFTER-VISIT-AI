@@ -85,7 +85,7 @@ sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.6;
 sun.target.position.set(-25, 0, 0); scene.add(sun); scene.add(sun.target);
 
 /* ───────── state ───────── */
-const S = { stage: 9, chips: {}, xray: 0, cut: null, dark: false, labels: false, tier: 1, built: null, opt: { fee: 15, cont: 7, esc: 0, site: true, pool: true, soft: false }, actual: null, byTrade: false, bids: {}, lift: 0, room: null };
+const S = { stage: 9, chips: {}, xray: 0, cut: null, dark: false, labels: false, tier: 1, built: null, opt: { fee: 15, cont: 7, esc: 0, site: true, pool: true, soft: false }, actual: null, byTrade: false, bids: {}, lift: 0, room: null, present: false };
 let lastR = null; // last priced estimate
 let H = null; // build result
 let needsRender = true;
@@ -290,7 +290,7 @@ canvas.addEventListener("pointerup", (e) => {
   const lines = lastR ? lastR.L.filter((it) => keys.includes(it.key)) : [];
   const t = S.tier;
   card.innerHTML = `<div class="rc-h"><b>${esc(info)}</b><button type="button" class="x" id="infoX" aria-label="Close">✕</button></div><span class="muted">${esc(lvl)}${room && room.name ? " · " + esc(room.name) : ""} · x ${hit.point.x.toFixed(1)}' y ${hit.point.z.toFixed(1)}' z ${hit.point.y.toFixed(1)}'</span>
-    ${lines.length ? `<div class="lines">${lines.map((it) => `<div><span>${esc(it.name)}</span><b>${it.qty.toLocaleString()} ${esc(it.unit)} × $${it.rate[t].toLocaleString()} = ${money(it.qty * it.rate[t])}</b></div>`).join("")}</div>` : ""}
+    ${lines.length && !S.present ? `<div class="lines">${lines.map((it) => `<div><span>${esc(it.name)}</span><b>${it.qty.toLocaleString()} ${esc(it.unit)} × $${it.rate[t].toLocaleString()} = ${money(it.qty * it.rate[t])}</b></div>`).join("")}</div>` : ""}
     <div class="act">${keys.length ? `<button type="button" class="chip sm" id="infoShow">Light up all of it</button>` : ""}${room && room.name ? `<button type="button" class="chip sm" id="infoRoom">Room details</button>` : ""}</div>`;
   card.hidden = false;
   $("#infoX").addEventListener("click", () => { card.hidden = true; });
@@ -516,7 +516,7 @@ function renderCashFlow() {
   const [a, b] = SCHEDULE[S.stage];
   const atM = b, spent = cf.cum[Math.min(cf.cum.length - 1, Math.ceil(atM))] * (1 - (Math.ceil(atM) - atM)) + cf.cum[Math.max(0, Math.floor(atM))] * (Math.ceil(atM) - atM);
   const bars = SCHEDULE.map(([s0, s1], i) => `<rect x="${X(s0).toFixed(1)}" y="${Hh - padB + 3 + (i % 2) * 4}" width="${Math.max(1.5, X(s1) - X(s0)).toFixed(1)}" height="3" rx="1.5" fill="${i === S.stage ? "#E3268F" : i < S.stage ? "#19C3E6" : "rgba(150,168,214,.35)"}"><title>${STAGES[i].name}: month ${s0}–${s1}</title></rect>`).join("");
-  $("#cashflow").innerHTML = `<div class="cf-t"><span>Month ${a}–${b} of ${mx}</span><span><b>${money(spent)}</b> spent · ${Math.round((spent / total) * 100)}%</span></div>
+  $("#cashflow").innerHTML = `<div class="cf-t"><span>Month ${a}–${b} of ${mx}</span><span class="cost-only"><b>${money(spent)}</b> spent · ${Math.round((spent / total) * 100)}%</span><span>${S.present ? `≈${Math.round((b / mx) * 100)}% of schedule` : ""}</span></div>
     <svg viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Cumulative cost S-curve">
       <rect x="${X(a).toFixed(1)}" y="2" width="${(X(b) - X(a)).toFixed(1)}" height="${Hh - padB - 2}" fill="rgba(227,38,143,.12)"/>
       <polyline points="${pts}" fill="none" stroke="url(#cfg)" stroke-width="2.2" stroke-linejoin="round"/>
@@ -595,8 +595,8 @@ function showRoom(r) {
       <div><span>Glazing</span><b>${Math.round(glaze)} SF</b></div><div><span>Openings</span><b>${ops.length}</b></div>
     </div>
     ${fx.length ? `<div class="muted small">Plumbing / gas</div><ul>${fx.map((f) => `<li>${esc(f.label)}</li>`).join("")}</ul>` : ""}
-    <div class="lines"><div><span>Floor + walls + ceiling finish (${["low", "typical", "high"][S.tier]})</span><b>${money(finishCost)}</b></div></div>
-    <p class="muted small" style="margin:6px 0 0">Device counts from sheets 9–10 inside this room's outline; finish cost is floor, wall board/paint and ceiling only.</p>`;
+    <div class="lines cost-only"><div><span>Floor + walls + ceiling finish (${["low", "typical", "high"][S.tier]})</span><b>${money(finishCost)}</b></div></div>
+    <p class="muted small" style="margin:6px 0 0">Light, power and fan counts are read from the electrical plans (sheets 9–10) inside this room.</p>`;
   card.hidden = false;
   $("#rcX").addEventListener("click", () => { card.hidden = true; S.room = null; });
 }
@@ -609,7 +609,7 @@ function saveHash() {
   hashTimer = setTimeout(() => {
     const ch = CHIPS.map((c) => (S.chips[c.id] ? 1 : 0)).join("");
     const c = camera.position, tg = controls.target, r1 = (v) => Math.round(v * 10) / 10;
-    const h = `s=${S.stage}&x=${S.xray}&c=${S.cut ?? ""}&k=${ch}&t=${S.tier}&cam=${[c.x, c.y, c.z, tg.x, tg.y, tg.z].map(r1).join(",")}${S.dark ? "&d=1" : ""}`;
+    const h = `s=${S.stage}&x=${S.xray}&c=${S.cut ?? ""}&k=${ch}&t=${S.tier}&cam=${[c.x, c.y, c.z, tg.x, tg.y, tg.z].map(r1).join(",")}${S.dark ? "&d=1" : ""}${S.present ? "&p=1" : ""}`;
     history.replaceState(null, "", `#${h}`);
   }, 350);
 }
@@ -623,6 +623,7 @@ function loadHash() {
   const cut = p.get("c"); S.cut = cut === "" || cut == null ? null : Math.max(0, Math.min(40, +cut)); applyCut();
   const t = +p.get("t"); if (t >= 0 && t <= 2) { S.tier = t; $$("#tierSeg button").forEach((x) => x.setAttribute("aria-pressed", String(+x.dataset.tier === t))); }
   if (p.get("d") === "1") $("#skyBtn").click();
+  if (p.get("p") === "1") setPresent(true);
   const cam = (p.get("cam") || "").split(",").map(Number);
   if (cam.length === 6 && cam.every(Number.isFinite)) { camera.position.set(cam[0], cam[1], cam[2]); controls.target.set(cam[3], cam[4], cam[5]); controls.update(); }
   return true;
@@ -675,6 +676,14 @@ async function loadTools() {
   } catch (e) { console.warn("sun study unavailable", e.message); }
 }
 
+function setPresent(on) {
+  S.present = on; document.body.classList.toggle("present", on);
+  $("#clientBtn").setAttribute("aria-pressed", String(on));
+  $("#info").hidden = true;
+  if (S.room) showRoom(S.room);
+  renderCashFlow(); resize(); saveHash();
+}
+$("#clientBtn").addEventListener("click", () => { setPresent(!S.present); toast(S.present ? "Client view: pricing hidden" : "Builder view: pricing shown"); });
 $("#playBtn").addEventListener("click", () => (play ? stopPlay() : startPlay()));
 $("#liftBtn").addEventListener("click", () => { liftTarget = liftTarget ? 0 : 26; $("#liftBtn").setAttribute("aria-pressed", String(!!liftTarget)); setVisible(); needsRender = true; });
 $("#shotBtn").addEventListener("click", snapshot);

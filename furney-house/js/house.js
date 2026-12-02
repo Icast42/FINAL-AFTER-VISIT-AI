@@ -9,6 +9,9 @@ import * as TX from "./textures.js";
 
 /* ───────────────────────── helpers ───────────────────────── */
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+// Exterior cladding thickness outside the framing line. Sheet 3: 138'-0" framing vs 138'-11" overall → 5½" per side
+// (4" stone + 1" air space + ½" sheathing, sheet 10 details 04/05). Siding ≈ 1" on furring.
+export const VEN_STONE = 5.5 / 12, VEN_SIDING = 1.25 / 12;
 const P = (X, Y, Z) => V3(X, Z, Y); // plan → scene
 export function inPoly(x, y, poly) {
   let c = false;
@@ -202,7 +205,7 @@ export function buildHouse(model, opts = {}) {
   const roofAt = (x, y, minZ) => {
     let best = null;
     for (const r of roofs) {
-      if (r.id === "Garage") continue;
+      if (r.id === "Garage" || r.type === "flat") continue; // awnings hang off the wall; they don't cap it
       const z = roofZ(r, x, y);
       if (z == null || z < minZ) continue;
       if (best == null || z < best) best = z;
@@ -234,6 +237,14 @@ export function buildHouse(model, opts = {}) {
   for (const o of model.openings) { if (o.host >= 0) { if (!openingsByHost.has(o.host)) openingsByHost.set(o.host, []); openingsByHost.get(o.host).push(o); } }
   const isInOpening = (lvl, x, y) => model.openings.some((o) => o.lvl === lvl && Math.abs((x - o.c[0]) * o.u[0] + (y - o.c[1]) * o.u[1]) < o.w / 2 && Math.abs(-(x - o.c[0]) * o.u[1] + (y - o.c[1]) * o.u[0]) < 0.6);
 
+  const extWalls = walls.filter((w) => w.ext && !w.post);
+  const touchesPerp = (w, ex, ey) => extWalls.some((v) => {
+    if (v === w || v.lvl !== w.lvl) return false;
+    const [vx, vy, vux, vuy, vL, vT] = v.r;
+    if (Math.abs(vux * w.r[2] + vuy * w.r[3]) > 0.3) return false;
+    const al = Math.abs((ex - vx) * vux + (ey - vy) * vuy) - vL / 2, ac = Math.abs(-(ex - vx) * vuy + (ey - vy) * vux) - vT / 2;
+    return Math.hypot(Math.max(al, 0), Math.max(ac, 0)) < w.r[5] / 2 + 0.2;
+  });
   for (const w of walls) {
     const [cx, cy, ux, uy, L, T] = w.r;
     const base = w.lvl === 1 ? 0 : FFL2;
@@ -258,7 +269,14 @@ export function buildHouse(model, opts = {}) {
     }
     const sA = a0[0] * ux + a0[1] * uy;
     const facePts = (k) => prof.map(([t, z]) => [a0[0] + ux * t + (no[0] * T) / 2 * k, a0[1] + uy * t + (no[1] * T) / 2 * k, z]);
-    const outer = facePts(1), inner = facePts(-1);
+    const outer0 = facePts(1), inner = facePts(-1);
+    // cladding face: offset outward by the veneer, and run past the end at outside corners to close them
+    let outer = outer0;
+    if (w.ext) {
+      const ven = w.mat === "siding" ? VEN_SIDING : VEN_STONE;
+      const e0 = touchesPerp(w, a0[0], a0[1]) ? ven : 0, e1 = touchesPerp(w, a0[0] + ux * L, a0[1] + uy * L) ? ven : 0;
+      outer = outer0.map((p, i) => [p[0] + no[0] * ven - (i === 0 ? ux * e0 : 0) + (i === outer0.length - 1 ? ux * e1 : 0), p[1] + no[1] * ven - (i === 0 ? uy * e0 : 0) + (i === outer0.length - 1 ? uy * e1 : 0), p[2]]);
+    }
     const strip = (buf, pts, nrm, zb = base, off = [0, 0]) => {
       for (let i = 0; i < pts.length - 1; i++) {
         const p0 = pts[i], p1 = pts[i + 1];
@@ -271,7 +289,7 @@ export function buildHouse(model, opts = {}) {
       const buf = w.mat === "siding" ? B.siding : B.stone;
       const before = buf.area; strip(buf, outer, nOut); const sf = buf.area - before;
       if (w.mat === "siding") Q.sidingSF += sf; else Q.stoneSF += sf;
-      strip(B.wrap, outer, nOut, base, [no[0] * 0.02, no[1] * 0.02]);
+      strip(B.wrap, outer0, nOut, base, [no[0] * 0.02, no[1] * 0.02]);
       strip(B.batt, inner, nOut, base, [no[0] * 0.25, no[1] * 0.25]);
       Q.battSF += sf;
       // inner face only up to the room ceiling
@@ -325,18 +343,36 @@ export function buildHouse(model, opts = {}) {
     const nrm = [-u[1], u[0]];
     let s = host.n ? Math.sign(nrm[0] * host.n[0] + nrm[1] * host.n[1]) || 1 : 1;
     const no = [nrm[0] * s, nrm[1] * s];
+    const gableGlass = o.kind === "storefront" && ext && o.w > 10 && o.c[1] > 35 && Math.abs(o.c[0] - 19.6) < 2; // SF09 entry
     for (let i = 0; i < steps; i++) {
       const t0 = -o.w / 2 + (i / steps) * o.w, t1 = -o.w / 2 + ((i + 1) / steps) * o.w, tm = (t0 + t1) / 2;
       const x = o.c[0] + u[0] * tm, y = o.c[1] + u[1] * tm;
+      if (gableGlass) {
+        const topG = wallTop(host, x + no[0] * T / 2, y + no[1] * T / 2) - 0.9;
+        if (topG > head + 0.3) {
+          const p0 = [o.c[0] + u[0] * t0, o.c[1] + u[1] * t0], p1 = [o.c[0] + u[0] * t1, o.c[1] + u[1] * t1];
+          const z0a = wallTop(host, p0[0] + no[0] * T / 2, p0[1] + no[1] * T / 2) - 0.9, z1a = wallTop(host, p1[0] + no[0] * T / 2, p1[1] + no[1] * T / 2) - 0.9;
+          glassBuf.quad(P(...p0, head), P(...p1, head), P(...p1, z1a), P(...p0, z0a), [0, 0], [1, 0], [1, 1], [0, 1], V3(no[0], 0, no[1]));
+          // sloped stone band between the glass and the roof (outer face at the veneer line, inner face drywall)
+          const ven = host.mat === "siding" ? VEN_SIDING : VEN_STONE;
+          const vo = [no[0] * (T / 2 + ven), no[1] * (T / 2 + ven)], vi = [-no[0] * T / 2, -no[1] * T / 2];
+          const q = (off, buf, nn) => buf.quad(P(p0[0] + off[0], p0[1] + off[1], z0a), P(p1[0] + off[0], p1[1] + off[1], z1a), P(p1[0] + off[0], p1[1] + off[1], z1a + 0.9), P(p0[0] + off[0], p0[1] + off[1], z0a + 0.9), [t0, z0a], [t1, z1a], [t1, z1a + 0.9], [t0, z0a + 0.9], nn);
+          q(vo, B.stone, V3(no[0], 0, no[1])); q(vi, B.dry, V3(-no[0], 0, -no[1]));
+          B.cap.quad(P(p0[0] + vo[0], p0[1] + vo[1], z0a), P(p1[0] + vo[0], p1[1] + vo[1], z1a), P(p1[0] + vi[0], p1[1] + vi[1], z1a), P(p0[0] + vi[0], p0[1] + vi[1], z0a), [0, 0], [1, 0], [1, 1], [0, 1], V3(0, -1, 0));
+          Q.windowSF += (t1 - t0) * (topG - head);
+        }
+        continue;
+      }
       const top = ext ? wallTop(host, x + no[0] * T / 2, y + no[1] * T / 2) : base + Math.min(host.h || 11, 14);
+      const ven = ext ? (host.mat === "siding" ? VEN_SIDING : VEN_STONE) : 0, vx = x + no[0] * ven / 2, vy = y + no[1] * ven / 2;
       if (top > head + 0.05 && !(o.kind === "cased" && o.w > 9)) {
         const extBuf = ext ? (host.mat === "siding" ? B.siding : B.stone) : B.dry; const hostMat = host.mat === "siding" ? "siding" : "stone";
-        boxFaces(null, extBuf, B.dry, B.cap, x, y, u, t1 - t0, T, head, top, host.n || [no[0], no[1]]);
+        boxFaces(null, extBuf, B.dry, B.cap, vx, vy, u, t1 - t0, T + ven, head, top, host.n || [no[0], no[1]]);
         if (ext) { if (hostMat === "siding") Q.sidingSF += (t1 - t0) * (top - head); else Q.stoneSF += (t1 - t0) * (top - head); }
       }
       if (sill > base + 0.05) {
         const extBuf = ext ? (host.mat === "siding" ? B.siding : B.stone) : B.dry; const hostMat = host.mat === "siding" ? "siding" : "stone";
-        boxFaces(null, extBuf, B.dry, B.cap, x, y, u, t1 - t0, T, base, sill, host.n || [no[0], no[1]]);
+        boxFaces(null, extBuf, B.dry, B.cap, vx, vy, u, t1 - t0, T + ven, base, sill, host.n || [no[0], no[1]]);
         if (ext) { if (hostMat === "siding") Q.sidingSF += (t1 - t0) * (sill - base); else Q.stoneSF += (t1 - t0) * (sill - base); }
       }
     }
@@ -365,6 +401,21 @@ export function buildHouse(model, opts = {}) {
         for (let k = 0; k <= (o.transom.n || panes); k++) { const t = -o.w / 2 + (k / (o.transom.n || panes)) * o.w; frameBox(frameBuf, cx + u[0] * t, cy + u[1] * t, tb, th, u, fw, d); }
         glassAt(cx, cy, u, o.w, tb, th, glassBuf);
         Q.windowUnits += o.transom.n || panes; Q.windowSF += o.w * o.transom.h;
+      }
+      if (gableGlass) {
+        for (let k = 0; k <= 4; k++) {
+          const t = -o.w / 2 + (k / 4) * o.w, mx = cx + u[0] * t, my = cy + u[1] * t;
+          const zt = wallTop(host, mx + no[0] * T / 2, my + no[1] * T / 2) - 0.9;
+          if (zt > z1 + 0.2) frameBox(frameBuf, mx, my, z1, zt, u, 0.15, d);
+        }
+        frameBox(frameBuf, cx, cy, base + 12.9, base + 13.1, u, o.w, d);
+        const g0 = -o.w / 2, g1 = o.w / 2, steps2 = 12;
+        for (let k = 0; k < steps2; k++) { // sloped head bars following the gable
+          const ta = g0 + (k / steps2) * (g1 - g0), tb = g0 + ((k + 1) / steps2) * (g1 - g0);
+          const xa = cx + u[0] * ta, ya = cy + u[1] * ta, xb = cx + u[0] * tb, yb = cy + u[1] * tb;
+          const za = wallTop(host, xa + no[0] * T / 2, ya + no[1] * T / 2) - 0.9, zb = wallTop(host, xb + no[0] * T / 2, yb + no[1] * T / 2) - 0.9;
+          frameBox(frameBuf, (xa + xb) / 2, (ya + yb) / 2, Math.min(za, zb) - 0.08, Math.max(za, zb) + 0.08, u, tb - ta, d);
+        }
       }
       if (o.kind === "storefront") { Q.storefronts++; Q.storefrontSF += o.w * H; Q.storefrontLF += o.w; }
       else { Q.windows++; Q.windowUnits += panes; Q.windowSF += o.w * H; }
@@ -419,8 +470,9 @@ export function buildHouse(model, opts = {}) {
         segs = segs.flatMap(([s0, s1]) => (b <= s0 || a >= s1 ? [[s0, s1]] : [[s0, a], [b, s1]].filter(([p, q]) => q - p > 0.05)));
         // header & sill
         const topZ = gz + 10.3;
-        boxFaces(null, B.stone, B.dry, B.cap, cx + u[0] * t, cy + u[1] * t, u, o.w, T, gz + o.head, topZ, outN);
-        if (o.sill) boxFaces(null, B.stone, B.dry, B.cap, cx + u[0] * t, cy + u[1] * t, u, o.w, T, gz, gz + o.sill, outN);
+        const gvx = cx + u[0] * t + outN[0] * VEN_STONE / 2, gvy = cy + u[1] * t + outN[1] * VEN_STONE / 2;
+        boxFaces(null, B.stone, B.dry, B.cap, gvx, gvy, u, o.w, T + VEN_STONE, gz + o.head, topZ, outN);
+        if (o.sill) boxFaces(null, B.stone, B.dry, B.cap, gvx, gvy, u, o.w, T + VEN_STONE, gz, gz + o.sill, outN);
         const ox = cx + u[0] * t + outN[0] * 0.1, oy = cy + u[1] * t + outN[1] * 0.1;
         if (o.kind === "garage") {
           // modern full-view aluminum + glass sectional door
@@ -438,9 +490,10 @@ export function buildHouse(model, opts = {}) {
           if (o.kind === "door") Q.extDoors++; else { Q.windows++; Q.windowUnits++; Q.windowSF += o.w * (o.head - o.sill); }
         }
       }
-      for (const [s0, s1] of segs) {
+      for (const [q0, q1] of segs) {
+        const s0 = q0 <= -L / 2 + 0.01 ? q0 - VEN_STONE : q0, s1 = q1 >= L / 2 - 0.01 ? q1 + VEN_STONE : q1;
         const t = (s0 + s1) / 2, len = s1 - s0;
-        boxFaces(null, B.stone, B.dry, B.cap, cx + u[0] * t, cy + u[1] * t, u, len, T, gz, gz + 10.3, outN);
+        boxFaces(null, B.stone, B.dry, B.cap, cx + u[0] * t + outN[0] * VEN_STONE / 2, cy + u[1] * t + outN[1] * VEN_STONE / 2, u, len, T + VEN_STONE, gz, gz + 10.3, outN, true);
         Q.stoneSF += len * 10.3;
         for (let s = s0 + 0.06; s <= s1; s += 4 / 3) studInst.push([cx + u[0] * (t - len / 2 + (s - s0)), cy + u[1] * (t - len / 2 + (s - s0)), gz + 0.13, gz + 10.3 - 0.38, u[0], u[1], 0.46]);
       }
@@ -819,32 +872,7 @@ export function buildHouse(model, opts = {}) {
       }
     }
     pl2.p.length && (() => { const geo = pl2.geo(); const mm = new THREE.Mesh(geo, M.stone.clone()); mm.material.side = THREE.DoubleSide; mm.castShadow = true; mm.receiveShadow = true; G.site.add(pick(mm, "Stone-faced foundation / retaining wall where grade drops toward the river (sheets 5–6)")); })();
-    // live oaks (Hill Country)
-    const rnd = (() => { let s = 77; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })();
-    const blocked = (x, y) => (x > -160 && x < 110 && y > -85) || (x > -260 && x < -60 && y > -30) || model.site.drive.some((p) => inPoly(x, y, p));
-    const trees = [];
-    for (let i = 0; i < 900 && trees.length < 80; i++) {
-      const x = -300 + rnd() * 560, y = -260 + rnd() * 480;
-      if (blocked(x, y)) continue;
-      
-      trees.push([x, y, 0.7 + rnd() * 0.8]);
-    }
-    const trunkG = new THREE.CylinderGeometry(0.6, 1.0, 1, 7);
-    const leafG = new THREE.IcosahedronGeometry(1, 1);
-    const ti = new THREE.InstancedMesh(trunkG, M.trunk, trees.length), li = new THREE.InstancedMesh(leafG, M.leaf, trees.length * 4);
-    const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), sc = new THREE.Vector3(), tp = new THREE.Vector3();
-    trees.forEach(([x, y, s], i) => {
-      const z = ground(x, y);
-      m4.compose(tp.set(x, z + 5 * s, y), qq.identity(), sc.set(s, 10 * s, s)); ti.setMatrixAt(i, m4);
-      for (let k = 0; k < 4; k++) {
-        const a = (k / 4) * Math.PI * 2 + s;
-        m4.compose(tp.set(x + Math.cos(a) * 5 * s, z + (10 + (k % 2) * 3) * s, y + Math.sin(a) * 5 * s), qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), a), sc.set(9 * s, 5.5 * s, 8 * s));
-        li.setMatrixAt(i * 4 + k, m4);
-      }
-    });
-    ti.castShadow = li.castShadow = true;
-    G.landscape.add(ti); G.landscape.add(pick(li, "Live oaks (illustrative)"));
-    Q.trees = trees.length;
+    Q.trees = 0; // no trees: clean presentation lawn
   }
 
   /* ---- MEP systems ---- */
