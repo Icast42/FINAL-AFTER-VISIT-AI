@@ -122,23 +122,17 @@
 
   <aside class="panel right" id="right" aria-label="Estimate">
     <section class="sec">
-      <div class="sec-h"><span class="eyebrow"><span class="gradtxt">Bottom-up estimate</span></span><button type="button" class="link only-m" id="estClose">Close</button></div>
+      <div class="sec-h"><span class="eyebrow"><span class="gradtxt">Our estimate · built from the plans</span></span><button type="button" class="link only-m" id="estClose">Close</button></div>
       <div class="big" id="estTotal">—</div>
       <div class="muted small" id="estRange"></div>
       <div class="band" id="band"></div>
       <div class="kv2" id="estKpis"></div>
     </section>
     <section class="sec">
-      <div class="sec-h"><span class="eyebrow">How close is it?</span></div>
-      <label class="field"><span>Actual bid / contract ($)</span><input id="actual" inputmode="numeric" placeholder="e.g. 5,850,000" autocomplete="off"></label>
-      <div id="variance" class="variance muted small">Enter the real number to see the variance by tier.</div>
-      <label class="checks" style="margin-top:10px"><span><input type="checkbox" id="byTrade"> Enter the bid by trade (compare line by line)</span></label>
-    </section>
-    <section class="sec">
       <div class="sec-h"><span class="eyebrow">Assumptions</span></div>
       <div class="seg" id="tierSeg">
         <button type="button" data-tier="0">Low</button>
-        <button type="button" data-tier="1" aria-pressed="true">Typical</button>
+        <button type="button" data-tier="1" aria-pressed="true">Best estimate</button>
         <button type="button" data-tier="2">High</button>
       </div>
       <div class="opts">
@@ -168,6 +162,6 @@
     <button type="button" data-tab="estimate">Estimate</button>
   </nav>
 </div>
-<script type="module" src="js/main.js?v=6"></script>
+<script type="module" src="js/main.js?v=7"></script>
 </body>
 </html>

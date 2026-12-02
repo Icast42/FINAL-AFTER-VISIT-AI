@@ -416,6 +416,7 @@ export function buildHouse(model, opts = {}) {
     let s = host.n ? Math.sign(nrm[0] * host.n[0] + nrm[1] * host.n[1]) || 1 : 1;
     const no = [nrm[0] * s, nrm[1] * s];
     const gableGlass = o.kind === "storefront" && ext && o.w > 10 && o.c[1] > 35 && Math.abs(o.c[0] - 19.6) < 2; // SF09 entry
+    const sA0 = o.c[0] * u[0] + o.c[1] * u[1]; // along-wall texture origin
     for (let i = 0; i < steps; i++) {
       const t0 = -o.w / 2 + (i / steps) * o.w, t1 = -o.w / 2 + ((i + 1) / steps) * o.w, tm = (t0 + t1) / 2;
       const x = o.c[0] + u[0] * tm, y = o.c[1] + u[1] * tm;
@@ -439,8 +440,16 @@ export function buildHouse(model, opts = {}) {
       const ven = ext ? (host.mat === "siding" ? VEN_SIDING : VEN_STONE) : 0, vx = x + no[0] * ven / 2, vy = y + no[1] * ven / 2;
       if (top > head + 0.05 && !(o.kind === "cased" && o.w > 9)) {
         const extBuf = ext ? (host.mat === "siding" ? B.siding : B.stone) : B.dry; const hostMat = host.mat === "siding" ? "siding" : "stone";
-        boxFaces(null, extBuf, B.dry, B.cap, vx, vy, u, t1 - t0, T + ven, head, top, host.n || [no[0], no[1]]);
-        if (ext) { if (hostMat === "siding") Q.sidingSF += (t1 - t0) * (top - head); else Q.stoneSF += (t1 - t0) * (top - head); }
+        if (ext) { // infill above the head follows the wall/roof line exactly (sloped under a gable), no stair steps
+          const p0 = [o.c[0] + u[0] * t0, o.c[1] + u[1] * t0], p1 = [o.c[0] + u[0] * t1, o.c[1] + u[1] * t1];
+          const za = Math.max(head, wallTop(host, p0[0] + no[0] * T / 2, p0[1] + no[1] * T / 2)), zb = Math.max(head, wallTop(host, p1[0] + no[0] * T / 2, p1[1] + no[1] * T / 2));
+          const vo = [no[0] * (T / 2 + ven), no[1] * (T / 2 + ven)], vi = [-no[0] * T / 2, -no[1] * T / 2];
+          const face = (off, buf, nn) => buf.quad(P(p0[0] + off[0], p0[1] + off[1], head), P(p1[0] + off[0], p1[1] + off[1], head), P(p1[0] + off[0], p1[1] + off[1], zb), P(p0[0] + off[0], p0[1] + off[1], za), [sA0 + t0, head], [sA0 + t1, head], [sA0 + t1, zb], [sA0 + t0, za], nn);
+          face(vo, extBuf, V3(no[0], 0, no[1])); face(vi, B.dry, V3(-no[0], 0, -no[1]));
+          B.cap.quad(P(p0[0] + vo[0], p0[1] + vo[1], head), P(p1[0] + vo[0], p1[1] + vo[1], head), P(p1[0] + vi[0], p1[1] + vi[1], head), P(p0[0] + vi[0], p0[1] + vi[1], head), [0, 0], [1, 0], [1, 1], [0, 1], V3(0, -1, 0));
+          B.cap.quad(P(p0[0] + vo[0], p0[1] + vo[1], za), P(p1[0] + vo[0], p1[1] + vo[1], zb), P(p1[0] + vi[0], p1[1] + vi[1], zb), P(p0[0] + vi[0], p0[1] + vi[1], za), [0, 0], [1, 0], [1, 1], [0, 1], V3(0, 1, 0));
+          if (hostMat === "siding") Q.sidingSF += (t1 - t0) * ((za + zb) / 2 - head); else Q.stoneSF += (t1 - t0) * ((za + zb) / 2 - head);
+        } else boxFaces(null, extBuf, B.dry, B.cap, vx, vy, u, t1 - t0, T + ven, head, top, host.n || [no[0], no[1]]);
       }
       if (sill > base + 0.05) {
         const extBuf = ext ? (host.mat === "siding" ? B.siding : B.stone) : B.dry; const hostMat = host.mat === "siding" ? "siding" : "stone";

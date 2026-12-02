@@ -85,7 +85,7 @@ sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.6;
 sun.target.position.set(-25, 0, 0); scene.add(sun); scene.add(sun.target);
 
 /* ───────── state ───────── */
-const S = { stage: 9, chips: {}, xray: 0, cut: null, dark: false, labels: false, tier: 1, built: null, opt: { fee: 15, cont: 7, esc: 0, site: true, pool: true, soft: false }, actual: null, byTrade: false, bids: {}, lift: 0, room: null };
+const S = { stage: 9, chips: {}, xray: 0, cut: null, dark: false, labels: false, tier: 1, built: null, opt: { fee: 15, cont: 7, esc: 0, site: true, pool: true, soft: false }, lift: 0, room: null };
 let lastR = null; // last priced estimate
 let H = null; // build result
 let needsRender = true;
@@ -170,7 +170,7 @@ function applyCut() {
   $("#cut").value = on ? S.cut : 40;
   $$("#cutSeg button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cut === (on ? String(S.cut) : "off") || (b.dataset.cut !== "off" && on && Math.abs(+b.dataset.cut - S.cut) < 0.01))));
   if (typeof floorMode !== "undefined" && floorMode !== "2") {
-    const f = S.cut == null ? "all" : Math.abs(S.cut - 12.3) < 0.01 ? "1" : "";
+    const f = S.cut == null ? "all" : Math.abs(S.cut - 9.0) < 0.01 ? "1" : "";
     if (f !== floorMode) { floorMode = f || "all"; $$("[data-fl]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.fl === f))); }
   }
   setVisible(); badge(); saveHash();
@@ -180,7 +180,7 @@ function badge() {
   const sys = SYSTEM_IDS.filter((k) => S.chips[k]).map((k) => CHIPS.find((c) => c.id === k).label);
   if (sys.length) bits.push(`<span class="pill c">${esc(sys.join(" · "))}</span>`);
   if (S.xray) bits.push(`<span class="pill a">X-ray ${S.xray}%</span>`);
-  if (S.cut != null) bits.push(`<span class="pill g">${Math.abs(S.cut - 12.3) < 0.01 ? "1st floor" : `Cut @ ${S.cut.toFixed(1)}'`}</span>`);
+  if (S.cut != null) bits.push(`<span class="pill g">${Math.abs(S.cut - 9.0) < 0.01 ? "1st floor" : `Cut @ ${S.cut.toFixed(1)}'`}</span>`);
   if (typeof floorMode !== "undefined" && floorMode === "2") bits.push(`<span class="pill g">2nd floor</span>`);
   if (hl) bits.push(`<span class="pill hlpill">Showing: ${esc(hl.label)} <button type="button" id="hlClear" aria-label="Clear highlight">✕</button></span>`);
   $("#badge").innerHTML = bits.join("");
@@ -331,13 +331,12 @@ function renderEstimate() {
   lastR = R;
   const t = S.tier, total = R.total[t];
   $("#estTotal").textContent = money(total);
-  $("#estRange").innerHTML = `Range ${money(R.total[0])} – ${money(R.total[2])} · ${["low", "typical", "high"][t]} rates`;
+  $("#estRange").innerHTML = t === 1 ? `Likely range ${money(R.total[0])} – ${money(R.total[2])} · ${fmt(total)}` : `${["Low", "", "High"][t]}-end rates · best estimate ${money(R.total[1])}`;
   const lo = 2e6, hi = 9.5e6, X = (v) => `${Math.max(0, Math.min(100, ((v - lo) / (hi - lo)) * 100))}%`;
   const mkt0 = 400 * R.living, mkt1 = 800 * R.living;
-  const act = S.actual;
   $("#band").innerHTML = `<div class="mkt" style="left:${X(mkt0)};right:calc(100% - ${X(mkt1)})" title="NB / Hill Country luxury $400–800 per living SF"></div>
     <div class="rg" style="left:${X(R.total[0])};right:calc(100% - ${X(R.total[2])})"></div>
-    <div class="mk" style="left:${X(total)}"></div>${act ? `<div class="act" style="left:${X(act)}" title="Actual"></div>` : ""}`;
+    <div class="mk" style="left:${X(total)}"></div>`;
   $("#band").insertAdjacentHTML("afterend", "");
   const bl = document.getElementById("bandL") || (() => { const d = document.createElement("div"); d.id = "bandL"; d.className = "band-l"; $("#band").after(d); return d; })();
   bl.innerHTML = `<span>$2M</span><span class="mono" style="color:#ffb020">market band $400–800/SF</span><span>$9.5M</span>`;
@@ -346,30 +345,12 @@ function renderEstimate() {
     ["$/SF living (9,250)", `$${Math.round(total / R.living)}`], ["$/SF under roof (12,870)", `$${Math.round(total / R.underRoof)}`],
     ["Direct cost", money(direct)], ["GC + fee + contingency", money(R.gc[t] + R.fee[t] + R.cont[t] + R.soft[t] + R.esc[t])],
   ].map(([k, v]) => `<div><span>${esc(k)}</span><b>${v}</b></div>`).join("");
-  // variance
-  const vEl = $("#variance");
-  if (act) {
-    vEl.innerHTML = ["Low", "Typical", "High"].map((nm, i) => {
-      const d = (R.total[i] - act) / act * 100;
-      const cls = Math.abs(d) <= 5 ? "g" : Math.abs(d) <= 12 ? "a" : "r";
-      return `<div class="vr"><span>${nm} estimate ${money(R.total[i])}</span><span class="pill ${cls}">${d >= 0 ? "+" : ""}${d.toFixed(1)}%</span></div>`;
-    }).join("") + `<div class="vr"><span>Actual $/SF living</span><b class="mono">$${Math.round(act / R.living)}</b></div>`;
-  } else vEl.innerHTML = "Enter the real number to see the variance by tier.";
-  const bidSum = Object.values(S.bids).reduce((a, v) => a + (v || 0), 0);
-  if (S.byTrade && bidSum > 0) {
-    const covered = R.divs.filter((d) => S.bids[d.div]).reduce((a, d) => a + d.v[t], 0);
-    const d = ((covered - bidSum) / bidSum) * 100;
-    vEl.insertAdjacentHTML("beforeend", `<div class="vr"><span>Trades entered: bid ${money(bidSum)} vs model ${money(covered)} (direct cost, same trades)</span><span class="pill ${Math.abs(d) <= 5 ? "g" : Math.abs(d) <= 12 ? "a" : "r"}">${d >= 0 ? "+" : ""}${d.toFixed(1)}%</span></div>`);
-  }
   // divisions
   const maxV = Math.max(...R.divs.map((d) => d.v[t]));
   const open = new Set($$(".dv.open").map((d) => d.dataset.div));
   const extra = [["General conditions (7/9/11%)", R.gc[t]], ...(S.opt.soft ? [["Architect & interior design fees", R.soft[t]]] : []), [`Builder fee ${S.opt.fee}%`, R.fee[t]], [`Contingency ${S.opt.cont}%`, R.cont[t]], ...(S.opt.esc ? [[`Escalation ${S.opt.esc}%`, R.esc[t]]] : [])];
-  $("#divs").classList.toggle("bymode", S.byTrade);
   $("#divs").innerHTML = R.divs.map((d) => {
-    const bid = S.bids[d.div], dv = bid ? ((d.v[t] - bid) / bid) * 100 : null;
-    return `<div class="dv ${open.has(d.div) ? "open" : ""}" data-div="${esc(d.div)}"><button type="button"><span class="nm">${esc(d.div)}</span>${dv != null ? `<span class="pill ${Math.abs(dv) <= 5 ? "g" : Math.abs(dv) <= 12 ? "a" : "r"}">${dv >= 0 ? "+" : ""}${dv.toFixed(0)}%</span>` : ""}<span class="eye" data-eye="${esc(d.div)}" role="button" tabindex="0" title="Show in 3D">👁</span><span class="v">${money(d.v[t])}</span></button><div class="bar" style="width:${(d.v[t] / maxV) * 100}%"></div>
-     <div class="bidrow"><span class="muted small">Bid</span><input data-bid="${esc(d.div)}" inputmode="numeric" placeholder="e.g. ${Math.round(d.v[t] / 1000) * 1000}" value="${bid ? bid.toLocaleString() : ""}" aria-label="Bid for ${esc(d.div)}"></div>
+    return `<div class="dv ${open.has(d.div) ? "open" : ""}" data-div="${esc(d.div)}"><button type="button"><span class="nm">${esc(d.div)}</span><span class="eye" data-eye="${esc(d.div)}" role="button" tabindex="0" title="Show in 3D">👁</span><span class="v">${money(d.v[t])}</span></button><div class="bar" style="width:${(d.v[t] / maxV) * 100}%"></div>
      <div class="its">${d.items.map((it) => `<div class="it click" data-key="${esc(it.key)}" data-name="${esc(it.name)}" title="Show in 3D"><span class="n">${esc(it.name)}${it.est ? '<span class="tag">ALLOWANCE</span>' : ""}</span><b class="mono">${money(it.qty * it.rate[t])}</b><span class="q">${it.qty.toLocaleString()} ${esc(it.unit)} × $${it.rate[t].toLocaleString()}${it.note ? " · " + esc(it.note) : ""}</span></div>`).join("")}</div></div>`;
   }).join("")
     + extra.map(([n, v]) => `<div class="dv"><button type="button" disabled><span class="nm">${esc(n)}</span><span class="v">${money(v)}</span></button></div>`).join("")
@@ -380,17 +361,7 @@ function renderEstimate() {
     b.parentElement.classList.toggle("open");
   }));
   $$(".it[data-key]").forEach((el) => el.addEventListener("click", () => highlight(new Set([el.dataset.key]), el.dataset.name)));
-  $$("[data-bid]").forEach((inp) => inp.addEventListener("change", () => {
-    const v = parseMoney(inp.value); if (v) S.bids[inp.dataset.bid] = v; else delete S.bids[inp.dataset.bid];
-    try { localStorage.setItem("furney.bids", JSON.stringify(S.bids)); } catch {}
-    renderEstimate();
-  }));
   renderCashFlow();
-}
-function parseMoney(str) {
-  const t = String(str || "").trim(); let v = parseFloat(t.replace(/[^0-9.]/g, ""));
-  if (/m$/i.test(t)) v *= 1e6; else if (/k$/i.test(t)) v *= 1e3;
-  return Number.isFinite(v) && v > 0 && v < 1e9 ? v : null;
 }
 function wireEstimate() {
   $("#srcs").innerHTML = SOURCES.map(([a, b]) => `<li><b>${esc(a)}</b> — ${esc(b)}</li>`).join("") +
@@ -401,18 +372,8 @@ function wireEstimate() {
   $("#optSite").addEventListener("change", (e) => { S.opt.site = e.target.checked; renderEstimate(); });
   $("#optPool").addEventListener("change", (e) => { S.opt.pool = e.target.checked; renderEstimate(); });
   $("#optSoft").addEventListener("change", (e) => { S.opt.soft = e.target.checked; renderEstimate(); });
-  $("#actual").addEventListener("input", (e) => {
-    const v = parseMoney(e.target.value);
-    S.actual = v && v > 100000 ? v : null; renderEstimate();
-    try { if (S.actual) localStorage.setItem("furney.actual", String(S.actual)); else localStorage.removeItem("furney.actual"); } catch {}
-  });
-  $("#byTrade").addEventListener("change", (e) => { S.byTrade = e.target.checked; if (S.byTrade) $$(".dv[data-div]").forEach((d) => d.classList.remove("open")); renderEstimate(); });
   $("#csvBtn").addEventListener("click", exportCSV);
-  try {
-    S.bids = JSON.parse(localStorage.getItem("furney.bids") || "{}") || {};
-    const a = +localStorage.getItem("furney.actual"); if (a > 100000) { S.actual = a; $("#actual").value = a.toLocaleString(); }
-    if (Object.keys(S.bids).length) { S.byTrade = true; $("#byTrade").checked = true; }
-  } catch { S.bids = {}; }
+  try { localStorage.removeItem("furney.bids"); localStorage.removeItem("furney.actual"); } catch {} // old bid-compare data
 }
 
 /* ───────── panels (mobile) ───────── */
@@ -513,17 +474,16 @@ function clearHighlight(restore = true) {
 function exportCSV() {
   if (!lastR) return;
   const R = lastR, t = S.tier, q = (v) => `"${String(v).replace(/"/g, '""')}"`;
-  const rows = [["Division", "Item", "Qty", "Unit", `Rate (${["low", "typical", "high"][t]})`, "Cost", "Allowance", "Note", "Division bid"]];
-  for (const d of R.divs) d.items.forEach((it, i) => rows.push([d.div, it.name, it.qty, it.unit, it.rate[t], Math.round(it.qty * it.rate[t]), it.est ? "yes" : "", it.note || "", i === 0 && S.bids[d.div] ? S.bids[d.div] : ""]));
+  const rows = [["Division", "Item", "Qty", "Unit", `Rate (${["low", "best estimate", "high"][t]})`, "Cost", "Allowance", "Note"]];
+  for (const d of R.divs) d.items.forEach((it) => rows.push([d.div, it.name, it.qty, it.unit, it.rate[t], Math.round(it.qty * it.rate[t]), it.est ? "yes" : "", it.note || ""]));
   rows.push([], ["Direct cost", "", "", "", "", Math.round(R.direct[t])], ["General conditions", "", "", "", "", Math.round(R.gc[t])]);
   if (S.opt.soft) rows.push(["Architect & interior design fees", "", "", "", "", Math.round(R.soft[t])]);
   rows.push([`Builder fee ${S.opt.fee}%`, "", "", "", "", Math.round(R.fee[t])], [`Contingency ${S.opt.cont}%`, "", "", "", "", Math.round(R.cont[t])]);
   if (S.opt.esc) rows.push([`Escalation ${S.opt.esc}%`, "", "", "", "", Math.round(R.esc[t])]);
   rows.push(["TOTAL", "", "", "", "", Math.round(R.total[t])], ["$/SF living", "", "", "", "", Math.round(R.total[t] / R.living)]);
-  if (S.actual) rows.push(["Actual bid", "", "", "", "", S.actual], ["Variance %", "", "", "", "", (((R.total[t] - S.actual) / S.actual) * 100).toFixed(1)]);
   const csv = rows.map((r) => r.map(q).join(",")).join("\n");
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = `furney-estimate-${["low", "typical", "high"][t]}.csv`;
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = `furney-estimate-${["low", "best", "high"][t]}.csv`;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
 
@@ -616,7 +576,7 @@ function showRoom(r) {
       <div><span>Glazing</span><b>${Math.round(glaze)} SF</b></div><div><span>Openings</span><b>${ops.length}</b></div>
     </div>
     ${fx.length ? `<div class="muted small">Plumbing / gas</div><ul>${fx.map((f) => `<li>${esc(f.label)}</li>`).join("")}</ul>` : ""}
-    <div class="lines"><div><span>Floor + walls + ceiling finish (${["low", "typical", "high"][S.tier]})</span><b>${money(finishCost)}</b></div></div>
+    <div class="lines"><div><span>Floor + walls + ceiling finish (${["low", "best estimate", "high"][S.tier]})</span><b>${money(finishCost)}</b></div></div>
     <p class="muted small" style="margin:6px 0 0">Light, power and fan counts are read from the electrical plans (sheets 9–10) inside this room.</p>`;
   card.hidden = false;
   $("#rcX").addEventListener("click", () => { card.hidden = true; S.room = null; });
@@ -767,7 +727,7 @@ $$("[data-xr]").forEach((b) => b.addEventListener("click", () => xrPreset(b.data
 let floorMode = "all";
 function setFloor(f) {
   floorMode = f;
-  if (f === "1") { lowPlane.constant = 1e5; S.cut = 12.3; applyCut(); }
+  if (f === "1") { lowPlane.constant = 1e5; S.cut = 9.0; applyCut(); }
   else if (f === "2") { S.cut = null; applyCut(); lowPlane.constant = -11.2; }
   else { lowPlane.constant = 1e5; S.cut = null; applyCut(); }
   for (const m of H.G.interior.userData.vaults || []) m.visible = f === "all" && !liftTarget;
