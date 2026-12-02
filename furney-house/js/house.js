@@ -553,51 +553,65 @@ export function buildHouse(model, opts = {}) {
   }
   for (const w of model.garage.walls) void w;
 
-  /* ---- detached garage ---- */
+  /* ---- detached garage (sheet 4 plan: wall pieces already split around every opening) ---- */
   {
-    const GB = model.garage.bbox, gz = -0.5;
+    const GB = model.garage.bbox, gz = -0.5, PLATE = gz + 10.0, gcx = (GB[0] + GB[2]) / 2, gcy = (GB[1] + GB[3]) / 2;
+    const outOf = (horiz, cx, cy) => (horiz ? [0, cy < gcy ? -1 : 1] : [cx < gcx ? -1 : 1, 0]);
     for (const w of model.garage.walls) {
       const xs = w.poly.map((p) => p[0]), ys = w.poly.map((p) => p[1]);
       const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
       const horiz = x1 - x0 > y1 - y0, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, L = horiz ? x1 - x0 : y1 - y0, T = horiz ? y1 - y0 : x1 - x0;
-      const u = horiz ? [1, 0] : [0, 1];
-      const outN = horiz ? [0, cy < (GB[1] + GB[3]) / 2 ? -1 : 1] : [cx < (GB[0] + GB[2]) / 2 ? -1 : 1, 0];
-      // walls with openings: cut by garage openings along this wall
-      const ops = model.garage.openings.filter((o) => Math.abs(-(o.c[0] - cx) * u[1] + (o.c[1] - cy) * u[0]) < 1.2 && Math.abs(o.u[0] * u[0] + o.u[1] * u[1]) > 0.9);
-      let segs = [[-L / 2, L / 2]];
-      for (const o of ops) {
-        const t = (o.c[0] - cx) * u[0] + (o.c[1] - cy) * u[1], a = t - o.w / 2, b = t + o.w / 2;
-        segs = segs.flatMap(([s0, s1]) => (b <= s0 || a >= s1 ? [[s0, s1]] : [[s0, a], [b, s1]].filter(([p, q]) => q - p > 0.05)));
-        // header & sill
-        const topZ = gz + 10.0;
-        const gvx = cx + u[0] * t + outN[0] * VEN_STONE / 2, gvy = cy + u[1] * t + outN[1] * VEN_STONE / 2;
-        boxFaces(null, B.stone, B.dry, B.cap, gvx, gvy, u, o.w, T + VEN_STONE, gz + o.head, topZ, outN);
-        if (o.sill) boxFaces(null, B.stone, B.dry, B.cap, gvx, gvy, u, o.w, T + VEN_STONE, gz, gz + o.sill, outN);
-        const ox = cx + u[0] * t + outN[0] * 0.1, oy = cy + u[1] * t + outN[1] * 0.1;
-        if (o.kind === "garage") {
-          // modern full-view aluminum + glass sectional door
-          frameBox(frameBuf, ox, oy, gz, gz + 8, u, o.w, 0.15);
-          const sec = 4;
-          for (let k = 1; k < sec; k++) frameBox(frameBuf, ox, oy, gz + (8 * k) / sec - 0.08, gz + (8 * k) / sec + 0.08, u, o.w, 0.2);
-          for (let k = 1; k < 4; k++) frameBox(frameBuf, ox + u[0] * (-o.w / 2 + (k * o.w) / 4), oy + u[1] * (-o.w / 2 + (k * o.w) / 4), gz, gz + 8, u, 0.12, 0.2);
-          const p0 = [ox - u[0] * o.w / 2, oy - u[1] * o.w / 2], p1 = [ox + u[0] * o.w / 2, oy + u[1] * o.w / 2];
-          frostBuf.quad(P(...p0, gz), P(...p1, gz), P(...p1, gz + 8), P(...p0, gz + 8), [0, 0], [1, 0], [1, 1], [0, 1], V3(outN[0], 0, outN[1]));
-          Q.garageDoors++;
-        } else {
-          frameBox(frameBuf, ox, oy, gz + (o.sill || 0), gz + o.head, u, o.w, 0.15);
-          const p0 = [ox - u[0] * (o.w / 2 - 0.15), oy - u[1] * (o.w / 2 - 0.15)], p1 = [ox + u[0] * (o.w / 2 - 0.15), oy + u[1] * (o.w / 2 - 0.15)];
-          glassBuf.quad(P(...p0, gz + (o.sill || 0) + 0.15), P(...p1, gz + (o.sill || 0) + 0.15), P(...p1, gz + o.head - 0.15), P(...p0, gz + o.head - 0.15), [0, 0], [1, 0], [1, 1], [0, 1], V3(outN[0], 0, outN[1]));
-          if (o.kind === "door") Q.extDoors++; else { Q.windows++; Q.windowUnits++; Q.windowSF += o.w * (o.head - o.sill); }
-        }
+      const u = horiz ? [1, 0] : [0, 1], outN = outOf(horiz, cx, cy);
+      // run the stone past the framing at the outside corners so they close
+      const a0 = horiz ? x0 : y0, a1 = horiz ? x1 : y1, lo = horiz ? GB[0] : GB[1], hi = horiz ? GB[2] : GB[3];
+      const s0 = Math.abs(a0 - lo) < 0.05 ? -L / 2 - VEN_STONE : -L / 2, s1 = Math.abs(a1 - hi) < 0.05 ? L / 2 + VEN_STONE : L / 2;
+      const t = (s0 + s1) / 2, len = s1 - s0;
+      boxFaces(null, B.stone, B.dry, B.cap, cx + u[0] * t + outN[0] * VEN_STONE / 2, cy + u[1] * t + outN[1] * VEN_STONE / 2, u, len, T + VEN_STONE, gz, PLATE, outN, true);
+      Q.stoneSF += len * 10.0; Q.extWallLF += L;
+      for (let s = -L / 2 + 0.06; s <= L / 2 - 0.05; s += 4 / 3) studInst.push([cx + u[0] * s, cy + u[1] * s, gz + 0.13, PLATE - 0.38, u[0], u[1], 0.46]);
+      studInst.push([cx + u[0] * (L / 2 - 0.06), cy + u[1] * (L / 2 - 0.06), gz + 0.13, PLATE - 0.38, u[0], u[1], 0.46]);
+      plateInst.push([cx, cy, gz + 0.065, L, u[0], u[1], 0.46, 0.125]); plateInst.push([cx, cy, PLATE - 0.19, L, u[0], u[1], 0.46, 0.25]);
+    }
+    for (const o of model.garage.openings) {
+      const u = o.u, horiz = Math.abs(u[0]) > 0.9, outN = outOf(horiz, o.c[0], o.c[1]), T = o.t || 0.33; // the wall thickness on sheet 4
+      const cx = o.c[0], cy = o.c[1], head = gz + o.head, sill = gz + (o.sill || 0);
+      const vx = cx + outN[0] * VEN_STONE / 2, vy = cy + outN[1] * VEN_STONE / 2;
+      if (PLATE > head + 0.05) boxFaces(null, B.stone, B.dry, B.cap, vx, vy, u, o.w, T + VEN_STONE, head, PLATE, outN);
+      if (sill > gz + 0.05) boxFaces(null, B.stone, B.dry, B.cap, vx, vy, u, o.w, T + VEN_STONE, gz, sill, outN);
+      Q.stoneSF += o.w * (PLATE - head + (sill - gz));
+      // framing around the opening: header, king + jack studs, rough sill
+      headerInst.push([cx, cy, head + 0.45, o.w + 0.5, u[0], u[1], 0.46, 0.9]); Q.headers++;
+      for (const sg of [-1, 1]) {
+        studInst.push([cx + u[0] * sg * (o.w / 2 + 0.0625), cy + u[1] * sg * (o.w / 2 + 0.0625), gz + 0.13, head, u[0], u[1], 0.46]);
+        studInst.push([cx + u[0] * sg * (o.w / 2 + 0.1875), cy + u[1] * sg * (o.w / 2 + 0.1875), gz + 0.13, PLATE - 0.38, u[0], u[1], 0.46]);
       }
-      for (const [q0, q1] of segs) {
-        const s0 = q0 <= -L / 2 + 0.01 ? q0 - VEN_STONE : q0, s1 = q1 >= L / 2 - 0.01 ? q1 + VEN_STONE : q1;
-        const t = (s0 + s1) / 2, len = s1 - s0;
-        boxFaces(null, B.stone, B.dry, B.cap, cx + u[0] * t + outN[0] * VEN_STONE / 2, cy + u[1] * t + outN[1] * VEN_STONE / 2, u, len, T + VEN_STONE, gz, gz + 10.0, outN, true);
-        Q.stoneSF += len * 10.0;
-        for (let s = q0 + 0.06; s <= q1 - 0.05; s += 4 / 3) studInst.push([cx + u[0] * s, cy + u[1] * s, gz + 0.13, gz + 10.0 - 0.38, u[0], u[1], 0.46]); // framing only (not into the stone)
+      if (sill > gz + 0.5) plateInst.push([cx, cy, sill - 0.0625, o.w, u[0], u[1], 0.46, 0.125]);
+      const ox = cx + outN[0] * 0.05, oy = cy + outN[1] * 0.05;
+      const pane = (px, py, w, z0, z1) => { const p0 = [px - u[0] * w / 2, py - u[1] * w / 2], p1 = [px + u[0] * w / 2, py + u[1] * w / 2]; glassBuf.quad(P(...p0, z0), P(...p1, z0), P(...p1, z1), P(...p0, z1), [0, 0], [1, 0], [1, 1], [0, 1], V3(outN[0], 0, outN[1])); };
+      if (o.kind === "garage") { // D01: full-view aluminum + frosted glass sectional door, 18'-0" x 8'-0"
+        frameBox(frameBuf, ox, oy, gz, gz + 0.17, u, o.w, 0.2); frameBox(frameBuf, ox, oy, head - 0.17, head, u, o.w, 0.2);
+        for (let k = 1; k < 4; k++) frameBox(frameBuf, ox, oy, gz + (8 * k) / 4 - 0.07, gz + (8 * k) / 4 + 0.07, u, o.w, 0.2);
+        for (let k = 0; k <= 6; k++) frameBox(frameBuf, ox + u[0] * (-o.w / 2 + (k * o.w) / 6), oy + u[1] * (-o.w / 2 + (k * o.w) / 6), gz, head, u, 0.14, 0.2);
+        const p0 = [ox - u[0] * o.w / 2, oy - u[1] * o.w / 2], p1 = [ox + u[0] * o.w / 2, oy + u[1] * o.w / 2];
+        frostBuf.quad(P(...p0, gz), P(...p1, gz), P(...p1, head), P(...p0, head), [0, 0], [1, 0], [1, 1], [0, 1], V3(outN[0], 0, outN[1]));
+        Q.garageDoors++;
+        opInfo.push({ c: o.c, lvl: 1, z: gz + 4, info: "D01 · Full-view aluminum/glass sectional garage door · 18'-0\" × 8'-0\" (sheet 4)" });
+      } else if (o.kind === "door") { // D02: 3'-0" x 8'-0" half-lite door
+        const dw = Math.min(o.w, 3.0);
+        frameBox(frameBuf, ox, oy, gz, head, u, 0.18, 0.2);
+        boxFaces(doorBufs.wood, doorBufs.wood, doorBufs.wood, doorBufs.wood, ox, oy, u, dw - 0.1, 0.15, gz, gz + 4.1, null);
+        frameBox(frameBuf, ox, oy, gz + 4.1, head, u, dw, 0.17); pane(ox + outN[0] * 0.02, oy + outN[1] * 0.02, dw - 0.5, gz + 4.3, head - 0.25);
+        Q.extDoors++;
+        opInfo.push({ c: o.c, lvl: 1, z: gz + 4, info: "D02 · Garage man door · 3'-0\" × 8'-0\" half-lite (sheet 4)" });
+      } else { // windows: west 3'-0" x 4'-0" FG/DL @ 8'-0", south 3 × 3'-0" x 5'-0" mulled @ 9'-8"
+        const n = o.panes || 1, H = head - sill;
+        frameBox(frameBuf, ox, oy, sill, sill + 0.15, u, o.w, 0.2); frameBox(frameBuf, ox, oy, head - 0.15, head, u, o.w, 0.2);
+        for (let k = 0; k <= n; k++) frameBox(frameBuf, ox + u[0] * (-o.w / 2 + (k * o.w) / n), oy + u[1] * (-o.w / 2 + (k * o.w) / n), sill, head, u, 0.15, 0.2);
+        if (o.sdl) frameBox(frameBuf, ox, oy, sill + H * 0.5 - 0.05, sill + H * 0.5 + 0.05, u, o.w, 0.16);
+        pane(ox, oy, o.w - 0.2, sill + 0.15, head - 0.15);
+        Q.windows++; Q.windowUnits += n; Q.windowSF += o.w * H;
+        opInfo.push({ c: o.c, lvl: 1, z: (sill + head) / 2, info: `Garage window · ${n > 1 ? n + " × " : ""}3'-0" × ${H.toFixed(0)}'-0" fixed, divided lite · head ${(o.head).toFixed(2).replace(/\.?0+$/, "")}' (sheet 4)` });
       }
-      Q.extWallLF += L;
     }
     // garage slab
     const gs = new Buf();
@@ -691,10 +705,14 @@ export function buildHouse(model, opts = {}) {
           boxFaces(ridge, ridge, ridge, ridge, r.ridge, (r.y0 + r.y1) / 2, [0, 1], r.y1 - r.y0, 0.5, r.zr - 0.02, r.zr + 0.17, null);
           for (let y = r.y0 + 1; y < r.y1 - 0.5; y += 2) { rafters.push([r.x0, y, zW - TH, r.ridge, y, r.zr - TH]); rafters.push([r.x1, y, zE - TH, r.ridge, y, r.zr - TH]); }
           Q.roofPlanSF += (r.x1 - r.x0) * (r.y1 - r.y0);
-          for (const e of r.ends || []) { // explicit gable-end infill (garage)
-            const yy = e.side === "s" ? r.y1 - 1.2 : r.y0 + 1.2, zb = zW + k * 1.2;
-            const bf = e.mat === "siding" ? B2.siding : B2.stone;
-            bf.tri(P(r.x0 + 1.2, yy, zb), P(r.x1 - 1.2, yy, zb), P(r.ridge, yy, r.zr - TH), [r.x0, zb], [r.x1, zb], [r.ridge, r.zr], V3(0, 0, e.side === "s" ? 1 : -1));
+          for (const e of r.ends || []) { // garage gable ends: sit on the 10'-0" plate, in the cladding face, up under the roof
+            const ven = e.mat === "siding" ? VEN_SIDING : VEN_STONE;
+            const yy = e.side === "s" ? r.y1 - 1.2 + ven : r.y0 + 1.2 - ven, zb = r.plate != null ? r.plate : r.id === "Garage" ? -0.5 + 10.0 : zW + k * 1.2;
+            const d = Math.max(0.5, (r.zr - 0.12 - zb) / k), zt = r.zr - 0.12;
+            const bf = e.mat === "siding" ? B2.siding : B2.stone, nz = V3(0, 0, e.side === "s" ? 1 : -1);
+            bf.tri(P(r.ridge - d, yy, zb), P(r.ridge + d, yy, zb), P(r.ridge, yy, zt), [r.ridge - d, zb], [r.ridge + d, zb], [r.ridge, zt], nz);
+            bf.tri(P(r.ridge - d, yy, zb), P(r.ridge + d, yy, zb), P(r.ridge, yy, zt), [r.ridge - d, zb], [r.ridge + d, zb], [r.ridge, zt], nz.clone().negate());
+            if (e.mat === "siding") Q.sidingSF += d * (zt - zb); else Q.stoneSF += d * (zt - zb);
           }
         }
       } else if (r.type === "shed") {
@@ -718,6 +736,36 @@ export function buildHouse(model, opts = {}) {
       } else if (r.type === "flat") {
         boxFaces(metal, metal, metal, metal, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, [1, 0], r.x1 - r.x0, r.y1 - r.y0, r.z - (r.th || 0.35), r.z, null);
         Q.metalSF += (r.x1 - r.x0) * (r.y1 - r.y0);
+      }
+    }
+    // Gable ends that stand above a lower roof (no exterior wall under them): fill the triangle between the lower
+    // roof and this roof's underside with cladding, set in from the edge by the overhang. Upper roofs get siding,
+    // first-floor roofs stone (sheets 5–6).
+    for (const r0 of roofs) {
+      if (r0.type !== "gable" || r0.ends) continue;
+      const r = { ...r0, zr: r0.zr - 0.17 }, k = r.pitch / 12, OH = 1.0;
+      const clad = r0.zr > 24 ? B2.siding : B2.stone;
+      const ends = r.axis === "x" ? [[r.x0 + OH, -1], [r.x1 - OH, 1]] : [[r.y0 + OH, -1], [r.y1 - OH, 1]];
+      const lo = r.axis === "x" ? r.y0 : r.x0, hi = r.axis === "x" ? r.y1 : r.x1;
+      for (const [e, sg] of ends) {
+        const N = Math.max(2, Math.ceil((hi - lo) / 0.5));
+        const pt = (t) => (r.axis === "x" ? [e, t] : [t, e]);
+        let prev = null;
+        for (let i = 0; i <= N; i++) {
+          const t = lo + ((hi - lo) * i) / N, [x, y] = pt(t);
+          const top = r.zr - k * Math.abs(t - r.ridge) - TH - 0.05;
+          const ox = r.axis === "x" ? x + sg * 1.6 : x, oy = r.axis === "x" ? y : y + sg * 1.6;
+          const below = roofTop(ox, oy, 7);
+          const cur = below != null && top - below > 0.3 ? [x, y, below - 0.35, top, t] : null;
+          if (prev && cur) {
+            const nrm = r.axis === "x" ? V3(sg, 0, 0) : V3(0, 0, sg);
+            clad.quad(P(prev[0], prev[1], prev[2]), P(cur[0], cur[1], cur[2]), P(cur[0], cur[1], cur[3]), P(prev[0], prev[1], prev[3]), [prev[4], prev[2]], [cur[4], cur[2]], [cur[4], cur[3]], [prev[4], prev[3]], nrm);
+            clad.quad(P(prev[0], prev[1], prev[2]), P(cur[0], cur[1], cur[2]), P(cur[0], cur[1], cur[3]), P(prev[0], prev[1], prev[3]), [prev[4], prev[2]], [cur[4], cur[2]], [cur[4], cur[3]], [prev[4], prev[3]], nrm.clone().negate());
+            const sf = Math.abs(cur[4] - prev[4]) * ((cur[3] - cur[2] + prev[3] - prev[2]) / 2);
+            if (clad === B2.siding) Q.sidingSF += sf; else Q.stoneSF += sf;
+          }
+          prev = cur;
+        }
       }
     }
     const roofMeshTile = addMesh(G.roof, tile.geo(), M.tile, "Roof · flat concrete tile, charcoal (sheets 5–7)");
@@ -1004,52 +1052,89 @@ export function buildHouse(model, opts = {}) {
 }
 
 /* ───────────────────────── electrical ───────────────────────── */
-function buildElectrical(model, G, M, Q, pick, roomAt, ffl2At) {
+function buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, RT) {
+  // Every device is placed from sheets 9–10 (typed transcription in model.electrical[].devices) at its mounting height:
+  // `aff` above that floor when given (plan note or standard height), on the ceiling when null.
   const E = model.electrical;
   const segs = [];
-  const counts = { cans: 0, recs: 0, switches: 0, fans: 0, pendants: 0, smoke: 0, exhaust: 0, gfi: 0, wpgfi: 0, ucl: 0, toekick: 0, other: 0 };
-  const canInst = [], recInst = [], swInst = [];
+  const counts = { cans: 0, recs: 0, switches: 0, fans: 0, pendants: 0, smoke: 0, exhaust: 0, gfi: 0, wpgfi: 0, ucl: 0, toekick: 0, lights: 0, lowv: 0, other: 0 };
+  const byType = {}; // t → [[x, z, y, rotY]]
+  const LABEL = {
+    can: "Recessed LED can", accent: "Accent / directional light", flush: "Surface ceiling light", exhaust: "Exhaust fan (EXH.)", smoke: "Smoke detector · 110V (SD)", smoke_co: "Smoke / CO detector · 110V (SD/CMD)", heater: "Ceiling heater (patio)",
+    rec: "Duplex receptacle · 16\" A.F.F.", rec_gfi: "GFI receptacle", rec_wp: "Weatherproof GFI receptacle · exterior", rec_appl: "Appliance receptacle", rec_high: "Receptacle · HIGH (65\" A.F.F., TV)", rec_usb: "USB receptacle",
+    rec_220: "220V receptacle", rec_floor: "Floor receptacle box", rec_ct: "Countertop pop-up receptacle", rec_drawer: "In-drawer receptacle (GFI)", av_box: "AV box · 65\" A.F.F.", tv_data: "TV / data jack · 65\" A.F.F.",
+    switch: "Switch / dimmer · 48\" A.F.F.", switch3: "3-way switch", switch4: "4-way switch", switch5: "Switch ($5 as drawn)", pb: "Push button", sconce: "Wall sconce · 6'-6\"", ext_light: "Exterior wall light · 7'-0\"", flood: "Double flood light at eave",
+  };
+  const KIND = (t) => (t === "can" || t === "accent" || t === "flush" ? "cans" : t.startsWith("rec") || t === "av_box" ? "recs" : t.startsWith("switch") || t === "pb" ? "switches" : null);
   for (const L of E) {
     const bAt = (x, y) => (L.lvl === 1 ? 0 : ffl2At(x, y));
-    const clg = (x, y) => { const r = roomAt(x, y, L.lvl); return bAt(x, y) + (r && !r.vaulted ? Math.min(r.clg, 14) : L.lvl === 1 ? 11 : 10) - 0.25; };
-    for (const [x0, y0, x1, y1] of L.wires) {
-      const z = clg((x0 + x1) / 2, (y0 + y1) / 2);
+    const clg = (x, y) => {
+      const r = roomAt(x, y, L.lvl), base = bAt(x, y);
+      if (r && r.vaulted) { const v = RT.vaultAt(x, y, base); if (v != null) return v - 0.08; }
+      return base + (r ? Math.min(r.clg, 14) : L.lvl === 1 ? 11 : 10) - 0.08;
+    };
+    for (const [x0, y0, x1, y1] of L.wires) { // circuits as drawn, just above the ceiling
+      const z = clg((x0 + x1) / 2, (y0 + y1) / 2) + 0.25;
       segs.push(x0, z, y0, x1, z, y1); Q.wireLF += Math.hypot(x1 - x0, y1 - y0);
     }
-    for (const [x, y] of L.cans) { canInst.push([x, clg(x, y), y]); counts.cans++; }
-    for (const [x, y] of L.recs) { recInst.push([x, bAt(x, y) + 1.4, y]); counts.recs++; }
-    for (const [x, y] of L.switches) { swInst.push([x, bAt(x, y) + 4.0, y]); counts.switches++; segs.push(x, bAt(x, y) + 4.0, y, x, clg(x, y), y); }
-    for (const lb of L.labels) {
-      const z = clg(lb.x, lb.y);
-      if (lb.k === "fan") {
-        counts.fans++;
-        const f = new THREE.Group();
-        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.35, 12), M.fan); f.add(hub);
-        for (let k = 0; k < 5; k++) { const bl = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.04, 0.45), M.fan); bl.position.set(Math.cos((k / 5) * Math.PI * 2) * 1.3, 0, Math.sin((k / 5) * Math.PI * 2) * 1.3); bl.rotation.y = -(k / 5) * Math.PI * 2; f.add(bl); }
-        f.position.set(lb.x, z - 0.9, lb.y); f.traverse((o) => { if (o.isMesh) pick(o, "Ceiling fan w/ light (electrical plan, sheets 9–10)"); });
-        G.electrical.add(f);
-      } else if (lb.k === "pendant" || lb.k === "chandelier" || lb.k === "linear") {
-        counts.pendants++;
-        const p = new THREE.Mesh(lb.k === "linear" ? new THREE.BoxGeometry(5, 0.3, 0.4) : new THREE.SphereGeometry(0.55, 16, 12), M.can);
-        p.position.set(lb.x + (lb.k === "pendant" ? -0.9 : 0), z - 3.2, lb.y); G.electrical.add(pick(p, lb.k === "linear" ? "Linear light (great room)" : "Pendant fixture (kitchen island)"));
-      } else if (counts[lb.k] !== undefined) counts[lb.k]++;
-      else counts.other++;
+    for (const d of L.devices || []) {
+      const z = d.aff == null ? clg(d.x, d.y) : bAt(d.x, d.y) + d.aff;
+      const rot = d.o === "h" ? 0 : d.o === "v" ? Math.PI / 2 : 0;
+      (byType[d.t] = byType[d.t] || []).push([d.x, z, d.y, rot, d]);
+      const k = KIND(d.t); if (k) counts[k]++;
+      if (d.t === "rec_gfi" || d.t === "rec_drawer") counts.gfi++;
+      if (d.t === "rec_wp") counts.wpgfi++;
+      if (d.t === "fan") counts.fans++; else if (d.t === "smoke" || d.t === "smoke_co") counts.smoke++; else if (d.t === "exhaust") counts.exhaust++;
+      else if (d.t === "ucl") counts.ucl++; else if (d.t === "toekick") counts.toekick++;
+      else if (["pendant", "chandelier", "linear"].includes(d.t)) counts.pendants++;
+      else if (["sconce", "ext_light", "flood"].includes(d.t)) counts.lights++;
+      else if (d.t === "tv_data") counts.lowv++;
+      // switch legs: a riser from wall switches up to the circuits above the ceiling
+      if (KIND(d.t) === "switches") segs.push(d.x, z, d.y, d.x, clg(d.x, d.y) + 0.25, d.y);
     }
   }
   const mat = new LineMaterial({ color: 0xff5a3c, linewidth: 2.4, transparent: true, opacity: 0.95, dashed: false });
   const lg = new LineSegmentsGeometry(); lg.setPositions(segs);
   const wires = new LineSegments2(lg, mat); wires.computeLineDistances(); G.electrical.add(wires); G.electrical.userData.lineMats = [mat];
-  pick(wires, "Switch legs / lighting circuits as drawn on sheets 9–10");
-  const inst = (arr, geo, m, label) => {
-    const im = new THREE.InstancedMesh(geo, m, arr.length); const m4 = new THREE.Matrix4();
-    arr.forEach(([x, y, z], i) => { m4.makeTranslation(x, y, z); im.setMatrixAt(i, m4); }); pick(im, label); G.electrical.add(im); return im;
+  pick(wires, "Lighting circuits / switch legs as drawn on sheets 9–10");
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), pos = new THREE.Vector3(), Yax = new THREE.Vector3(0, 1, 0);
+  const inst = (types, geo, mat2, label, scaleFn) => {
+    const arr = types.flatMap((t) => byType[t] || []); if (!arr.length) return null;
+    const im = new THREE.InstancedMesh(geo, mat2, arr.length);
+    arr.forEach(([x, z, y, rot, d], i) => { q.setFromAxisAngle(Yax, rot); if (scaleFn) scaleFn(d, sc); else sc.set(1, 1, 1); m4.compose(pos.set(x, z, y), q, sc); im.setMatrixAt(i, m4); });
+    pick(im, label); G.electrical.add(im); return im;
   };
-  inst(canInst, new THREE.CylinderGeometry(0.28, 0.28, 0.12, 14), M.can, "Recessed LED can (sheets 9–10)");
-  inst(recInst, new THREE.BoxGeometry(0.32, 0.45, 0.32), M.device, "Duplex receptacle · 110V (GFI where noted)");
-  inst(swInst, new THREE.BoxGeometry(0.3, 0.5, 0.3), M.switch, "Switch / dimmer (3-, 4-way where noted)");
-  // panel (assumed location: mud room / carport wall near utilities)
+  const lamp = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffd27a, emissiveIntensity: 1.4 });
+  inst(["can"], new THREE.CylinderGeometry(0.28, 0.28, 0.12, 14), M.can, LABEL.can + " (sheets 9–10)");
+  inst(["accent", "flush"], new THREE.CylinderGeometry(0.4, 0.4, 0.18, 14), M.can, "Accent / surface ceiling light (sheets 9–10)");
+  inst(["exhaust"], new THREE.BoxGeometry(0.9, 0.15, 0.9), M.device, LABEL.exhaust);
+  inst(["smoke", "smoke_co"], new THREE.CylinderGeometry(0.25, 0.25, 0.1, 12), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xff2a2a, emissiveIntensity: 0.6 }), "Smoke · smoke/CO detector (sheets 9–10)");
+  inst(["heater"], new THREE.BoxGeometry(3, 0.25, 0.6), M.panel, LABEL.heater);
+  inst(["rec", "rec_appl", "rec_usb", "rec_high", "rec_220", "rec_ct", "rec_drawer", "av_box"], new THREE.BoxGeometry(0.3, 0.42, 0.3), M.device, "Receptacle (type and height per sheets 9–10)");
+  inst(["rec_gfi", "rec_wp"], new THREE.BoxGeometry(0.32, 0.45, 0.32), new THREE.MeshStandardMaterial({ color: 0x9fd7ff, emissive: 0x1b5f8a, emissiveIntensity: 0.6 }), "GFI / weatherproof GFI receptacle (sheets 9–10)");
+  inst(["rec_floor"], new THREE.BoxGeometry(0.45, 0.06, 0.45), M.device, LABEL.rec_floor);
+  inst(["tv_data"], new THREE.BoxGeometry(0.3, 0.42, 0.3), new THREE.MeshStandardMaterial({ color: 0xb79bff, emissive: 0x3a2466, emissiveIntensity: 0.6 }), LABEL.tv_data);
+  inst(["switch", "switch3", "switch4", "switch5", "pb"], new THREE.BoxGeometry(0.3, 0.5, 0.3), M.switch, "Switch / dimmer · 3-way · 4-way (sheets 9–10)");
+  inst(["sconce", "ext_light"], new THREE.BoxGeometry(0.5, 0.8, 0.5), lamp, "Wall sconce / exterior wall light (sheets 9–10)");
+  inst(["flood"], new THREE.BoxGeometry(0.9, 0.5, 0.6), lamp, LABEL.flood);
+  inst(["ucl", "toekick"], new THREE.BoxGeometry(1, 0.06, 0.12), lamp, "Under-cabinet / toe-kick LED strip (sheets 9–10)", (d, v) => { const len = d.len || 1; if (d.dir === "v") v.set(0.12, 1, len / 0.12); else v.set(len, 1, 1); });
+  inst(["linear"], new THREE.BoxGeometry(1, 0.3, 0.4), lamp, "Linear fixture (great room)", (d, v) => v.set(d.dir === "v" ? 0.4 : d.len || 4, 1, d.dir === "v" ? (d.len || 4) / 0.4 : 1));
+  // ceiling fans and hanging fixtures
+  for (const [x, z, y] of byType.fan || []) {
+    const f = new THREE.Group();
+    f.add(new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.35, 12), M.fan));
+    for (let k = 0; k < 5; k++) { const bl = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.04, 0.45), M.fan); bl.position.set(Math.cos((k / 5) * Math.PI * 2) * 1.3, 0, Math.sin((k / 5) * Math.PI * 2) * 1.3); bl.rotation.y = -(k / 5) * Math.PI * 2; f.add(bl); }
+    f.position.set(x, z - 0.9, y); f.traverse((o) => { if (o.isMesh) pick(o, "Ceiling fan w/ light (CLG. FAN, sheets 9–10)"); });
+    G.electrical.add(f);
+  }
+  for (const [x, z, y, , d] of [...(byType.pendant || []), ...(byType.chandelier || [])]) {
+    const p = new THREE.Mesh(new THREE.SphereGeometry(d.t === "chandelier" ? 0.9 : 0.5, 16, 12), lamp);
+    p.position.set(x, z - (d.t === "chandelier" ? 4.0 : 3.2), y); G.electrical.add(pick(p, d.t === "chandelier" ? "Hanging fixture (HANG. FIX., foyer)" : "Pendant (PEND. FIX., kitchen island)"));
+  }
+  // panel (assumed location: mud room / carport wall near utilities — not shown on sheets 9–10)
   const panel = new THREE.Mesh(new THREE.BoxGeometry(1.4, 4.0, 0.5), M.panel); panel.position.set(-44.5, 4.5, 30.5); G.electrical.add(pick(panel, "Main panel · 400A service + subpanels (location assumed; not on plans)"));
   Q.elec = counts;
+  Q.elecDevices = Object.values(byType).reduce((a, v) => a + v.length, 0);
 }
 
 /* ───────────────────────── plumbing (designed rough-in) ───────────────────────── */

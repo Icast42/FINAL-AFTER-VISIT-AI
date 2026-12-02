@@ -391,28 +391,31 @@ ops=[o for o in ops if not (o['lvl']==1 and abs(o['c'][0]-19.63)<0.3 and abs(o['
 model['walls']=walls; model['openings']=ops
 model['doorTagsUnplaced']=[dict(lvl=a,tag=b,x=c,y=d,w=e) for a,b,c,d,e in UNASSIGNED]
 # ---------- garage (detached) ----------
+# Sheet 4 garage plan: framing 21'-8" x 49'-11". Placed from the 1"=60' site plan registered on the house outline
+# (framing X -136.66..-114.98, Y 20.61..70.55, audit 12/02). Openings, per the sheet 4 callouts:
+#   west  3 x  3'-0" x 4'-0" FG/DL @ 8'-0" HDR      east  D02 3'-0" x 8'-0" 1/2-lite door + 2 x D01 18'-0" x 8'-0"
+#   south 3-unit mulled 3'-0" x 5'-0" FG/DL @ 9'-8" HDR                   north solid (generator area outside)
 WG=P['wg']; UG=unary_union(WG); gb=UG.bounds
-# Garage framing 21'-8" x 49'-11" (sheet 4). Placed from the 1"=60' site plan registered on the house outline:
-# framing X -136.66..-114.99, Y 20.61..70.53 (audit 12/02). Sheet-4 east wall fill stops 4" short; stretch it.
 GX0,GY0=-136.66,20.61
-GW=21.67; dW=GW-(gb[2]-gb[0]); gmid=(gb[0]+gb[2])/2
-def gtf(x,y): return (x-gb[0]+GX0+(dW if x>gmid else 0), y-gb[1]+GY0)
+def gtf(x,y): return (x-gb[0]+GX0, y-gb[1]+GY0)
 gw=[]
 for w in WG:
-    q=affine_transform(w,[1,0,0,1,-gb[0]+GX0+(dW if w.centroid.x>gmid else 0),-gb[1]+GY0])
-    cen,u,L,T=wall_info(q)
+    q=affine_transform(w,[1,0,0,1,-gb[0]+GX0,-gb[1]+GY0])
     gw.append(dict(poly=pts(q),h=10.0,mat='stone'))
+gx0,gy0,gx1,gy1=GX0,GY0,GX0+(gb[2]-gb[0]),GY0+(gb[3]-gb[1])
 gops=[]
 for g in P['gg']:
-    c=gtf(*g['c'])
-    k='garage' if g['w']>14 else ('door' if g['w']<4 else 'window')
-    gops.append(dict(c=[r2(c[0]),r2(c[1])],u=list(g['u']),w=r2(g['w']),t=r2(g['t']),kind=k,head=8.0 if k!='window' else 7.0,sill=0 if k!='window' else 3.0,ext=True,glass=True))
-gx0,gy0,gx1,gy1=GX0,GY0,GX0+GW,GY0+gb[3]-gb[1]
-# north/south walls must span the full width after the stretch
-for w in gw:
-    xs=[p[0] for p in w['poly']]; ys=[p[1] for p in w['poly']]
-    if max(xs)-min(xs) > max(ys)-min(ys):
-        y0_,y1_=min(ys),max(ys); w['poly']=[[r2(gx0),y0_],[r2(gx1),y0_],[r2(gx1),y1_],[r2(gx0),y1_]]
+    c=gtf(*g['c']); u=list(g['u']); W=g['w']
+    o=dict(c=[r2(c[0]),r2(c[1])],u=u,w=r2(W),t=r2(g['t']),ext=True)
+    if abs(u[1])>0.9 and c[0]>(gx0+gx1)/2:      # east wall
+        o.update(kind='garage',tag='D01',head=8.0,sill=0) if W>14 else o.update(kind='door',tag='D02',head=8.0,sill=0,glass=True)
+    elif abs(u[1])>0.9:                          # west wall
+        o.update(kind='window',head=8.0,sill=4.0,panes=1,sdl=True)
+    elif c[1]>(gy0+gy1)/2:                       # south wall
+        o.update(kind='window',head=9.67,sill=4.67,panes=3,sdl=True)
+    else:
+        o.update(kind='window',head=8.0,sill=4.0,panes=1,sdl=True)
+    gops.append(o)
 model['garage']=dict(walls=gw,openings=gops,bbox=[r2(gx0),r2(gy0),r2(gx1),r2(gy1)])
 print('garage bbox',model['garage']['bbox'],'ops',[(o['kind'],o['w']) for o in gops])
 # ---------- site from impervious plan (page 2) ----------

@@ -74,7 +74,7 @@ The plans are vector PDFs, so `tools/` reads the geometry directly instead of tr
 | Sheets 9 and 10 | Electrical, from symbol signatures in the vector data |
 | Sheet 2 | Site: slab, driveway, flatwork and garage pad, from the impervious cover plan |
 
-The electrical counts are 195 recessed cans, 210 receptacles, 136 switches and 22 fans, plus every lighting circuit as drawn.
+The electrical layer is a typed transcription of every device on sheets 9–10 (680 devices: 199 recessed cans, 228 receptacles of 11 types, 136 switches incl. 3-/4-way, 17 fans, sconces, floods, pendants, strips, smoke/CO, TV/data), each at its mounting height, plus every lighting circuit as drawn.
 
 ### Checks against the drawings (re-audited 12/02 against every dimension string, elevation and section)
 
@@ -83,7 +83,7 @@ The electrical counts are 195 recessed cans, 210 receptacles, 136 switches and 2
 | Scale (330 dimension strings, sheets 3–4) | as written | all within ±0.2" once paired correctly |
 | House framing | 138'-0" × 103'-4" | 138.06' × 103.37' |
 | House overall incl. stone | 138'-11" × 104'-3" | 138'-11½" × 104'-4½" (5½" stone + air space + sheathing per side) |
-| Garage | 21'-8" × 49'-11" framing · 22'-7" × 50'-10" stone | 22'-7" × 50'-10" stone, placed from the site plan |
+| Garage | 21'-8" × 49'-11" framing · 22'-7" × 50'-10" stone | 22'-7¼" × 50'-10¼" stone; all four walls, D01 ×2, D02 and 4 windows from the sheet 4 plan, placed from the site plan |
 | First floor living | 7,110 SF | ≈7,131 SF |
 | House slab · patios + carport + entry | 9,485 SF · 2,391 SF | 9,406 · 2,417 SF |
 | Driveway · flatwork · slab (estimate) | 8,637 · 2,078 · 9,495 + 1,148 SF (sheet 2 table) | priced from the table |

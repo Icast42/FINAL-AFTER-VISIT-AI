@@ -240,7 +240,7 @@ if __name__=='__main__':
                        cos=[dict(kind='fixed',n=1,w=3.0,h=6.0,head=8.0,abv=False,sdl=True,safety=True,pt=(cx_,cy_),text="3'-0\" x 6'-0\" FG /DL SFTY GL (added)")]))
     r2,o2=rooms(4,R2,w2,g2,DX,DY)
     # garage from page 4 left
-    RG=box(700,880,1250,1800)
+    RG=box(900,1000,1480,2080)   # whole garage plan on sheet 4 (21'-8" x 49'-11" framing)
     wg,gg,UG=level(4,RG,0,0,'G')
     print('L1 walls',len(w1),'gaps',len(g1),'ext',sum(g['ext'] for g in g1),'callouts',len(c1),'rooms',len(r1))
     print('L2 walls',len(w2),'gaps',len(g2),'ext',sum(g['ext'] for g in g2),'callouts',len(c2),'rooms',len(r2))

@@ -195,9 +195,11 @@ function renderLegend() {
   const grp = (t) => rows.push(`<div class="grp">${esc(t)}</div>`);
   if (S.chips.electrical) {
     grp("Electrical · counted from sheets 9–10");
-    lg("#fff1c9", "Recessed LED cans", E.cans); lg("#fafafa", "Receptacles (duplex)", E.recs); lg("#19c3e6", "Switches / dimmers", E.switches);
-    lg("#3b3027", "Ceiling fans", E.fans); lg("#ff5a3c", "Lighting circuits drawn", `${Math.round(Q.wireLF).toLocaleString()} LF`);
-    lg("#8f9ab3", "GFI · WP/GFI receptacles", `${E.gfi} · ${E.wpgfi}`); lg("#8f9ab3", "Smoke / CO · exhaust fans", `${E.smoke} · ${E.exhaust}`);
+    lg("#fff1c9", "Recessed cans · accent · surface lights", E.cans); lg("#fafafa", "Receptacles (all types)", E.recs); lg("#19c3e6", "Switches · 3-way · 4-way", E.switches);
+    lg("#3b3027", "Ceiling fans", E.fans); lg("#ffd27a", "Sconces · exterior · floods", E.lights); lg("#ffd27a", "Pendants · chandelier · linear", E.pendants);
+    lg("#9fd7ff", "GFI · weatherproof GFI", `${E.gfi} · ${E.wpgfi}`); lg("#ff2a2a", "Smoke / CO · exhaust fans", `${E.smoke} · ${E.exhaust}`);
+    lg("#ffd27a", "Under-cabinet · toe-kick strips", `${E.ucl} · ${E.toekick}`); lg("#b79bff", "TV / data", E.lowv);
+    lg("#ff5a3c", "Lighting circuits drawn", `${Math.round(Q.wireLF).toLocaleString()} LF`);
   }
   if (S.chips.plumbing) {
     grp("Plumbing & gas · designed rough-in");
@@ -556,7 +558,8 @@ function showRoom(r) {
   const inR = ([x, y]) => inPoly(x, y, r.poly);
   const E = H.model.electrical.find((e) => e.lvl === r.lvl) || { cans: [], recs: [], switches: [], labels: [] };
   const cans = E.cans.filter(inR).length, recs = E.recs.filter(inR).length, sws = E.switches.filter(inR).length;
-  const lab = (k) => E.labels.filter((l) => l.k === k && inPoly(l.x, l.y, r.poly)).length;
+  const dv = (E.devices || []).filter((d) => inPoly(d.x, d.y, r.poly));
+  const lab = (k) => dv.filter((d) => (k === "smoke" ? d.t === "smoke" || d.t === "smoke_co" : d.t === k)).length;
   const fx = H.model.plumbing.fixtures.filter((f) => f.lvl === r.lvl && inPoly(f.x, f.y, r.poly));
   const ops = H.model.openings.filter((o) => o.lvl === r.lvl && polyDist(o.c[0], o.c[1], r.poly) < 1.2);
   const glaze = ops.filter((o) => o.ext && (o.kind === "window" || o.kind === "storefront")).reduce((a, o) => a + o.w * ((o.head || 8) - (o.sill || 0)), 0);

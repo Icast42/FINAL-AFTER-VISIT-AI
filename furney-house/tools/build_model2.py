@@ -4,14 +4,8 @@ import pickle, json
 from shapely.geometry import Point, Polygon
 model=pickle.load(open('model_partial.pkl','rb'))
 r2=lambda v:round(v,2)
-# garage openings (from garage right/left elevations, sheet 7)
+# garage walls + openings come fully typed from build_model.py (whole sheet-4 garage plan)
 g=model['garage']; X1=g['bbox'][2]; X0=g['bbox'][0]; Y0=g['bbox'][1]; Y1=g['bbox'][3]
-for o in g['openings']:
-    o.update(kind='window',head=7.0,sill=4.0)
-g['openings']+= [dict(c=[X1-0.25,58.8],u=[0,1],w=18,t=0.5,kind='garage',head=8,sill=0,ext=True),
-                 dict(c=[X1-0.25,39.1],u=[0,1],w=18,t=0.5,kind='garage',head=8,sill=0,ext=True),
-                 dict(c=[X1-0.25,26.9],u=[0,1],w=3,t=0.5,kind='door',head=8,sill=0,ext=True,glass=True),
-                 dict(c=[(X0+X1)/2,Y1-0.25],u=[1,0],w=7.5,t=0.5,kind='window',head=8,sill=5,ext=True,panes=3)]
 # ---------- electrical ----------
 # ---------- electrical (sheets 9-10): typed device transcription ----------
 # The electrical sheets repeat the floor plan; the electrical layer is what is NOT on the plan sheet at the known offset.
@@ -255,6 +249,26 @@ def elec_devices(E, P, ddx, ddy, R, RP, lvl, rooms, T):
     # second pass without axis-aligned strokes: rings that a wall / stringer line runs straight through (stair cans)
     for r in _rings([s for s in SC if not (abs(s['a'][0] - s['b'][0]) < 0.02 or abs(s['a'][1] - s['b'][1]) < 0.02)]):
         if not any(math.hypot(q['x'] - r['x'], q['y'] - r['y']) < 1.0 and abs(q['r'] - r['r']) < 1.0 for q in base): base.append(r)
+    # rings that touch a $ glyph or another short-stroke symbol merge into one component and fail the bbox test:
+    # fit the circle from its chords, peel its strokes off, and keep the remainder for the $ test below
+    resid = []
+    for comp in _uf([s for s in SC if s['L'] < 3.6]):
+        peeled = False
+        for _ in range(3):
+            if len(comp) < 20: break
+            c = _find_circle_local(comp, 2.2, 8.6)
+            if not c or c[3] < 6: break
+            cx, cy, rr = c[0], c[1], c[2]
+            on = [s for s in comp if all(abs(math.hypot(p[0] - cx, p[1] - cy) - rr) < 0.13 * rr + 0.05 for p in (s['a'], s['b']))]
+            Pn = [p for s in on for p in (s['a'], s['b'])]
+            if len(on) < 8: break
+            dd = [math.hypot(p[0] - cx, p[1] - cy) for p in Pn]; m = sum(dd) / len(dd)
+            sd = (sum((v - m) ** 2 for v in dd) / len(dd)) ** 0.5
+            cov = len(set(int(((math.atan2(p[1] - cy, p[0] - cx) + math.pi) / (2 * math.pi)) * 16) % 16 for p in Pn))
+            if sd / m >= 0.12 or cov < 12: break
+            if not any(math.hypot(q['x'] - cx, q['y'] - cy) < 1.0 and abs(q['r'] - m) < 1.0 for q in base): base.append(dict(x=cx, y=cy, r=m, interior=0, split=1))
+            ids = {id(s) for s in on}; comp = [s for s in comp if id(s) not in ids]; peeled = True
+        if peeled: resid += comp
     rings = [_ring_ctx(r, grid) for r in base]
     for r in rings:
         rad = r['r']
@@ -270,7 +284,7 @@ def elec_devices(E, P, ddx, ddy, R, RP, lvl, rooms, T):
             if r['stems'] and sym[-1]['t'] == '_r6in': sym[-1]['stem'] = 1
         elif 7 <= rad < 8.6: add('fan' if r['outer'] > 25 else 'flush', r['x'], r['y'])
     # $ switch glyphs
-    for comp in _uf([s for s in SC if s['L'] < 3.6]):
+    for comp in _uf([s for s in SC if s['L'] < 3.6]) + _uf(resid):
         x0, y0, x1, y1 = _bbox(comp); w, h = x1 - x0, y1 - y0
         if 13 <= len(comp) <= 17 and ((4.3 < w < 6.2 and 8.8 < h < 11) or (4.3 < h < 6.2 and 8.8 < w < 11)):
             add('switch', (x0 + x1) / 2, (y0 + y1) / 2)
@@ -376,6 +390,7 @@ def elec_devices(E, P, ddx, ddy, R, RP, lvl, rooms, T):
                 if d < 30 and (best is None or d < best[0]): best = (d, (x0, y0, x1, y1))
         if best:
             x0, y0, x1, y1 = best[1]; add('av_box', (x0 + x1) / 2, (y0 + y1) / 2, bound=1)
+            sym[:] = [q for q in sym if not (q['t'] == 'can' and x0 - 1 < q['x'] < x1 + 1 and y0 - 1 < q['y'] < y1 + 1)]  # the box's own circles
         else: unk.append(('65AFF', lab))
     # under-cabinet light strips (dashed 1.6" strips) near each U.C.L. label
     dash = [s for s in SC if s['col'] == (0.0, 0.0, 0.0) and s['w'] == 0.36 and 1.2 < s['L'] < 5.5 and (abs(s['a'][0] - s['b'][0]) < 0.05 or abs(s['a'][1] - s['b'][1]) < 0.05)]
