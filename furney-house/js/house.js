@@ -850,7 +850,7 @@ export function buildHouse(model, opts = {}) {
     const pos = g.attributes.position, uv = g.attributes.uv;
     for (let i = 0; i < pos.count; i++) { const x = pos.getX(i) + cx, y = pos.getZ(i) + cy; pos.setX(i, x); pos.setZ(i, y); pos.setY(i, ground(x, y) - 0.04); uv.setXY(i, x, y); }
     g.computeVertexNormals();
-    const m = new THREE.Mesh(g, M.grass); m.receiveShadow = true; m.name = "terrain"; G.site.add(pick(m, "Lot 232R · 146 Ash Juniper · slopes to the Guadalupe River (sheet 2)"));
+    const m = new THREE.Mesh(g, M.grass); m.receiveShadow = true; m.name = "terrain"; G.site.add(pick(m, "Lot 232R · slopes to the Guadalupe River (sheet 2)"));
     G.site.userData.terrain = m;
     // driveway, island, pool deck
     const flat = (polys, mat, z, label, grp = G.landscape, q = null) => {

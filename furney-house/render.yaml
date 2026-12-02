@@ -1,0 +1,17 @@
+# Render Blueprint for the Furney digital twin (static site, no server needed).
+# Publishes only the viewer: index.html, css, js, data, vendor, robots.txt.
+services:
+  - type: web
+    runtime: static
+    name: furney-residence
+    rootDir: furney-house
+    buildCommand: mkdir -p dist && cp -r index.html robots.txt css js data vendor dist/
+    staticPublishPath: dist
+    pullRequestPreviewsEnabled: false
+    headers:
+      - path: /*
+        name: X-Robots-Tag
+        value: noindex, nofollow
+      - path: /vendor/*
+        name: Cache-Control
+        value: public, max-age=604800

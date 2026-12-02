@@ -12,7 +12,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 
 /* ───────── stages & systems ───────── */
 const STAGES = [
-  { name: "Lot & grading", desc: "Lot 232R on Ash Juniper, falling toward the Guadalupe River. Pad built up at the circle drive.", on: ["site"] },
+  { name: "Lot & grading", desc: "Lot 232R, falling toward the Guadalupe River. Pad built up at the circle drive.", on: ["site"] },
   { name: "Foundation", desc: "Post-tensioned slab with perimeter and interior grade beams; tendons @ 4' shown in orange.", on: ["site", "foundation"] },
   { name: "Framing", desc: "2x6 exterior / 2x4 interior studs @ 16\" o.c., I-joist second floor, rafters @ 24\" o.c.", on: ["site", "foundation", "framing"] },
   { name: "Dry-in", desc: "Sheathing + weather barrier, roof underlayment, windows and exterior doors set.", on: ["site", "foundation", "framing", "sheathing", "roof", "openings"] },
