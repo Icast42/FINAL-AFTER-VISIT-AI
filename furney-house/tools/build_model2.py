@@ -1,6 +1,7 @@
 import sys; sys.path.insert(0,'tools')
 from common import *
 import pickle, json
+from shapely.geometry import Point, Polygon
 model=pickle.load(open('model_partial.pkl','rb'))
 r2=lambda v:round(v,2)
 # garage openings (from garage right/left elevations, sheet 7)
@@ -12,16 +13,506 @@ g['openings']+= [dict(c=[X1-0.25,58.8],u=[0,1],w=18,t=0.5,kind='garage',head=8,s
                  dict(c=[X1-0.25,26.9],u=[0,1],w=3,t=0.5,kind='door',head=8,sill=0,ext=True,glass=True),
                  dict(c=[(X0+X1)/2,Y1-0.25],u=[1,0],w=7.5,t=0.5,kind='window',head=8,sill=5,ext=True,panes=3)]
 # ---------- electrical ----------
+# ---------- electrical (sheets 9-10): typed device transcription ----------
+# The electrical sheets repeat the floor plan; the electrical layer is what is NOT on the plan sheet at the known offset.
+# Symbols are then recognised geometrically (rings, $ glyphs, prongs, squares, fills) and labels (GFI, WP/GFI, HIGH,
+# USB, 220V, SD/CMD, EXH., PEND. FIX., ...) are bound to the nearest symbol they annotate.
+
+_ECOLS = {(0.0, 0.0, 0.0), (0.22, 0.22, 0.22), (0.0, 0.0, 0.5), (0.0, 0.0, 1.0)}
+_BLUE = (0.0, 0.0, 1.0)
+_GREEN = (0.0, 0.5, 0.25)
+
+
+def _e_segs(page, R):
+    out = []
+    for x in page.get_drawings():
+        col = tuple(round(v, 2) for v in (x.get('color') or ()))
+        fill = tuple(round(v, 2) for v in (x.get('fill') or ()))
+        w = round(x.get('width') or 0, 2)
+        for it in x['items']:
+            k = it[0]
+            if k == 'l': pts = [(it[1].x, it[1].y), (it[2].x, it[2].y)]
+            elif k == 'c': pts = [(it[1].x, it[1].y), (it[4].x, it[4].y)]
+            elif k == 're':
+                r = it[1]; pts = [(r.x0, r.y0), (r.x1, r.y0), (r.x1, r.y1), (r.x0, r.y1), (r.x0, r.y0)]
+            elif k == 'qu':
+                q = it[1]; pts = [(q.ul.x, q.ul.y), (q.ur.x, q.ur.y), (q.lr.x, q.lr.y), (q.ll.x, q.ll.y), (q.ul.x, q.ul.y)]
+            else: continue
+            for a, b in zip(pts, pts[1:]):
+                if not (R[0] <= a[0] <= R[2] and R[1] <= a[1] <= R[3]): continue
+                out.append(dict(a=a, b=b, k=k, col=col, fill=fill, w=w, t=x['type'], L=math.hypot(b[0] - a[0], b[1] - a[1])))
+    return out
+
+
+def _e_layer(E, P, dx, dy, R, RP):
+    se = _e_segs(D[E - 1], R); sp = _e_segs(D[P - 1], RP)
+    q = 0.5
+    def key(s, ox=0.0, oy=0.0):
+        a = (round((s['a'][0] - ox) / q), round((s['a'][1] - oy) / q)); b = (round((s['b'][0] - ox) / q), round((s['b'][1] - oy) / q))
+        return tuple(sorted([a, b]))
+    keys = set()
+    for s in sp:
+        k = key(s)
+        for i in (-1, 0, 1):
+            for j in (-1, 0, 1): keys.add(((k[0][0] + i, k[0][1] + j), (k[1][0] + i, k[1][1] + j)))
+    return [s for s in se if key(s, dx, dy) not in keys]
+
+
+def _uf(segs, eps=0.15):
+    par = list(range(len(segs)))
+    def f(i):
+        while par[i] != i: par[i] = par[par[i]]; i = par[i]
+        return i
+    idx = {}
+    for i, s in enumerate(segs):
+        for p in (s['a'], s['b']):
+            k = (round(p[0] / eps), round(p[1] / eps))
+            for a in (-1, 0, 1):
+                for b in (-1, 0, 1):
+                    j = idx.get((k[0] + a, k[1] + b))
+                    if j is not None: par[f(i)] = f(j)
+            idx[k] = i
+    C = collections.defaultdict(list)
+    for i in range(len(segs)): C[f(i)].append(segs[i])
+    return list(C.values())
+
+
+def _bbox(segs):
+    xs = [p[0] for s in segs for p in (s['a'], s['b'])]; ys = [p[1] for s in segs for p in (s['a'], s['b'])]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+class _Grid:
+    def __init__(self, S, G=8):
+        self.G = G; self.d = collections.defaultdict(list); self.S = S
+        for i, s in enumerate(S):
+            x0, x1 = sorted((s['a'][0], s['b'][0])); y0, y1 = sorted((s['a'][1], s['b'][1]))
+            for gx in range(int(x0 // G), int(x1 // G) + 1):
+                for gy in range(int(y0 // G), int(y1 // G) + 1): self.d[(gx, gy)].append(i)
+    def near(self, x, y, R):
+        G = self.G; out = set()
+        for gx in range(int((x - R) // G), int((x + R) // G) + 1):
+            for gy in range(int((y - R) // G), int((y + R) // G) + 1): out.update(self.d.get((gx, gy), ()))
+        return [self.S[i] for i in out]
+
+
+def _rings(S, maxlen=3.6):
+    """closed circular polylines (as drawn, 16+ chords) even when strokes inside touch them"""
+    out = []
+    for comp in _uf([s for s in S if s['L'] < maxlen]):
+        if len(comp) < 6: continue
+        x0, y0, x1, y1 = _bbox(comp); w, h = x1 - x0, y1 - y0
+        if w < 0.8 or h < 0.8 or abs(w - h) > 0.25 * max(w, h): continue
+        cx, cy, R = (x0 + x1) / 2, (y0 + y1) / 2, (w + h) / 4
+        on = [s for s in comp if all(abs(math.hypot(p[0] - cx, p[1] - cy) - R) < 0.13 * R + 0.05 for p in (s['a'], s['b']))]
+        if len(on) < 8: continue
+        P = [p for s in on for p in (s['a'], s['b'])]
+        d = [math.hypot(p[0] - cx, p[1] - cy) for p in P]; m = sum(d) / len(d)
+        sd = (sum((v - m) ** 2 for v in d) / len(d)) ** 0.5
+        cov = len(set(int(((math.atan2(p[1] - cy, p[0] - cx) + math.pi) / (2 * math.pi)) * 16) % 16 for p in P))
+        if sd / m < 0.12 and cov >= 12: out.append(dict(x=cx, y=cy, r=m, interior=len(comp) - len(on)))
+    return out
+
+
+def _ring_ctx(r, grid):
+    x, y, R = r['x'], r['y'], r['r']
+    segs = grid.near(x, y, R + 26)
+    def cover(axis):
+        offs = collections.defaultdict(list)
+        for s in segs:
+            if axis == 'h' and abs(s['a'][1] - s['b'][1]) > 0.05: continue
+            if axis == 'v' and abs(s['a'][0] - s['b'][0]) > 0.05: continue
+            if s['L'] < 0.8: continue
+            o = (s['a'][1] - y) if axis == 'h' else (s['a'][0] - x)
+            if abs(o) > R * 0.7: continue
+            lo = (min(s['a'][0], s['b'][0]) - x) if axis == 'h' else (min(s['a'][1], s['b'][1]) - y)
+            hi = (max(s['a'][0], s['b'][0]) - x) if axis == 'h' else (max(s['a'][1], s['b'][1]) - y)
+            offs[round(o * 4) / 4].append((lo, hi))
+        return [o for o, iv in offs.items() if min(a for a, b in iv) < -R * 0.9 and max(b for a, b in iv) > R * 0.9]
+    r['ph'] = cover('h'); r['pv'] = cover('v')
+    r['nin'] = sum(1 for s in segs if math.hypot((s['a'][0] + s['b'][0]) / 2 - x, (s['a'][1] + s['b'][1]) / 2 - y) < R * 0.75)
+    st = []
+    for s in segs:
+        da = math.hypot(s['a'][0] - x, s['a'][1] - y); db = math.hypot(s['b'][0] - x, s['b'][1] - y)
+        lo, hi = min(da, db), max(da, db)
+        if abs(lo - R) < 0.6 and R + 1.5 < hi < R + 9:
+            p = s['a'] if da > db else s['b']; st.append(math.degrees(math.atan2(p[1] - y, p[0] - x)))
+    r['stems'] = st
+    r['sq'] = sum(1 for s in segs if 2 * R * 0.9 < s['L'] < 2 * R * 1.4 and (abs(abs(s['a'][1] - y) - s['L'] / 2) < 0.6 or abs(abs(s['a'][0] - x) - s['L'] / 2) < 0.6))
+    r['outer'] = sum(1 for s in segs if R + 3 < math.hypot((s['a'][0] + s['b'][0]) / 2 - x, (s['a'][1] + s['b'][1]) / 2 - y) < R + 26)
+    return r
+
+
+def _blue_recs(S):
+    """dashed blue receptacles (concealed / appliance): 2 parallel prong lines (3 for 220V) through a dashed circle"""
+    B = [s for s in S if s['col'] == _BLUE]
+    prong = [s for s in B if 4 < s['L'] < 9]
+    arcs = [s for s in B if 0.5 < s['L'] < 3.2]
+    pairs = []
+    for i in range(len(prong)):
+        a = prong[i]; ua = ((a['b'][0] - a['a'][0]) / a['L'], (a['b'][1] - a['a'][1]) / a['L'])
+        for j in range(i + 1, len(prong)):
+            b = prong[j]; ub = ((b['b'][0] - b['a'][0]) / b['L'], (b['b'][1] - b['a'][1]) / b['L'])
+            if abs(ua[0] * ub[1] - ua[1] * ub[0]) > 0.09: continue
+            mx, my = (b['a'][0] + b['b'][0]) / 2 - a['a'][0], (b['a'][1] + b['b'][1]) / 2 - a['a'][1]
+            perp = abs(-mx * ua[1] + my * ua[0])
+            if not 1.2 < perp < 3.7: continue
+            ta = sorted([0, a['L']]); tb = sorted([(b['a'][0] - a['a'][0]) * ua[0] + (b['a'][1] - a['a'][1]) * ua[1], (b['b'][0] - a['a'][0]) * ua[0] + (b['b'][1] - a['a'][1]) * ua[1]])
+            if min(ta[1], tb[1]) - max(ta[0], tb[0]) < 2.5: continue
+            pairs.append((a, b, ua))
+    # cluster pairs → symbols
+    syms = []
+    for a, b, u in pairs:
+        c = ((a['a'][0] + a['b'][0] + b['a'][0] + b['b'][0]) / 4, (a['a'][1] + a['b'][1] + b['a'][1] + b['b'][1]) / 4)
+        for sm in syms:
+            if math.hypot(sm['c'][0] - c[0], sm['c'][1] - c[1]) < 14 and abs(abs(sm['u'][0] * u[0] + sm['u'][1] * u[1]) - 1) < 0.02:
+                sm['lines'].update([id(a), id(b)]); sm['segs'] += [a, b]; break
+        else: syms.append(dict(c=c, u=u, lines={id(a), id(b)}, segs=[a, b]))
+    out = []
+    for sm in syms:
+        u = sm['u']; n = (-u[1], u[0])
+        P = [p for s in sm['segs'] for p in (s['a'], s['b'])]
+        offs = sorted(set(round((p[0] * n[0] + p[1] * n[1]) * 2) / 2 for p in P))
+        mid = sum(p[0] * n[0] + p[1] * n[1] for p in P) / len(P)
+        along = [p[0] * u[0] + p[1] * u[1] for p in P]
+        a0, a1 = min(along), max(along)
+        near = [s for s in arcs if abs(((s['a'][0] + s['b'][0]) / 2) * n[0] + ((s['a'][1] + s['b'][1]) / 2) * n[1] - mid) < 8 and a0 - 4 < ((s['a'][0] + s['b'][0]) / 2) * u[0] + ((s['a'][1] + s['b'][1]) / 2) * u[1] < a1 + 4]
+        if near:
+            al = [p[0] * u[0] + p[1] * u[1] for s in near for p in (s['a'], s['b'])]
+            ca = (min(al) + max(al)) / 2
+        else: ca = (a0 + a1) / 2
+        x = ca * u[0] + mid * n[0]; y = ca * u[1] + mid * n[1]
+        out.append(dict(x=x, y=y, lines=len(offs), u=u))
+    return out
+
+
+def _find_circle_local(segs, rmin, rmax):
+    """circle centre from consecutive short chords (any segment count); returns (x, y, r, votes)"""
+    V = collections.defaultdict(list)
+    sh = [s for s in segs if 0.05 < s['L'] < 4]
+    for i, s in enumerate(sh):
+        for e, p in ((0, s['a']), (1, s['b'])): V[(round(p[0] * 20), round(p[1] * 20))].append((i, e))
+    votes = []
+    for lst in V.values():
+        for x in range(len(lst)):
+            for y in range(x + 1, len(lst)):
+                (i, ei), (j, ej) = lst[x], lst[y]
+                si, sj = sh[i], sh[j]
+                p = si['a'] if ei == 0 else si['b']; a = si['b'] if ei == 0 else si['a']; b = sj['b'] if ej == 0 else sj['a']
+                ax, ay = a; bx, by = p; cx, cy = b
+                d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
+                if abs(d) < 1e-9: continue
+                ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d
+                uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d
+                r = math.hypot(ax - ux, ay - uy)
+                if rmin <= r <= rmax: votes.append((ux, uy, r))
+    best = None
+    for v in votes:
+        sup = [w for w in votes if math.hypot(w[0] - v[0], w[1] - v[1]) < 0.8 and abs(w[2] - v[2]) < 1.0]
+        if best is None or len(sup) > len(best): best = sup
+    if not best: return None
+    return (sum(w[0] for w in best) / len(best), sum(w[1] for w in best) / len(best), sorted(w[2] for w in best)[len(best) // 2], len(best))
+
+
+def _texts(pg, R):
+    seen = set(); out = []
+    for b in D[pg - 1].get_text('dict', clip=pymupdf.Rect(*R))['blocks']:
+        for l in b.get('lines', []):
+            t = ' '.join(s['text'] for s in l['spans']).strip()
+            if not t: continue
+            k = (t, round(l['bbox'][0]), round(l['bbox'][1]))
+            if k in seen: continue
+            seen.add(k); out.append(dict(t=t, bb=l['bbox'], size=l['spans'][0]['size'], dir=l['dir'], blue=l['spans'][0]['color'] == 0x0000ff))
+    return out
+
+
+def _rdist(x, y, bb):
+    dx = max(bb[0] - x, 0, x - bb[2]); dy = max(bb[1] - y, 0, y - bb[3]); return math.hypot(dx, dy)
+
+
+def _bind(labels, cands, maxd):
+    """greedy one-to-one label → symbol binding by distance from symbol centre to the label box"""
+    pairs = sorted((_rdist(c['x'], c['y'], l['bb']), li, ci) for li, l in enumerate(labels) for ci, c in enumerate(cands) if _rdist(c['x'], c['y'], l['bb']) < maxd)
+    ul, uc, out = set(), set(), []
+    for d, li, ci in pairs:
+        if li in ul or ci in uc: continue
+        ul.add(li); uc.add(ci); out.append((labels[li], cands[ci]))
+    return out, [l for i, l in enumerate(labels) if i not in ul]
+
+
+def elec_devices(E, P, ddx, ddy, R, RP, lvl, rooms, T):
+    """E/P: electrical sheet and its plan sheet; (ddx, ddy): sheet-to-sheet offset; T: page → plan feet"""
+    layer = _e_layer(E, P, ddx, ddy, R, RP)
+    S = [s for s in layer if s['t'] != 'f']
+    SC = [s for s in S if s['col'] in _ECOLS]
+    grid = _Grid(SC)
+    fills = [s for s in layer if s['t'] in ('f', 'fs') and s['fill'] == (0.0, 0.0, 0.0)]
+    TX = _texts(E, R)
+    L = lambda pred: [t for t in TX if pred(t['t'])]
+    sym = []  # symbols in page coordinates
+    def add(t, x, y, **k): d = dict(t=t, x=x, y=y); d.update(k); sym.append(d); return d
+    base = _rings(SC)
+    # second pass without axis-aligned strokes: rings that a wall / stringer line runs straight through (stair cans)
+    for r in _rings([s for s in SC if not (abs(s['a'][0] - s['b'][0]) < 0.02 or abs(s['a'][1] - s['b'][1]) < 0.02)]):
+        if not any(math.hypot(q['x'] - r['x'], q['y'] - r['y']) < 1.0 and abs(q['r'] - r['r']) < 1.0 for q in base): base.append(r)
+    rings = [_ring_ctx(r, grid) for r in base]
+    for r in rings:
+        rad = r['r']
+        if 2.4 < rad < 3.6:
+            if r['sq'] >= 2 and not any(math.hypot(q['x'] - r['x'], q['y'] - r['y']) < 1 and 5 < q['r'] < 7 for q in rings): add('can', r['x'], r['y'])
+        elif 3.6 <= rad < 4.6: add('_r4', r['x'], r['y'])
+        elif rad < 1.6: add('_r1', r['x'], r['y'])
+        elif 5 < rad < 7:
+            if len(r['ph']) >= 2 or len(r['pv']) >= 2: add('rec', r['x'], r['y'], o='h' if len(r['ph']) >= 2 else 'v')
+            elif r['interior'] > 3 or r['nin'] > 6: add('_r6in', r['x'], r['y'])
+            elif r['stems']: add('_wall', r['x'], r['y'], ang=r['stems'][0])
+            else: add('_r6', r['x'], r['y'])
+            if r['stems'] and sym[-1]['t'] == '_r6in': sym[-1]['stem'] = 1
+        elif 7 <= rad < 8.6: add('fan' if r['outer'] > 25 else 'flush', r['x'], r['y'])
+    # $ switch glyphs
+    for comp in _uf([s for s in SC if s['L'] < 3.6]):
+        x0, y0, x1, y1 = _bbox(comp); w, h = x1 - x0, y1 - y0
+        if 13 <= len(comp) <= 17 and ((4.3 < w < 6.2 and 8.8 < h < 11) or (4.3 < h < 6.2 and 8.8 < w < 11)):
+            add('switch', (x0 + x1) / 2, (y0 + y1) / 2)
+    # blue (concealed / appliance) receptacles
+    for b in _blue_recs(S): add('_blue', b['x'], b['y'], lines=b['lines'])
+    # whole-geometry comps for squares, bow-ties (double flood), diamonds (TV/data), rectangles
+    comps = _uf([s for s in SC if s['L'] < 30])
+    for comp in comps:
+        x0, y0, x1, y1 = _bbox(comp); w, h = x1 - x0, y1 - y0; n = len(comp)
+        if 6 <= n <= 9 and 9 < w < 15 and 9 < h < 15:
+            cnt = collections.Counter((round(p[0], 1), round(p[1], 1)) for s in comp for p in (s['a'], s['b']))
+            apex, k = cnt.most_common(1)[0]
+            if k >= 4: add('_flood', apex[0], apex[1])
+        elif 5 <= n <= 8 and ((13 < w < 19 and 2.8 < h < 6) or (13 < h < 19 and 2.8 < w < 6)):
+            dia = [s for s in comp if 1.5 < s['L'] < 4.5 and abs(s['a'][0] - s['b'][0]) > 0.5 and abs(s['a'][1] - s['b'][1]) > 0.5]
+            if len(dia) == 4:
+                dx0, dy0, dx1, dy1 = _bbox(dia)
+                ends = collections.Counter((round(p[0], 1), round(p[1], 1)) for q in dia for p in (q['a'], q['b']))
+                if abs((dx1 - dx0) - (dy1 - dy0)) > 1.0 or max(q['L'] for q in dia) > 1.3 * min(q['L'] for q in dia) or any(v != 2 for v in ends.values()): continue
+                P = [p for s in dia for p in (s['a'], s['b'])]
+                add('_diamond', sum(p[0] for p in P) / len(P), sum(p[1] for p in P) / len(P))
+    # accent lights: half-filled circle in an 8" square (+ direction triangle)
+    for comp in _uf(fills, eps=0.3):
+        x0, y0, x1, y1 = _bbox(comp); w, h = x1 - x0, y1 - y0
+        if (2.2 < w < 4.2 and 6 < h < 8.2) or (2.2 < h < 4.2 and 6 < w < 8.2):
+            sq = [s for s in grid.near((x0 + x1) / 2, (y0 + y1) / 2, 8) if 7 < s['L'] < 9.5 and (abs(s['a'][0] - s['b'][0]) < 0.05 or abs(s['a'][1] - s['b'][1]) < 0.05)]
+            if sq:
+                bx0, by0, bx1, by1 = _bbox(sq); add('accent', (bx0 + bx1) / 2, (by0 + by1) / 2)
+            else: add('accent', (x0 + x1) / 2, (y0 + y1) / 2)
+    # ---------- label-driven symbols ----------
+    def nearest(lab, kinds, maxd):
+        c = [s for s in sym if s['t'] in kinds and not s.get('bound')]
+        c = [(s, _rdist(s['x'], s['y'], lab['bb'])) for s in c]
+        c = [x for x in c if x[1] < maxd]
+        return min(c, key=lambda x: x[1])[0] if c else None
+    unk = []
+    for lab in L(lambda t: t.startswith('EXH')):
+        s = nearest(lab, ('_r6in', '_r6'), 30)
+        if s: s['t'] = 'exhaust'; s['bound'] = 1
+        else: unk.append(('EXH.', lab))
+    for lab in sorted(L(lambda t: t.startswith('110V SD/') or t == 'SD' or t.startswith('110V SD')), key=lambda l: 0 if 'SD/' in l['t'] else 1):
+        s = nearest(lab, ('_r6in', '_r6'), 30)
+        if s:
+            s['t'] = 'smoke_co' if 'SD/' in lab['t'] else 'smoke'; s['bound'] = 1
+        else: unk.append((lab['t'], lab))
+    for lab in L(lambda t: t.startswith('PEND. FIX')):
+        s = nearest(lab, ('_r4',), 30)
+        if s: s['t'] = 'pendant'; s['bound'] = 1
+        else: unk.append(('PEND', lab))
+    for lab in L(lambda t: t.startswith('F.P')):
+        s = nearest(lab, ('_r1',), 20)
+        if s: s['t'] = 'rec_floor'; s['bound'] = 1
+        else: unk.append(('F.P.', lab))
+    for lab in L(lambda t: t.startswith('HANG. FIX')):
+        cx, cy = (lab['bb'][0] + lab['bb'][2]) / 2, (lab['bb'][1] + lab['bb'][3]) / 2
+        c = _find_circle_local(grid.near(cx, cy, 45), 1.5, 6)
+        if c and math.hypot(c[0] - cx, c[1] - cy) < 45: add('chandelier', c[0], c[1], bound=1)
+        else: unk.append(('HANG', lab))
+    for lab in L(lambda t: t.startswith('LINEAR LT')):
+        cx, cy = (lab['bb'][0] + lab['bb'][2]) / 2, (lab['bb'][1] + lab['bb'][3]) / 2
+        best = None
+        for comp in _uf([s for s in SC if math.hypot((s['a'][0] + s['b'][0]) / 2 - cx, (s['a'][1] + s['b'][1]) / 2 - cy) < 90]):
+            if len(comp) < 4: continue
+            x0, y0, x1, y1 = _bbox(comp); w, h = x1 - x0, y1 - y0
+            if max(w, h) > 30 and min(w, h) > 4 and max(w, h) / min(w, h) > 3 and _rdist(cx, cy, (x0, y0, x1, y1)) < 60:
+                if best is None or _rdist(cx, cy, (x0, y0, x1, y1)) < best[0]: best = (_rdist(cx, cy, (x0, y0, x1, y1)), (x0, y0, x1, y1))
+        if not best:  # dashed outline: two parallel dashed lines 8-16 pt apart
+            dsh = [q for q in grid.near(cx, cy, 90) if q['col'] == (0.0, 0.0, 0.0) and 2.5 < q['L'] < 6.5 and (abs(q['a'][0] - q['b'][0]) < 0.05 or abs(q['a'][1] - q['b'][1]) < 0.05)]
+            ln = collections.defaultdict(list)
+            for q in dsh: ln[('v', round(q['a'][0] * 2) / 2) if abs(q['a'][0] - q['b'][0]) < 0.05 else ('h', round(q['a'][1] * 2) / 2)].append(q)
+            for (o, c0), l0 in ln.items():
+                for (o2, c1), l1 in ln.items():
+                    if o2 != o or not 8 < c1 - c0 < 16 or len(l0) < 5 or len(l1) < 5: continue
+                    x0, y0, x1, y1 = _bbox(l0 + l1); d = _rdist(cx, cy, (x0, y0, x1, y1))
+                    if d < 70 and (best is None or d < best[0]): best = (d, (x0, y0, x1, y1))
+        if best:
+            x0, y0, x1, y1 = best[1]; add('linear', (x0 + x1) / 2, (y0 + y1) / 2, len=max(x1 - x0, y1 - y0) / 18, dir='v' if (y1 - y0) > (x1 - x0) else 'h', bound=1)
+        else: unk.append(('LINEAR', lab))
+    for lab in L(lambda t: t.startswith('CT / GFI')):
+        cx, cy = lab['bb'][0], (lab['bb'][1] + lab['bb'][3]) / 2
+        c = _find_circle_local([s for s in grid.near(cx - 20, cy, 25)], 1.2, 3.5)
+        if c and c[3] >= 4: add('rec_ct', c[0], c[1], bound=1)
+        else: unk.append(('CT', lab))
+    for lab in L(lambda t: t.startswith('P.B')):
+        cand = [comp for comp in _uf(fills, eps=0.3)]
+        lx, ly = (lab['bb'][0] + lab['bb'][2]) / 2, (lab['bb'][1] + lab['bb'][3]) / 2
+        cand += [[q for q in comp if q['L'] < 5.5] for comp in _uf([q for q in grid.near(lx, ly, 20) if 2.4 < q['L'] < 5.5 and (abs(q['a'][0] - q['b'][0]) < 0.05 or abs(q['a'][1] - q['b'][1]) < 0.05)])]
+        best = None
+        for comp in cand:
+            if not comp: continue
+            x0, y0, x1, y1 = _bbox(comp)
+            if max(x1 - x0, y1 - y0) > 5.5 or min(x1 - x0, y1 - y0) < 1.5 or abs((x1 - x0) - (y1 - y0)) > 1.2: continue
+            d = _rdist((x0 + x1) / 2, (y0 + y1) / 2, lab['bb'])
+            if d < 15 and (best is None or d < best[0]): best = (d, ((x0 + x1) / 2, (y0 + y1) / 2))
+        if best: add('pb', best[1][0], best[1][1], bound=1)
+        else: unk.append(('P.B.', lab))
+    for lab in L(lambda t: t.startswith('65" A.F.F')):
+        best = None
+        for comp in comps:
+            x0, y0, x1, y1 = _bbox(comp); w, h = x1 - x0, y1 - y0
+            if 18 < max(w, h) < 23 and 5.5 < min(w, h) < 8:
+                d = _rdist((x0 + x1) / 2, (y0 + y1) / 2, lab['bb'])
+                if d < 30 and (best is None or d < best[0]): best = (d, (x0, y0, x1, y1))
+        if best:
+            x0, y0, x1, y1 = best[1]; add('av_box', (x0 + x1) / 2, (y0 + y1) / 2, bound=1)
+        else: unk.append(('65AFF', lab))
+    # under-cabinet light strips (dashed 1.6" strips) near each U.C.L. label
+    dash = [s for s in SC if s['col'] == (0.0, 0.0, 0.0) and s['w'] == 0.36 and 1.2 < s['L'] < 5.5 and (abs(s['a'][0] - s['b'][0]) < 0.05 or abs(s['a'][1] - s['b'][1]) < 0.05)]
+    used = set()
+    for lab in L(lambda t: t.startswith('U.C.L')):
+        cx, cy = (lab['bb'][0] + lab['bb'][2]) / 2, (lab['bb'][1] + lab['bb'][3]) / 2
+        lines = collections.defaultdict(list)
+        for s in dash:
+            if id(s) in used or math.hypot((s['a'][0] + s['b'][0]) / 2 - cx, (s['a'][1] + s['b'][1]) / 2 - cy) > 45: continue
+            hz = abs(s['a'][1] - s['b'][1]) < 0.05
+            lines[('h', round(s['a'][1] * 4) / 4) if hz else ('v', round(s['a'][0] * 4) / 4)].append(s)
+        best = None
+        for (o, c0), lst in lines.items():
+            for (o2, c1), lst2 in lines.items():
+                if o2 != o or not 1.2 < c1 - c0 < 2.2 or len(lst) < 2 or len(lst2) < 2: continue
+                segs = lst + lst2
+                x0, y0, x1, y1 = _bbox(segs)
+                d = _rdist(cx, cy, (x0, y0, x1, y1))
+                if best is None or d < best[0]: best = (d, segs, o, (x0, y0, x1, y1))
+        if best and best[0] < 30:
+            for s in best[1]: used.add(id(s))
+            x0, y0, x1, y1 = best[3]; add('ucl', (x0 + x1) / 2, (y0 + y1) / 2, len=max(x1 - x0, y1 - y0) / 18, dir=best[2], bound=1)
+        else: unk.append(('UCL', lab))
+    # toe-kick LED runs (green dash-dot)
+    G = [s for s in S if s['col'] == _GREEN and s['L'] > 0.3]
+    runs = collections.defaultdict(list)
+    for s in G:
+        hz = abs(s['a'][1] - s['b'][1]) < 0.3; vt = abs(s['a'][0] - s['b'][0]) < 0.3
+        if not (hz or vt): continue
+        runs[('h', round(s['a'][1])) if hz else ('v', round(s['a'][0]))].append(s)
+    for (o, c), lst in runs.items():
+        lst.sort(key=lambda s: min(s['a'][0], s['b'][0]) if o == 'h' else min(s['a'][1], s['b'][1]))
+        cur = []
+        def flush(cur):
+            if not cur: return
+            x0, y0, x1, y1 = _bbox(cur)
+            if max(x1 - x0, y1 - y0) > 8: add('toekick', (x0 + x1) / 2, (y0 + y1) / 2, len=max(x1 - x0, y1 - y0) / 18, dir=o)
+        last = None
+        for s in lst:
+            a = min(s['a'][0], s['b'][0]) if o == 'h' else min(s['a'][1], s['b'][1]); b = max(s['a'][0], s['b'][0]) if o == 'h' else max(s['a'][1], s['b'][1])
+            if last is not None and a - last > 8: flush(cur); cur = []
+            cur.append(s); last = b if last is None else max(last, b)
+        flush(cur)
+    # ---------- label modifiers ----------
+    recs = [s for s in sym if s['t'] == 'rec']; blues = [s for s in sym if s['t'] == '_blue']
+    for s in blues: s['t'] = 'rec_appl'
+    diam = [s for s in sym if s['t'] == '_diamond']
+    for lab, s in _bind(L(lambda t: t == 'OUTLET'), blues, 100)[0]: s['t'] = 'rec_drawer'
+    for lab, s in _bind(L(lambda t: t == '220V'), blues + recs, 22)[0]: s['t'] = 'rec_220'
+    for lab, s in _bind(L(lambda t: t == 'WP/GFI'), recs, 16)[0]: s['t'] = 'rec_wp'
+    gl = L(lambda t: t == 'GFI')
+    for lab, s in _bind([l for l in gl if not l['blue']], [s for s in recs if s['t'] == 'rec'], 16)[0] + _bind([l for l in gl if l['blue']], [s for s in blues if s['t'] in ('rec_appl', 'rec_drawer')], 16)[0]:
+        if s['t'] == 'rec': s['t'] = 'rec_gfi'
+        else: s['gfi'] = True
+    for lab, s in _bind(L(lambda t: t.startswith('# USB')), [s for s in recs if s['t'] == 'rec'], 16)[0]: s['t'] = 'rec_usb'
+    hi = L(lambda t: t.startswith('HIGH'))
+    for lab, s in _bind(hi, [s for s in recs if s['t'] == 'rec'] + diam, 16)[0]:
+        s['t'] = 'tv_data' if s['t'] == '_diamond' else 'rec_high'
+    for s in diam:
+        if s['t'] == '_diamond': s['t'] = 'tv_data'
+    cans = [s for s in sym if s['t'] == 'can']
+    for lab, s in _bind(L(lambda t: t == 'WP'), cans, 16)[0]: s['wet'] = True
+    sw = [s for s in sym if s['t'] == 'switch']
+    # subscripts sit at (+5, +3.5) pt from their $ glyph in the text's own frame (measured: 58/58 digits)
+    for lab in L(lambda t: t in ('3', '4', '5', 'D')):
+        cx, cy = (lab['bb'][0] + lab['bb'][2]) / 2, (lab['bb'][1] + lab['bb'][3]) / 2; d = lab['dir']; dn = (-d[1], d[0])
+        best = None
+        for q in sw:
+            vx, vy = cx - q['x'], cy - q['y']; al = vx * d[0] + vy * d[1]; dw = vx * dn[0] + vy * dn[1]
+            err = math.hypot(al - 5, dw - 3.5)
+            if err < 2.2 and (best is None or err < best[0]): best = (err, q)
+        if best: best[1]['t'] = {'3': 'switch3', '4': 'switch4', '5': 'switch5', 'D': 'switch_dim'}[lab['t']]
+        else: unk.append(('digit ' + lab['t'], lab))
+    # ---------- typing of leftovers ----------
+    pg_rooms = [Polygon(r['poly']) for r in rooms if r['lvl'] == lvl and len(r['poly']) >= 3]
+    def inside(xf, yf): return any(p.buffer(0.6).contains(Point(xf, yf)) for p in pg_rooms)
+    for s in sym:
+        if s['t'] == '_r6in' and s.get('stem'): s['t'] = '_wall'
+        if s['t'] == '_wall': s['t'] = 'sconce' if inside(*T(s['x'], s['y'])) else 'ext_light'
+        elif s['t'] == '_flood': s['t'] = 'flood'
+    heat = L(lambda t: t.startswith('CEILING HEATERS'))
+    for lab in heat:
+        add('heater', (lab['bb'][0] + lab['bb'][2]) / 2, (lab['bb'][1] + lab['bb'][3]) / 2, unplaced=True)
+    leftovers = [s for s in sym if s['t'].startswith('_')]
+    # ---------- mounting heights & notes ----------
+    AFF = {'rec': (1.33, 'standard 16"'), 'rec_usb': (1.33, 'standard 16"'), 'rec_gfi': (3.5, 'counter/vanity GFI (standard)'),
+           'rec_wp': (1.5, 'exterior WP/GFI (standard)'), 'rec_high': (5.42, 'HIGH V.I.F. - 65" A.F.F. per the TV notes on this sheet; verify in field'),
+           'rec_220': (3.5, '220V (standard)'), 'rec_floor': (0.0, 'floor box (F.P.)'), 'rec_ct': (3.0, 'countertop pop-up (CT/GFI)'),
+           'rec_drawer': (2.5, 'in-drawer receptacle (DRAWER OUTLET)'), 'rec_appl': (1.33, 'appliance/concealed receptacle (dashed on plan)'),
+           'av_box': (5.42, '65" A.F.F. per plan note'), 'tv_data': (5.42, 'TV/data jack - HIGH V.I.F.; 65" A.F.F. assumed'),
+           'switch': (4.0, 'standard'), 'switch3': (4.0, '3-way'), 'switch4': (4.0, '4-way'), 'switch5': (4.0, '"$5" as drawn (no legend in set)'),
+           'switch_dim': (4.0, 'dimmer'), 'pb': (4.0, 'push button'), 'sconce': (6.5, 'wall bracket light (standard)'),
+           'ext_light': (7.0, 'exterior wall light (standard)'), 'flood': (9.0, 'double flood at eave (height assumed)')}
+    def room_name(xf, yf):
+        for r in rooms:
+            if r['lvl'] == lvl and len(r['poly']) >= 3 and Polygon(r['poly']).buffer(0.6).contains(Point(xf, yf)): return (r['name'] or '').upper()
+        return ''
+    WET = ('BATH', 'PWDR', 'KITCHEN', 'PANTRY', 'UTILITY', 'GAME', 'MUD', 'CRAFT', 'BREAKFAST')
+    devs = []
+    for s in sym:
+        if s['t'].startswith('_'): continue
+        xf, yf = T(s['x'], s['y'])
+        t = s['t']; aff, note = AFF.get(t, (None, ''))
+        rn = room_name(xf, yf)
+        if t == 'rec_220' and ('KITCHEN' in rn or 'PANTRY' in rn): aff, note = 0.5, '220V range receptacle behind range (standard)'
+        if t == 'rec_gfi' and not any(k in rn for k in WET): aff, note = 1.33, 'GFI (standard 16")'
+        if t == 'pb':
+            if 'KITCHEN' in rn or 'PANTRY' in rn: aff, note = 3.0, 'push button at counter (disposal air switch)'
+            else: aff, note = 4.0, 'door push button (doorbell)'
+        if t == 'can' and s.get('wet'): note = 'WP wet-location (shower/tub)'
+        if t == 'heater': note = 'CEILING HEATERS noted on plan; no symbol or location drawn (placed at the note)'
+        if t == 'accent': note = 'beam/wall-mounted directional accent light'
+        if t in ('rec_appl', 'rec_drawer') and s.get('gfi'): note += ' · GFI'
+        if t == 'rec_appl' and s.get('lines') == 3: t, aff, note = 'rec_220', 3.5, '220V (dashed, behind appliance)'
+        if t == 'ucl': aff, note = 4.5, 'under-cabinet LED strip (underside of uppers, 54" standard)'
+        if t == 'toekick': aff, note = 0.3, 'toe-kick LED strip'
+        if not note: note = {'can': 'recessed LED can', 'pendant': 'pendant (PEND. FIX.)', 'chandelier': 'hanging fixture (HANG. FIX.)', 'linear': 'linear fixture (LINEAR LT.)',
+                             'fan': 'ceiling fan w/ light (CLG. FAN)', 'flush': 'surface-mounted ceiling light', 'smoke': '110V smoke detector (SD)',
+                             'smoke_co': '110V smoke/CO combo (SD/CMD)', 'exhaust': 'exhaust fan (EXH.)'}.get(t, '')
+        d = dict(t=t, x=r2(xf), y=r2(yf), aff=aff, note=note)
+        for k in ('len', 'dir', 'o'):
+            if k in s: d[k] = r2(s[k]) if isinstance(s[k], float) else s[k]
+        devs.append(d)
+    devs.sort(key=lambda d: (d['t'], d['y'], d['x']))
+    return devs, leftovers, unk
+
+# sheet → its architectural plan sheet, with the plan's own offset inside the model frame
+_PLAN_OF = {9: (3, 0.0, 0.0, (200, 0, 3300, 2200)), 10: (4, 1126.3, 14.1, (1990, 560, 3200, 2000))}
+_LABEL_K = {'fan': 'fan', 'pendant': 'pendant', 'chandelier': 'chandelier', 'linear': 'linear', 'exhaust': 'exhaust', 'smoke': 'smoke', 'smoke_co': 'smoke',
+            'ucl': 'ucl', 'toekick': 'toekick', 'rec_wp': 'wpgfi', 'rec_gfi': 'gfi', 'rec_220': '220v', 'rec_usb': 'usb', 'rec_ct': 'popup', 'pb': 'pb',
+            'rec_floor': 'floorplug', 'rec_high': 'highlow', 'heater': 'heater'}
 def elec(pg,cc_file,dx,dy,lvl,region):
+    """Typed transcription of an electrical sheet. cc_file kept for call compatibility (not needed any more)."""
     T=lambda x,y:((x-dx-1800)/18,(y-dy-1160)/18)
-    cc=json.load(open(cc_file))
-    cans=[];recs=[];sw=[]
-    for o in cc:
-        col=tuple(o['col'])
-        if col!=(0.0,0.0,0.0): continue
-        if o['n']==4 and abs(o['w']-6)<0.4 and abs(o['h']-6)<0.4 and o['lw']==0.36: cans.append(T(o['x'],o['y']))
-        elif o['n'] in (16,17) and abs(o['w']-12)<0.8 and abs(o['h']-12)<0.8: recs.append(T(o['x'],o['y']))
-        elif o['n']==15 and ((abs(o['w']-5.3)<0.5 and abs(o['h']-10.1)<0.6) or (abs(o['h']-5.3)<0.5 and abs(o['w']-10.1)<0.6)): sw.append(T(o['x'],o['y']))
+    P,ox,oy,RP=_PLAN_OF[pg]
+    R=(region.x0,region.y0,region.x1,region.y1)
+    devices,left,unk=elec_devices(pg,P,dx-ox,dy-oy,R,RP,lvl,model['rooms'],T)
     p=D[pg-1]; wires=[]
     for x in p.get_drawings():
         col=tuple(round(v,2) for v in (x.get('color') or ()))
@@ -33,17 +524,19 @@ def elec(pg,cc_file,dx,dy,lvl,region):
             if not region.contains(pymupdf.Point(a.x,a.y)): continue
             A=T(a.x,a.y);B=T(b.x,b.y)
             wires.append([r2(A[0]),r2(A[1]),r2(B[0]),r2(B[1])])
-    labels=[]
-    KEYS={'CLG. FAN':'fan','PEND. FIX':'pendant','HANG. FIX':'chandelier','LINEAR LT':'linear','EXH':'exhaust','SD':'smoke','U.C.L':'ucl','TOE KICK':'toekick','WP/GFI':'wpgfi','GFI':'gfi','220V':'220v','USB':'usb','CT / GFI':'popup','P.B':'pb','F.P':'floorplug','HIGH':'highlow','CEILING HEATERS':'heater','A/C':'ac'}
+    # legacy arrays the renderer reads, now derived from the typed devices (exact symbol positions)
+    cans=[[d['x'],d['y']] for d in devices if d['t']=='can']
+    recs=[[d['x'],d['y']] for d in devices if d['t'].startswith('rec') or d['t']=='av_box']
+    switches=[[d['x'],d['y']] for d in devices if d['t'].startswith('switch')]
+    labels=[dict(k=_LABEL_K[d['t']],x=d['x'],y=d['y']) for d in devices if d['t'] in _LABEL_K]
     for l in lines(pg):
         cx=(l['bbox'][0]+l['bbox'][2])/2; cy=(l['bbox'][1]+l['bbox'][3])/2
-        if not region.contains(pymupdf.Point(cx,cy)): continue
-        for k,v in KEYS.items():
-            if l['t'].startswith(k) or (k in ('SD',) and 'SD' in l['t'] and len(l['t'])<14):
-                X,Y=T(cx,cy); labels.append(dict(k=v,x=r2(X),y=r2(Y))); break
-    R=lambda L:[[r2(a),r2(b)] for a,b in L]
-    print(pg,'cans',len(cans),'recs',len(recs),'switches',len(sw),'wire segs',len(wires),'labels',collections.Counter(l['k'] for l in labels))
-    return dict(lvl=lvl,cans=R(cans),recs=R(recs),switches=R(sw),wires=wires,labels=labels)
+        if region.contains(pymupdf.Point(cx,cy)) and l['t'].startswith('A/C'):
+            X,Y=T(cx,cy); labels.append(dict(k='ac',x=r2(X),y=r2(Y)))
+    print(pg,'devices',len(devices),dict(sorted(collections.Counter(d['t'] for d in devices).items())),'wire segs',len(wires))
+    if unk: print(pg,'  unbound labels',[(u[0],[round(v) for v in u[1]['bb'][:2]]) for u in unk])
+    if left: print(pg,'  unclassified symbols',collections.Counter(s['t'] for s in left))
+    return dict(lvl=lvl,cans=cans,recs=recs,switches=switches,wires=wires,labels=labels,devices=devices)
 E1=elec(9,'cc9.json',97.8,62.7,1,pymupdf.Rect(300,100,3350,2250))
 E2=elec(10,'cc10.json',268.2+1126.3,292.44+14.1,2,pymupdf.Rect(2300,900,3420,2200))
 model['electrical']=[E1,E2]
