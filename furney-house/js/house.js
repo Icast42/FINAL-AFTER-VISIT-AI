@@ -369,26 +369,35 @@ export function buildHouse(model, opts = {}) {
       if (o.kind === "storefront") { Q.storefronts++; Q.storefrontSF += o.w * H; Q.storefrontLF += o.w; }
       else { Q.windows++; Q.windowUnits += panes; Q.windowSF += o.w * H; }
       opInfo.push({ c: o.c, lvl, z: (z0 + z1) / 2, info: o.kind === "storefront" ? `Storefront / multi-slide · ${o.w.toFixed(1)}' × ${(o.head - (o.sill || 0)).toFixed(1)}' · black aluminum` : `${panes > 1 ? panes + "-unit mulled " : ""}${o.op === "csmt" ? "casement" : "fixed"} window · ${(o.w / panes).toFixed(1)}' × ${(o.head - o.sill).toFixed(1)}' · head ${o.head.toFixed(1)}'${o.sdl ? " · divided lites" : ""}${o.transom ? " + transoms" : ""}` });
-    } else if (o.kind === "door" || o.kind === "door2") {
-      const leaves = o.kind === "door2" ? 2 : 1, lw = o.w / leaves;
+    } else if (o.kind === "door" || o.kind === "door2" || o.kind === "pivot2") {
+      const leaves = o.kind === "door" ? 1 : 2, lw = o.w / leaves;
       for (let k = 0; k < leaves; k++) {
         const hingeT = k === 0 ? -o.w / 2 : o.w / 2, dir = k === 0 ? 1 : -1;
         const hx = cx + u[0] * hingeT, hy = cy + u[1] * hingeT;
-        const ang = ext ? 0 : 1.25 * dir; // interior doors shown open
-        const du = [u[0] * Math.cos(ang) * dir - (-u[1]) * Math.sin(ang) * 0, 0];
+        const ang = ext ? 0 : (o.kind === "pivot2" ? 0.9 : 1.25) * dir; // interior doors shown open
         const cosA = Math.cos(ang), sinA = Math.sin(ang);
         const ru = [dir * (u[0] * cosA - no[0] * sinA * dir), dir * (u[1] * cosA - no[1] * sinA * dir)];
-        void du;
         const mx = hx + ru[0] * lw / 2, my = hy + ru[1] * lw / 2;
         if (ext && o.glass !== false) {
           frameBox(frameBuf, mx, my, base, head, ru, lw, 0.18);
           glassAt(mx, my, ru, lw - 0.35, base + 0.3, head - 0.2, glassBuf);
         } else {
-          boxFaces(doorBufs[ext ? "wood" : "paint"], doorBufs[ext ? "wood" : "paint"], doorBufs[ext ? "wood" : "paint"], doorBufs[ext ? "wood" : "paint"], mx, my, ru, lw, 0.15, base, base + 8, null);
+          const db = doorBufs[ext || o.kind === "pivot2" ? "wood" : "paint"];
+          boxFaces(db, db, db, db, mx, my, ru, lw, 0.15, base, base + 8, null);
         }
       }
-      if (ext) Q.extDoors += leaves; else Q.intDoors += leaves;
-      opInfo.push({ c: o.c, lvl, z: base + 4, info: `${ext ? "Exterior" : "Interior"} ${leaves === 2 ? "double " : ""}door · ${o.w.toFixed(1)}' × 8'-0"` });
+      if (ext) Q.extDoors += leaves; else Q.intDoors += 1;
+      opInfo.push({ c: o.c, lvl, z: base + 4, info: `${o.tag ? o.tag + " · " : ""}${ext ? "Exterior" : "Interior"} ${o.kind === "pivot2" ? "double pivot " : leaves === 2 ? "double " : ""}door · ${o.w.toFixed(1)}' × 8'-0"` });
+    } else if (o.kind === "pocket") { // slab parked inside the wall pocket, a sliver showing
+      const db = doorBufs.paint;
+      boxFaces(db, db, db, db, cx - u[0] * o.w * 0.82, cy - u[1] * o.w * 0.82, u, o.w, 0.12, base, base + 8, null);
+      Q.intDoors += 1;
+      opInfo.push({ c: o.c, lvl, z: base + 4, info: `${o.tag || "D08"} · Pocket door · ${o.w.toFixed(1)}' × 8'-0"` });
+    } else if (o.kind === "hidden") { // D18: door faced in vertical wood planks to read as wall
+      const db = doorBufs.wood;
+      boxFaces(db, db, db, db, cx, cy, u, o.w, 0.2, base, base + 8, null);
+      Q.intDoors += 1;
+      opInfo.push({ c: o.c, lvl, z: base + 4, info: `${o.tag || "D18"} · Hidden door in vertical wood plank wall (den → game room)` });
     } else if (o.kind === "cased") { Q.cased++; }
   }
   for (const w of model.garage.walls) void w;

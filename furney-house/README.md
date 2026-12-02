@@ -26,6 +26,28 @@ node furney-house/serve.mjs        # http://localhost:4400   (PORT=5000 to chang
 | **Tap anything** | Shows what it is and where it came from: sheet reference, level, room, coordinates |
 | **Estimate panel** | Bottom-up takeoff × unit rates. You can switch low/typical/high, change fee, contingency and escalation, and toggle site, pool and soft costs. **"How close is it?"** takes the real bid and shows the variance for each tier. |
 
+### Round 2 additions
+
+These ideas came from the BYLD portal; the code is separate.
+
+- **Estimate and model are linked.**
+  - Tap 👁 on a trade, or tap any line item, to light up just those elements in 3D. Everything else ghosts out.
+  - Tap any element to see its line item as qty × rate = cost.
+- **Bid by trade.** Tick "Enter the bid by trade" to type each trade's bid and see the variance for each trade and for the total.
+  - Bids and the actual contract amount are saved in the browser.
+  - **Export CSV** writes the whole estimate, plus your bids, for side-by-side comparison.
+- **Schedule and cash flow.** A 19-month schedule sits under the build slider: a Gantt strip plus a cumulative-cost S-curve showing $ spent at each stage. **▶ Play build** animates the whole sequence: walls rise during framing and cladding climbs during exterior finishes.
+- **Room inspector.** It shows area, ceiling, floor, cans/receptacles/switches/fans counted inside the room outline, plumbing fixtures, glazing SF and finish cost.
+- **Tools:**
+  - 📏 Measure: click two points; snaps to corners; shows ft-in plus plan and height deltas.
+  - **Lift roof**
+  - **Snapshot PNG**
+  - **Copy view link:** stage, layers, X-ray, cut, tier and camera are kept in the URL hash.
+- **Sun study.** Real solar position for New Braunfels (NOAA algorithm, CDT/CST) by month and time of day, so you can check shading on the patios and pool.
+- **Doors from the plan's door tags.**
+  - 36 of 36 interior doors are placed: D07 swing, D08 pocket, D09 double pivot, D18 hidden plank-wall door.
+  - Untagged gaps render as open trim (cased) openings.
+
 ## Where the data comes from: the plan set itself
 
 The plans are vector PDFs, so `tools/` reads the geometry directly instead of tracing images.

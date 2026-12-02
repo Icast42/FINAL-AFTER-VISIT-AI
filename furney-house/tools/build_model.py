@@ -126,18 +126,79 @@ def on_envelope(g,lvl):
     if g.get('cos'): return True
     c=Point(g['c'])
     return (BLUE.distance(c) < 1.1) if lvl==1 else (FP2B.distance(c) < 1.0)
+def _overlap(g,h):
+    if abs(g['u'][0]-h['u'][0])>0.01 or abs(g['u'][1]-h['u'][1])>0.01: return 0
+    u=g['u']; acr=abs(-(g['c'][0]-h['c'][0])*u[1]+(g['c'][1]-h['c'][1])*u[0])
+    if acr>0.5: return 0
+    a=g['c'][0]*u[0]+g['c'][1]*u[1]; b=h['c'][0]*u[0]+h['c'][1]*u[1]
+    return max(0,min(a+g['w']/2,b+h['w']/2)-max(a-g['w']/2,b-h['w']/2))
 def dedupe(G):
     out=[]
-    for g in sorted(G,key=lambda g:-len(g.get('cos',[]))):
-        if any(abs(g['u'][0]-h['u'][0])<0.01 and math.hypot(g['c'][0]-h['c'][0],g['c'][1]-h['c'][1])<0.8 and abs(g['w']-h['w'])<1.0 for h in out): continue
+    for g in sorted(G,key=lambda g:(-len(g.get('cos',[])),g.get('corner',False))):
+        if any(_overlap(g,h)>0.5*min(g['w'],h['w']) for h in out): continue
         out.append(g)
     return out
+# ---------- door tags (sheet 3 = L1, sheet 4 = L2): every door on the plan carries a Dxx tag + size ----------
+TAG_KIND={'D07':'door','D08':'pocket','D09':'pivot2','D18':'hidden','D02':'door','D04':'door','D05':'door','D06':'door'}
+EXT_TAGS={'D02','D04','D05','D06'}
+def door_tags(pg,dx,dy,xmin):
+    L=lines(pg); out=[]
+    for l in L:
+        t=l['t'].strip()
+        if not re.fullmatch(r'D\d\d',t) or t not in TAG_KIND: continue
+        cx=(l['bbox'][0]+l['bbox'][2])/2; cy=(l['bbox'][1]+l['bbox'][3])/2
+        if cx<xmin: continue
+        best=None
+        for o in L:
+            if ' x ' in o['t'].replace('  ',' ') and "8'-0" in o['t']:
+                ox=(o['bbox'][0]+o['bbox'][2])/2; oy=(o['bbox'][1]+o['bbox'][3])/2
+                d=math.hypot(ox-cx,oy-cy)
+                if d<30 and (best is None or d<best[0]): best=(d,o['t'])
+        w=ftin(best[1]) if best else 3.0
+        out.append(dict(tag=t,x=(cx-dx-1800.0)/FT,y=(cy-dy-1160.0)/FT,w=w))
+    return out
+TAGS={1:door_tags(3,0,0,0), 2:door_tags(4,1126.3,14.1,1790)}
+def assign_tags(G,lvl):
+    ut=set(); ug=set(); res={}
+    # pass 1 strict width, pass 2 looser (corner gaps run to the next wall face), pass 3 exterior tags may claim a
+    # gap that a nearby window callout grabbed (balcony door)
+    for dwmax,dmax,allow_cos in ((0.75,6.5,False),(1.45,7.5,False),(0.75,1.6,True)):
+        pairs=[]
+        for ti,t in enumerate(TAGS[lvl]):
+            if ti in ut: continue
+            if allow_cos and t['tag'] not in EXT_TAGS: continue
+            for gi,g in enumerate(G):
+                if gi in ug or (g.get('cos') and not allow_cos): continue
+                dw=abs(g['w']-t['w'])
+                if dw>dwmax: continue
+                d=math.hypot(g['c'][0]-t['x'],g['c'][1]-t['y'])
+                if d>dmax: continue
+                pairs.append((d+2*dw,ti,gi))
+        pairs.sort()
+        for sc,ti,gi in pairs:
+            if ti in ut or gi in ug: continue
+            ut.add(ti); ug.add(gi); res[gi]=TAGS[lvl][ti]
+    left=[t for i,t in enumerate(TAGS[lvl]) if i not in ut]
+    return res,left
+UNASSIGNED=[]
+ENV_UNTAGGED=[]
 def add_ops(G,lvl):
     G=dedupe(G)
-    for g in G:
-        g['ext']=bool(on_envelope(g,lvl))
+    tagmap,left=assign_tags(G,lvl)
+    UNASSIGNED.extend([(lvl,t['tag'],round(t['x'],1),round(t['y'],1),round(t['w'],2)) for t in left])
+    first=len(ops)
+    for gi,g in enumerate(G):
+        tg=tagmap.get(gi)
+        if g.get('weak') and not tg: continue   # corner gap that no door tag claims: leave as before (not an opening)
+        g['ext']=bool(on_envelope(g,lvl)) if not tg else (tg['tag'] in EXT_TAGS)
         cos=g.get('cos',[])
         o=dict(lvl=lvl,c=[r2(g['c'][0]),r2(g['c'][1])],u=[r2(g['u'][0]),r2(g['u'][1])],w=r2(g['w']),t=r2(g['t']),ext=bool(g['ext']))
+        if g.get('fromLine'): o['_line']=True
+        if tg:
+            k=TAG_KIND[tg['tag']]
+            o.update(kind=k,tag=tg['tag'],doorW=r2(tg['w']),head=8.0,sill=0,glass=tg['tag'] in EXT_TAGS)
+            if k=='pivot2': o['leaves']=2
+            ops.append(o); continue
         if cos:
             co=cos[0]
             if co['kind']=='storefront':
@@ -146,16 +207,33 @@ def add_ops(G,lvl):
                 o.update(kind='window',head=r2(co['head']),sill=r2(max(0,co['head']-co['h'])),panes=co['n'],sdl=co.get('sdl',False),op=co['kind'])
             if g.get('abv'):
                 a=g['abv'][0]; o['transom']=dict(head=r2(a['head']),h=r2(a['h']),n=a['n'])
-        elif g['ext']:
-            if g['w']<=3.7: o.update(kind='door',head=8.0,sill=0,glass=True)
-            elif g['w']<=6.6: o.update(kind='door2',head=8.0,sill=0,glass=True)
-            elif lvl==2: o.update(kind='window',head=8.0,sill=2.0,panes=max(1,round(g['w']/3)),op='csmt',sdl=True)
+        elif g['ext'] and g['w']>6.6:
+            if lvl==2: o.update(kind='window',head=8.0,sill=2.0,panes=max(1,round(g['w']/3)),op='csmt',sdl=True)
             else: o.update(kind='open',head=9.0,sill=0)   # open side of a covered patio
         else:
-            if g['w']<=3.5: o.update(kind='door',head=8.0,sill=0,glass=False)
-            elif g['w']<=6.6: o.update(kind='door2',head=8.0,sill=0,glass=False)
-            else: o.update(kind='cased',head=9.0 if lvl==1 else 8.0,sill=0)
+            # every door on the plan is tagged; an untagged gap is a trim / cased opening (no slab)
+            if g['ext']: ENV_UNTAGGED.append((lvl,[round(v,2) for v in g['c']],round(g['w'],2))); o['_env']=True
+            o.update(kind='cased',ext=False,head=(9.0 if g['w']>6.6 else 8.0) if lvl==1 else 8.0,sill=0)
         ops.append(o)
+    # an untagged envelope gap sitting right behind a window/storefront that was found from its glass lines is the
+    # real wall gap of that window: give it the window and drop the line-based duplicate
+    mine=ops[first:]; drop=set()
+    for e in mine:
+        if not e.pop('_env',False): continue
+        best=None
+        for i,wv in enumerate(mine):
+            if wv is e or wv['kind'] not in ('window','storefront') or id(wv) in drop: continue
+            if abs(abs(wv['u'][0])-abs(e['u'][0]))>0.01: continue
+            d=math.hypot(wv['c'][0]-e['c'][0],wv['c'][1]-e['c'][1])
+            if d<2.0 and abs(wv['w']-e['w'])<1.2 and (best is None or d<best[0]): best=(d,wv)
+        if best:
+            wv=best[1]
+            for k in ('kind','head','sill','panes','op','sdl','transom'):
+                if k in wv: e[k]=wv[k]
+            e['ext']=True
+            if wv.get('_line'): drop.add(id(wv))
+    ops[first:]=[o for o in mine if id(o) not in drop]
+    for o in ops[first:]: o.pop('_line',None); o.pop('_env',None)
 add_ops(P['g1'],1); add_ops(P['g2'],2)
 
 for o in ops:
@@ -173,8 +251,24 @@ for o in ops:
         if al>0.6: continue
         if best is None or d<best[0]: best=(d,i)
     o['host']=best[1] if best else -1
+for o in ops:   # second, looser pass (gap next to a short stub that reads as a post)
+    if o['host']>=0: continue
+    best=None
+    for i,w in enumerate(walls):
+        if w['lvl']!=o['lvl']: continue
+        cx,cy,ux,uy,L,T=w['r']
+        if abs(ux*o['u'][0]+uy*o['u'][1])<0.9 and not w['post']: continue
+        acr=abs(-(o['c'][0]-cx)*o['u'][1]+(o['c'][1]-cy)*o['u'][0])
+        al=abs((o['c'][0]-cx)*o['u'][0]+(o['c'][1]-cy)*o['u'][1])-o['w']/2
+        if acr>0.9 or al>2.0 or w['post'] and not o.get('tag'): continue
+        d=acr+max(al,0)
+        if best is None or d<best[0]: best=(d,i)
+    if best: o['host']=best[1]
+print('door tags unassigned',UNASSIGNED)
+print('untagged envelope gaps',ENV_UNTAGGED)
 print('ops without host',sum(1 for o in ops if o['host']<0),[ (o['kind'],o['c']) for o in ops if o['host']<0][:8])
 model['walls']=walls; model['openings']=ops
+model['doorTagsUnplaced']=[dict(lvl=a,tag=b,x=c,y=d,w=e) for a,b,c,d,e in UNASSIGNED]
 # ---------- garage (detached) ----------
 WG=P['wg']; UG=unary_union(WG); gb=UG.bounds
 GX0,GY0=-137.6,21.4

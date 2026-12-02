@@ -5,3 +5,4 @@
 /sym*.json
 /pdf/
 *.pdf
+__pycache__/

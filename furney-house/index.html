@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#05070D">
 <title>Furney Residence · Digital Twin</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 16 16 5l12 11v11H4z' fill='%2319C3E6'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/app.css?v=1">
+<link rel="stylesheet" href="css/app.css?v=2">
 <script type="importmap">
 { "imports": {
   "three": "./vendor/three/three.module.js",
@@ -29,11 +29,12 @@
 
   <aside class="panel left" id="left" aria-label="Model controls">
     <section class="sec">
-      <div class="sec-h"><span class="eyebrow">Build sequence</span><span class="pill" id="stageNo">9 / 9</span></div>
+      <div class="sec-h"><span class="eyebrow">Build sequence</span><span class="row-btns"><button type="button" class="chip sm" id="playBtn" aria-pressed="false">▶ Play build</button><span class="pill" id="stageNo">9 / 9</span></span></div>
       <h2 id="stageName">Complete</h2>
       <p class="muted small" id="stageDesc"></p>
       <input type="range" id="stage" min="0" max="9" step="1" value="9" aria-label="Construction stage">
       <div class="ticks" id="ticks"></div>
+      <div class="cf" id="cashflow" aria-label="Construction schedule and cumulative cost"></div>
     </section>
 
     <section class="sec">
@@ -53,6 +54,21 @@
       </div>
       <label class="row-l"><span>Cut height</span><output id="cutOut">off</output></label>
       <input type="range" id="cut" min="0" max="40" step="0.5" value="40" aria-label="Cut height">
+    </section>
+
+    <section class="sec" id="toolsSec">
+      <div class="sec-h"><span class="eyebrow">Tools</span></div>
+      <div class="chips">
+        <button type="button" class="chip" id="measureBtn" aria-pressed="false" disabled title="Click two points to measure">📏 Measure</button>
+        <button type="button" class="chip" id="liftBtn" aria-pressed="false">Lift roof</button>
+        <button type="button" class="chip" id="shotBtn">Snapshot PNG</button>
+        <button type="button" class="chip" id="shareBtn">Copy view link</button>
+      </div>
+      <div id="sunTools" hidden>
+        <label class="row-l"><span>Sun study · <b id="sunMonthOut">Jun</b></span><output id="sunOut">—</output></label>
+        <input type="range" id="sunMonth" min="1" max="12" step="1" value="6" aria-label="Month">
+        <input type="range" id="sunHour" min="5" max="21" step="0.25" value="15.5" aria-label="Time of day">
+      </div>
     </section>
 
     <section class="sec">
@@ -77,6 +93,8 @@
     <div class="labels" id="labels"></div>
     <div class="loading" id="loading"><div class="spin"></div><span>Building 9,250 SF from the plan set…</span></div>
     <div class="hud tl" id="badge"></div>
+    <div class="hud tr card room-card" id="roomCard" hidden></div>
+    <div class="measure-layer" id="measureLayer"></div>
     <div class="hud bl card" id="info" hidden></div>
     <div class="hud br">
       <button type="button" class="chip" id="labelsBtn" aria-pressed="false">Room labels</button>
@@ -96,6 +114,7 @@
       <div class="sec-h"><span class="eyebrow">How close is it?</span></div>
       <label class="field"><span>Actual bid / contract ($)</span><input id="actual" inputmode="numeric" placeholder="e.g. 5,850,000" autocomplete="off"></label>
       <div id="variance" class="variance muted small">Enter the real number to see the variance by tier.</div>
+      <label class="checks" style="margin-top:10px"><span><input type="checkbox" id="byTrade"> Enter the bid by trade (compare line by line)</span></label>
     </section>
     <section class="sec">
       <div class="sec-h"><span class="eyebrow">Assumptions</span></div>
@@ -116,7 +135,7 @@
       </div>
     </section>
     <section class="sec">
-      <div class="sec-h"><span class="eyebrow">Line items</span><span class="muted small">qty × rate · tap a trade</span></div>
+      <div class="sec-h"><span class="eyebrow">Line items</span><span class="row-btns"><span class="muted small">tap a trade · 👁 shows it in 3D</span><button type="button" class="link" id="csvBtn">Export CSV</button></span></div>
       <div id="divs" class="divs"></div>
     </section>
     <section class="sec">
@@ -131,6 +150,6 @@
     <button type="button" data-tab="estimate">Estimate</button>
   </nav>
 </div>
-<script type="module" src="js/main.js?v=1"></script>
+<script type="module" src="js/main.js?v=2"></script>
 </body>
 </html>

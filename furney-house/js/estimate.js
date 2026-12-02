@@ -45,7 +45,7 @@ export function lineItems(Q, meta, opt) {
   add("Framing", "Steel / flitch beams, hardware, cable rails", 1, "ls", [25000, 40000, 70000], "", true);
   add("Carpentry", "Exposed beams + wood T&G ceilings", Math.round(Q.woodCeilSF + 2200), "sf", [14, 18, 26], "rooms tagged WOOD TG + patio ceilings");
   add("Carpentry", "Custom cabinetry", Math.round(Q.cabinetsLF), "lf", [900, 1200, 1600], "kitchen, pantry, utility, baths, closets");
-  add("Carpentry", "Interior doors, casing & hardware (D07/D08/D09/D18)", (meta.schedule && meta.schedule.intDoors) || 36, "door", [1400, 2000, 3000], `door schedule: 36 · model shows ${Q.intDoors} leaves incl. cased openings`);
+  add("Carpentry", "Interior doors, casing & hardware (D07/D08/D09/D18)", (meta.schedule && meta.schedule.intDoors) || 36, "door", [1400, 2000, 3000], `door schedule: 36 · model places ${Q.intDoors} from the plan door tags`);
   add("Carpentry", "Base, casing, built-ins (per living SF)", living, "sf", [6, 9, 14], "", true);
   add("Carpentry", "Stair · 20 risers, wood treads, 34\" rail", 1, "ls", [25000, 40000, 65000], "sheet 3", true);
   // 07 · Envelope
@@ -82,7 +82,40 @@ export function lineItems(Q, meta, opt) {
   add("Electrical", "Light fixtures allowance", 1, "ls", [45000, 75000, 120000], "", true);
   add("Electrical", "Whole-house generator (26–38 kW)", 1, "ea", [28000, 38000, 52000], "generator area at garage (sheet 4)");
   add("Electrical", "Low voltage · AV, security, lighting control", 1, "ls", [35000, 60000, 110000], "", true);
+  for (const it of L) { const m = TAGS.find(([re]) => re.test(it.name)); it.key = m ? m[1] : "other"; it.stage = m ? m[2] : 8; }
   return L;
+}
+
+// line → model key (used to light up the matching elements in 3D) and build-sequence stage (for the cash-flow curve)
+const TAGS = [
+  [/^Clearing/, "site", 0], [/^Retaining/, "retaining", 1], [/^Aerobic septic/, "septic", 4], [/^Utilities/, "utilities", 1],
+  [/^Concrete driveway/, "drive", 9], [/^Pool deck/, "flatwork", 9], [/^Landscape/, "landscape", 9], [/^Gunite pool/, "pool", 9], [/^Outdoor kitchen/, "outkitchen", 9],
+  [/^Post-tensioned slab/, "slab", 1], [/^Chopped Texas limestone/, "stone", 7], [/^Interior stone/, "intstone", 8],
+  [/^Wall, floor & roof framing/, "framing", 2], [/^Steel \/ flitch/, "steel", 2], [/^Exposed beams/, "beams", 8], [/^Custom cabinetry/, "cabinets", 8],
+  [/^Interior doors/, "intdoors", 8], [/^Base, casing/, "trim", 8], [/^Stair/, "stair", 8],
+  [/^Flat concrete tile/, "tile", 7], [/^Standing-seam/, "metalroof", 7], [/^Gutters/, "gutters", 7], [/^Vertical wood siding/, "siding", 7],
+  [/^Spray foam/, "foam", 5], [/^Wall insulation/, "batt", 5],
+  [/^Steel-look aluminum windows/, "windows", 3], [/^Storefront/, "storefront", 3], [/^Exterior doors/, "extdoors", 3], [/^Full-view glass garage/, "garagedoors", 7],
+  [/^Drywall/, "drywall", 6], [/^Paint/, "paint", 8], [/^Wide-plank white oak/, "woodfloor", 8], [/^Tile floors/, "tilefloor", 8], [/^Shower \/ tub/, "walltile", 8], [/^Countertops/, "counters", 8],
+  [/^Fireplaces/, "fireplaces", 4], [/^Shower glass/, "specialties", 8], [/^Appliance package/, "appliances", 8],
+  [/^Rough-in \+ set/, "plumb", 4], [/^Fixtures & trim/, "plumbfix", 8], [/^Tankless WH/, "plumbmisc", 4],
+  [/^Heat pumps/, "hvac", 4], [/^Service, rough/, "elec", 4], [/^Light fixtures/, "lights", 8], [/^Whole-house generator/, "generator", 9], [/^Low voltage/, "lowvolt", 4],
+];
+
+// Construction schedule for a ~9,250 SF Hill Country custom (months from start; overlaps are normal).
+export const SCHEDULE = [
+  [0, 1.5], [1, 3], [2.5, 5.5], [5, 7], [6, 8.5], [8.5, 9.25], [9, 10.75], [7, 11.5], [10.5, 16.5], [14, 19],
+];
+// Cumulative spend by month: each line spreads evenly over its stage window; GC/fee/contingency spread over the whole job.
+export function cashFlow(R, tier) {
+  const end = Math.max(...SCHEDULE.map((s) => s[1]));
+  const months = Math.ceil(end);
+  const spend = new Array(months + 1).fill(0);
+  const add = (v, a, b) => { for (let m = 0; m < months; m++) { const o = Math.max(0, Math.min(b, m + 1) - Math.max(a, m)); if (o > 0) spend[m + 1] += (v * o) / (b - a); } };
+  for (const it of R.L) { const [a, b] = SCHEDULE[it.stage] || SCHEDULE[8]; add(it.qty * it.rate[tier], a, b); }
+  add(R.total[tier] - R.direct[tier], 0, end);
+  for (let m = 1; m <= months; m++) spend[m] += spend[m - 1];
+  return { months, end, cum: spend };
 }
 
 export function priceIt(Q, meta, opt) {

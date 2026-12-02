@@ -220,7 +220,9 @@ if __name__=='__main__':
     w1,g1,U1=level(3,R1,name='L1')
     c1=callouts(3,R1,0,0)
     match_callouts(g1,c1,seglines(3,0,0),U1)
-    g1[:]=[g for g in g1 if not g.get('corner') or g.get('cos') or (not g['ext'] and g['w']<=4.2)]
+    for g in g1:
+        if g.get('corner') and not g.get('cos') and g['ext'] and g['w']<=4.2: g['weak']=True  # kept only if a door tag claims it
+    g1[:]=[g for g in g1 if not g.get('corner') or g.get('cos') or g['w']<=4.2]
     r1,o1=rooms(3,R1,w1,g1,0,0)
     # L2 from page 4: second floor plan region (x>1800)
     DX,DY=1126.3,14.1
@@ -228,7 +230,9 @@ if __name__=='__main__':
     w2,g2,U2=level(4,R2,DX,DY,'L2')
     c2=callouts(4,R2,DX,DY)
     match_callouts(g2,c2,seglines(4,DX,DY),U2)
-    g2[:]=[g for g in g2 if not g.get('corner') or g.get('cos') or (not g['ext'] and g['w']<=4.2)]
+    for g in g2:
+        if g.get('corner') and not g.get('cos') and g['ext'] and g['w']<=4.2: g['weak']=True  # kept only if a door tag claims it
+    g2[:]=[g for g in g2 if not g.get('corner') or g.get('cos') or g['w']<=4.2]
     r2,o2=rooms(4,R2,w2,g2,DX,DY)
     # garage from page 4 left
     RG=box(700,880,1250,1800)

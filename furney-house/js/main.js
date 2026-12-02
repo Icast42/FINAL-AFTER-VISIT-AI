@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { buildHouse, inPoly } from "./house.js";
-import { priceIt, money, fmt, SOURCES } from "./estimate.js";
+import { priceIt, money, fmt, SOURCES, cashFlow, SCHEDULE } from "./estimate.js";
 import * as TX from "./textures.js";
 
 const $ = (s) => document.querySelector(s);
@@ -80,12 +80,13 @@ const hemi = new THREE.HemisphereLight(0xdbe8ff, 0x6b5c45, 0.55); scene.add(hemi
 const sun = new THREE.DirectionalLight(0xfff1dc, 2.1);
 sun.position.set(120, 190, 150); sun.castShadow = true;
 sun.shadow.mapSize.set(mobile ? 1536 : 3072, mobile ? 1536 : 3072);
-Object.assign(sun.shadow.camera, { left: -170, right: 120, top: 120, bottom: -110, near: 10, far: 600 });
+Object.assign(sun.shadow.camera, { left: -185, right: 185, top: 185, bottom: -185, near: 10, far: 700 });
 sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.6;
 sun.target.position.set(-25, 0, 0); scene.add(sun); scene.add(sun.target);
 
 /* ───────── state ───────── */
-const S = { stage: 9, chips: {}, xray: 0, cut: null, dark: false, labels: false, tier: 1, built: null, opt: { fee: 15, cont: 7, esc: 0, site: true, pool: true, soft: false }, actual: null };
+const S = { stage: 9, chips: {}, xray: 0, cut: null, dark: false, labels: false, tier: 1, built: null, opt: { fee: 15, cont: 7, esc: 0, site: true, pool: true, soft: false }, actual: null, byTrade: false, bids: {}, lift: 0, room: null };
+let lastR = null; // last priced estimate
 let H = null; // build result
 let needsRender = true;
 const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e5);
@@ -93,6 +94,7 @@ const sysPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e5);
 
 function setVisible() {
   if (!H) return;
+  if (hl) clearHighlight(false);
   const vis = new Set();
   const built = new Set(STAGES[S.stage].on);
   const FORCEABLE = new Set(["framing", "electrical", "plumbing", "hvac", "insulation", "foundation", "site", "landscape"]);
@@ -104,7 +106,7 @@ function setVisible() {
   // roof finish vs underlayment
   for (const m of H.G.roof.userData.finishMeshes) m.material = S.stage >= 7 ? m.userData.finishMat : H.M.underlay;
   // ceilings hide when looking from above with a cut, so the plan reads
-  for (const m of H.G.interior.userData.ceilings || []) m.visible = S.cut == null;
+  for (const m of H.G.interior.userData.ceilings || []) m.visible = S.cut == null && !liftTarget;
   needsRender = true;
   renderLegend();
 }
@@ -122,11 +124,11 @@ function applyStage(i, keepChips = false) {
   $("#stageName").textContent = st.name;
   $("#stageDesc").textContent = st.desc;
   $$("#ticks span").forEach((s, k) => s.classList.toggle("on", k <= i));
-  renderChips(); setVisible(); badge();
+  renderChips(); setVisible(); badge(); renderCashFlow(); saveHash();
 }
 function renderChips() {
   $("#sysChips").innerHTML = CHIPS.map((c) => `<button type="button" class="chip" data-chip="${c.id}" aria-pressed="${!!S.chips[c.id]}"><span class="sw" style="background:${c.sw}"></span>${c.label}</button>`).join("");
-  $$("[data-chip]").forEach((b) => b.addEventListener("click", () => { S.chips[b.dataset.chip] = !S.chips[b.dataset.chip]; renderChips(); setVisible(); badge(); }));
+  $$("[data-chip]").forEach((b) => b.addEventListener("click", () => { S.chips[b.dataset.chip] = !S.chips[b.dataset.chip]; renderChips(); setVisible(); badge(); saveHash(); }));
 }
 const XRAY_MATS = ["chimCap", "stone", "siding", "tile", "metal", "fascia", "drywall", "trim", "ceil", "ceilWood", "soffit", "soffitWood", "wrap", "batt", "foam", "underlay", "doorPaint", "osb"];
 function applyXray() {
@@ -140,7 +142,7 @@ function applyXray() {
   const finishGroups = ["exterior", "roof", "drywall", "sheathing", "insulation"];
   for (const k of finishGroups) H.G[k].traverse((o) => { if (o.isMesh) o.castShadow = a < 0.3; });
   $("#xrayOut").textContent = `${S.xray}%`;
-  needsRender = true; badge();
+  needsRender = true; badge(); saveHash();
 }
 function applyCut() {
   const on = S.cut != null;
@@ -149,7 +151,7 @@ function applyCut() {
   $("#cutOut").textContent = on ? `${S.cut.toFixed(1)}'` : "off";
   $("#cut").value = on ? S.cut : 40;
   $$("#cutSeg button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cut === (on ? String(S.cut) : "off") || (b.dataset.cut !== "off" && on && Math.abs(+b.dataset.cut - S.cut) < 0.01))));
-  setVisible(); badge();
+  setVisible(); badge(); saveHash();
 }
 function badge() {
   const bits = [`<span class="pill m">${esc(STAGES[S.stage].name)}</span>`];
@@ -157,7 +159,9 @@ function badge() {
   if (sys.length) bits.push(`<span class="pill c">${esc(sys.join(" · "))}</span>`);
   if (S.xray) bits.push(`<span class="pill a">X-ray ${S.xray}%</span>`);
   if (S.cut != null) bits.push(`<span class="pill g">Cut @ ${S.cut.toFixed(1)}'</span>`);
+  if (hl) bits.push(`<span class="pill hlpill">Showing: ${esc(hl.label)} <button type="button" id="hlClear" aria-label="Clear highlight">✕</button></span>`);
   $("#badge").innerHTML = bits.join("");
+  const hc = $("#hlClear"); if (hc) hc.addEventListener("click", () => { clearHighlight(true); badge(); });
 }
 
 /* ───────── legend ───────── */
@@ -242,6 +246,7 @@ function renderRooms(model) {
     const L = roomLabels[+b.dataset.room]; const lvl = L.r.lvl;
     S.cut = lvl === 1 ? 9.0 : 21.6; applyCut();
     flyTo([L.p.x + 26, L.p.y + 46, L.p.z + 34], [L.p.x, L.p.y - 3, L.p.z]);
+    showRoom(L.r);
     if (mobile) closePanels();
   }));
 }
@@ -264,6 +269,8 @@ const ray = new THREE.Raycaster(); const ndc = new THREE.Vector2(); let down = n
 canvas.addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY]; });
 canvas.addEventListener("pointerup", (e) => {
   if (!down || !H || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+  if (measure && measure.isEnabled()) return;
+  stopPlay();
   const r = canvas.getBoundingClientRect();
   ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
@@ -279,14 +286,23 @@ canvas.addEventListener("pointerup", (e) => {
   }
   const lvl = hit.point.y > H.FFL2 - 0.5 ? "Level 2" : hit.point.y < -0.2 ? "Below slab / site" : "Level 1";
   const room = H.roomAt(hit.point.x, hit.point.z, hit.point.y > H.FFL2 - 0.5 ? 2 : 1);
-  card.innerHTML = `<b>${esc(info)}</b><span class="muted">${esc(lvl)}${room && room.name ? " · " + esc(room.name) : ""} · x ${hit.point.x.toFixed(1)}' y ${hit.point.z.toFixed(1)}' z ${hit.point.y.toFixed(1)}'</span>`;
+  const keys = hit.object.userData.keys || [];
+  const lines = lastR ? lastR.L.filter((it) => keys.includes(it.key)) : [];
+  const t = S.tier;
+  card.innerHTML = `<div class="rc-h"><b>${esc(info)}</b><button type="button" class="x" id="infoX" aria-label="Close">✕</button></div><span class="muted">${esc(lvl)}${room && room.name ? " · " + esc(room.name) : ""} · x ${hit.point.x.toFixed(1)}' y ${hit.point.z.toFixed(1)}' z ${hit.point.y.toFixed(1)}'</span>
+    ${lines.length ? `<div class="lines">${lines.map((it) => `<div><span>${esc(it.name)}</span><b>${it.qty.toLocaleString()} ${esc(it.unit)} × $${it.rate[t].toLocaleString()} = ${money(it.qty * it.rate[t])}</b></div>`).join("")}</div>` : ""}
+    <div class="act">${keys.length ? `<button type="button" class="chip sm" id="infoShow">Light up all of it</button>` : ""}${room && room.name ? `<button type="button" class="chip sm" id="infoRoom">Room details</button>` : ""}</div>`;
   card.hidden = false;
+  $("#infoX").addEventListener("click", () => { card.hidden = true; });
+  const sh = $("#infoShow"); if (sh) sh.addEventListener("click", () => highlight(new Set(keys), lines[0] ? lines[0].name : info));
+  const rb = $("#infoRoom"); if (rb) rb.addEventListener("click", () => showRoom(room));
 });
 
 /* ───────── estimate ───────── */
 function renderEstimate() {
   if (!H) return;
   const R = priceIt(H.Q, H.model.meta, S.opt);
+  lastR = R;
   const t = S.tier, total = R.total[t];
   $("#estTotal").textContent = money(total);
   $("#estRange").innerHTML = `Range ${money(R.total[0])} – ${money(R.total[2])} · ${["low", "typical", "high"][t]} rates`;
@@ -313,15 +329,42 @@ function renderEstimate() {
       return `<div class="vr"><span>${nm} estimate ${money(R.total[i])}</span><span class="pill ${cls}">${d >= 0 ? "+" : ""}${d.toFixed(1)}%</span></div>`;
     }).join("") + `<div class="vr"><span>Actual $/SF living</span><b class="mono">$${Math.round(act / R.living)}</b></div>`;
   } else vEl.innerHTML = "Enter the real number to see the variance by tier.";
+  const bidSum = Object.values(S.bids).reduce((a, v) => a + (v || 0), 0);
+  if (S.byTrade && bidSum > 0) {
+    const covered = R.divs.filter((d) => S.bids[d.div]).reduce((a, d) => a + d.v[t], 0);
+    const d = ((covered - bidSum) / bidSum) * 100;
+    vEl.insertAdjacentHTML("beforeend", `<div class="vr"><span>Trades entered: bid ${money(bidSum)} vs model ${money(covered)} (direct cost, same trades)</span><span class="pill ${Math.abs(d) <= 5 ? "g" : Math.abs(d) <= 12 ? "a" : "r"}">${d >= 0 ? "+" : ""}${d.toFixed(1)}%</span></div>`);
+  }
   // divisions
   const maxV = Math.max(...R.divs.map((d) => d.v[t]));
   const open = new Set($$(".dv.open").map((d) => d.dataset.div));
   const extra = [["General conditions (7/9/11%)", R.gc[t]], ...(S.opt.soft ? [["Design, engineering, permits", R.soft[t]]] : []), [`Builder fee ${S.opt.fee}%`, R.fee[t]], [`Contingency ${S.opt.cont}%`, R.cont[t]], ...(S.opt.esc ? [[`Escalation ${S.opt.esc}%`, R.esc[t]]] : [])];
-  $("#divs").innerHTML = R.divs.map((d) => `<div class="dv ${open.has(d.div) ? "open" : ""}" data-div="${esc(d.div)}"><button type="button"><span class="nm">${esc(d.div)}</span><span class="v">${money(d.v[t])}</span></button><div class="bar" style="width:${(d.v[t] / maxV) * 100}%"></div>
-     <div class="its">${d.items.map((it) => `<div class="it"><span class="n">${esc(it.name)}${it.est ? '<span class="tag">ALLOWANCE</span>' : ""}</span><b class="mono">${money(it.qty * it.rate[t])}</b><span class="q">${it.qty.toLocaleString()} ${esc(it.unit)} × $${it.rate[t].toLocaleString()}${it.note ? " · " + esc(it.note) : ""}</span></div>`).join("")}</div></div>`).join("")
+  $("#divs").classList.toggle("bymode", S.byTrade);
+  $("#divs").innerHTML = R.divs.map((d) => {
+    const bid = S.bids[d.div], dv = bid ? ((d.v[t] - bid) / bid) * 100 : null;
+    return `<div class="dv ${open.has(d.div) ? "open" : ""}" data-div="${esc(d.div)}"><button type="button"><span class="nm">${esc(d.div)}</span>${dv != null ? `<span class="pill ${Math.abs(dv) <= 5 ? "g" : Math.abs(dv) <= 12 ? "a" : "r"}">${dv >= 0 ? "+" : ""}${dv.toFixed(0)}%</span>` : ""}<span class="eye" data-eye="${esc(d.div)}" role="button" tabindex="0" title="Show in 3D">👁</span><span class="v">${money(d.v[t])}</span></button><div class="bar" style="width:${(d.v[t] / maxV) * 100}%"></div>
+     <div class="bidrow"><span class="muted small">Bid</span><input data-bid="${esc(d.div)}" inputmode="numeric" placeholder="e.g. ${Math.round(d.v[t] / 1000) * 1000}" value="${bid ? bid.toLocaleString() : ""}" aria-label="Bid for ${esc(d.div)}"></div>
+     <div class="its">${d.items.map((it) => `<div class="it click" data-key="${esc(it.key)}" data-name="${esc(it.name)}" title="Show in 3D"><span class="n">${esc(it.name)}${it.est ? '<span class="tag">ALLOWANCE</span>' : ""}</span><b class="mono">${money(it.qty * it.rate[t])}</b><span class="q">${it.qty.toLocaleString()} ${esc(it.unit)} × $${it.rate[t].toLocaleString()}${it.note ? " · " + esc(it.note) : ""}</span></div>`).join("")}</div></div>`;
+  }).join("")
     + extra.map(([n, v]) => `<div class="dv"><button type="button" disabled><span class="nm">${esc(n)}</span><span class="v">${money(v)}</span></button></div>`).join("")
     + `<div class="dv"><button type="button" disabled><span class="nm gradtxt">Total</span><span class="v">${fmt(total)}</span></button></div>`;
-  $$(".dv[data-div]>button").forEach((b) => b.addEventListener("click", () => b.parentElement.classList.toggle("open")));
+  $$(".dv[data-div]>button").forEach((b) => b.addEventListener("click", (e) => {
+    const eye = e.target.closest("[data-eye]");
+    if (eye) { const d = R.divs.find((x) => x.div === eye.dataset.eye); highlight(new Set(d.items.map((it) => it.key)), d.div); return; }
+    b.parentElement.classList.toggle("open");
+  }));
+  $$(".it[data-key]").forEach((el) => el.addEventListener("click", () => highlight(new Set([el.dataset.key]), el.dataset.name)));
+  $$("[data-bid]").forEach((inp) => inp.addEventListener("change", () => {
+    const v = parseMoney(inp.value); if (v) S.bids[inp.dataset.bid] = v; else delete S.bids[inp.dataset.bid];
+    try { localStorage.setItem("furney.bids", JSON.stringify(S.bids)); } catch {}
+    renderEstimate();
+  }));
+  renderCashFlow();
+}
+function parseMoney(str) {
+  const t = String(str || "").trim(); let v = parseFloat(t.replace(/[^0-9.]/g, ""));
+  if (/m$/i.test(t)) v *= 1e6; else if (/k$/i.test(t)) v *= 1e3;
+  return Number.isFinite(v) && v > 0 && v < 1e9 ? v : null;
 }
 function wireEstimate() {
   $("#srcs").innerHTML = SOURCES.map(([a, b]) => `<li><b>${esc(a)}</b> — ${esc(b)}</li>`).join("") +
@@ -333,10 +376,17 @@ function wireEstimate() {
   $("#optPool").addEventListener("change", (e) => { S.opt.pool = e.target.checked; renderEstimate(); });
   $("#optSoft").addEventListener("change", (e) => { S.opt.soft = e.target.checked; renderEstimate(); });
   $("#actual").addEventListener("input", (e) => {
-    const raw = e.target.value.replace(/[^0-9.]/g, ""); let v = parseFloat(raw);
-    if (/m$/i.test(e.target.value.trim())) v *= 1e6; else if (/k$/i.test(e.target.value.trim())) v *= 1e3;
-    S.actual = Number.isFinite(v) && v > 100000 && v < 1e9 ? v : null; renderEstimate();
+    const v = parseMoney(e.target.value);
+    S.actual = v && v > 100000 ? v : null; renderEstimate();
+    try { if (S.actual) localStorage.setItem("furney.actual", String(S.actual)); else localStorage.removeItem("furney.actual"); } catch {}
   });
+  $("#byTrade").addEventListener("change", (e) => { S.byTrade = e.target.checked; if (S.byTrade) $$(".dv[data-div]").forEach((d) => d.classList.remove("open")); renderEstimate(); });
+  $("#csvBtn").addEventListener("click", exportCSV);
+  try {
+    S.bids = JSON.parse(localStorage.getItem("furney.bids") || "{}") || {};
+    const a = +localStorage.getItem("furney.actual"); if (a > 100000) { S.actual = a; $("#actual").value = a.toLocaleString(); }
+    if (Object.keys(S.bids).length) { S.byTrade = true; $("#byTrade").checked = true; }
+  } catch { S.bids = {}; }
 }
 
 /* ───────── panels (mobile) ───────── */
@@ -364,13 +414,277 @@ $$("#cutSeg button").forEach((b) => b.addEventListener("click", () => { S.cut = 
 $("#cut").addEventListener("input", (e) => { const v = +e.target.value; S.cut = v >= 40 ? null : v; applyCut(); });
 $("#skyBtn").addEventListener("click", () => {
   S.dark = !S.dark; $("#skyBtn").setAttribute("aria-pressed", String(S.dark));
-  scene.background = S.dark ? DARK : skyTex; scene.fog.color.set(S.dark ? 0x070a12 : 0xdfe6ec); hemi.intensity = S.dark ? 0.45 : 0.55; needsRender = true;
+  scene.background = S.dark ? DARK : skyTex; scene.fog.color.set(S.dark ? 0x070a12 : 0xdfe6ec); hemi.intensity = S.dark ? 0.45 : 0.55;
+  if (sunCtl) $("#sunHour").dispatchEvent(new Event("input"));
+  needsRender = true; saveHash();
 });
 $("#labelsBtn").addEventListener("click", () => { S.labels = !S.labels; $("#labelsBtn").setAttribute("aria-pressed", String(S.labels)); if (!S.labels) roomLabels.forEach((L) => (L.el.style.display = "none")); needsRender = true; });
 $("#spinBtn").addEventListener("click", () => { controls.autoRotate = !controls.autoRotate; controls.autoRotateSpeed = 0.6; $("#spinBtn").setAttribute("aria-pressed", String(controls.autoRotate)); });
 $("#estBtnM").addEventListener("click", () => $("#right").classList.add("show"));
 controls.addEventListener("start", () => { tween = null; });
 controls.addEventListener("change", () => { needsRender = true; });
+controls.addEventListener("end", () => saveHash());
+
+
+/* ───────── estimate ↔ model: tag meshes with line keys, light up a trade ───────── */
+let hl = null;
+const ghost = new THREE.MeshBasicMaterial({ color: 0x9fb2cf, transparent: true, opacity: 0.07, depthWrite: false });
+function tagMeshes() {
+  const M = H.M;
+  const byMat = new Map([
+    [M.stone, ["stone", "intstone"]], [M.siding, ["siding"]], [M.tile, ["tile"]], [M.metal, ["metalroof"]], [M.fascia, ["gutters"]], [M.underlay, ["tile", "metalroof"]],
+    [M.frame, ["windows", "storefront", "extdoors"]], [M.glass, ["windows", "storefront"]], [M.frost, ["garagedoors"]], [M.door, ["extdoors", "intdoors"]], [M.doorPaint, ["intdoors"]],
+    [M.drywall, ["drywall", "paint"]], [M.trim, ["drywall", "paint", "trim"]], [M.ceil, ["drywall", "paint"]], [M.soffit, ["drywall"]],
+    [M.wood, ["woodfloor"]], [M.tileFloor, ["tilefloor", "walltile"]], [M.ceilWood, ["beams"]], [M.soffitWood, ["beams"]], [M.beam, ["beams"]],
+    [M.cab, ["cabinets"]], [M.vanity, ["cabinets"]], [M.counter, ["counters"]], [M.steel, ["appliances"]], [M.porcelain, ["plumbfix"]],
+    [M.slab, ["slab"]], [M.beamConc, ["slab"]], [M.osb, ["framing"]], [M.lumber, ["framing", "steel"]], [M.lumberEdge, ["framing"]], [M.joist, ["framing"]],
+    [M.foam, ["foam"]], [M.batt, ["batt"]], [M.wrap, ["framing"]], [M.drive, ["drive"]], [M.conc, ["flatwork"]], [M.water, ["pool"]], [M.poolTile, ["pool"]],
+    [M.grass, ["site", "landscape"]], [M.leaf, ["landscape"]], [M.trunk, ["landscape"]], [M.epoxy, ["slab"]], [M.chimCap, ["stone"]], [M.rubber, ["woodfloor"]],
+  ]);
+  const byGroup = { plumbing: ["plumb", "plumbmisc", "septic"], hvac: ["hvac"], electrical: ["elec", "lights", "lowvolt", "generator"], foundation: ["slab"] };
+  H.root.traverse((o) => {
+    if (!o.material) return;
+    let g = o; while (g.parent && g.parent !== H.root) g = g.parent;
+    const grp = g.name, info = o.userData.info || "";
+    let keys = byGroup[grp] || byMat.get(o.material) || [];
+    if (/^Stair/.test(info)) keys = ["stair"];
+    if (/fireplace/i.test(info) && grp === "fixtures") keys = ["fireplaces"];
+    if (/shower glass/i.test(info)) keys = ["specialties"];
+    if (/BBQ|grill/i.test(info)) keys = ["outkitchen"];
+    if (grp === "site" && o.material.map && o.material.map === M.stone.map) keys = ["retaining"];
+    if (grp === "landscape" && (o.material === M.stone || o.material === M.counter)) keys = ["pool"];
+    if (grp === "fixtures" && o.material === M.cab) keys = ["cabinets"];
+    o.userData.keys = keys;
+  });
+}
+function highlight(keys, label) {
+  if (!H) return;
+  stopPlay();
+  if (hl) clearHighlight(false);
+  hl = { keys, label };
+  ghost.clippingPlanes = [clipPlane];
+  for (const g of Object.values(H.G)) g.visible = true;
+  for (const m of H.G.interior.userData.ceilings || []) m.visible = false;
+  H.root.traverse((o) => {
+    const k = o.userData.keys; if (!k || !o.material) return;
+    const on = k.some((x) => keys.has(x));
+    if (o.material.isLineMaterial || o.isLineSegments) { o.userData.hlVis = o.visible; o.visible = on; return; }
+    if (!on && (k.includes("site") || k.includes("landscape"))) return; // keep the lot and trees for context
+    if (!on) { o.userData.hlOrig = o.material; o.userData.hlCast = o.castShadow; o.material = ghost; o.castShadow = false; }
+    else if (o.material.transparent && o.material.opacity < 0.6 && o.material !== H.M.glass) { o.userData.hlOp = o.material.opacity; o.material.opacity = 1; o.material.depthWrite = true; }
+  });
+  needsRender = true; badge();
+  if (mobile) closePanels();
+}
+function clearHighlight(restore = true) {
+  if (!hl || !H) return;
+  hl = null;
+  H.root.traverse((o) => {
+    if (o.userData.hlOrig) { o.material = o.userData.hlOrig; o.castShadow = o.userData.hlCast; delete o.userData.hlOrig; }
+    if (o.userData.hlVis !== undefined) { o.visible = o.userData.hlVis; delete o.userData.hlVis; }
+    if (o.userData.hlOp !== undefined) { o.material.opacity = o.userData.hlOp; o.material.depthWrite = o.userData.hlOp >= 0.999; delete o.userData.hlOp; }
+  });
+  if (restore) { setVisible(); applyXray(); }
+  needsRender = true;
+}
+
+/* ───────── CSV export ───────── */
+function exportCSV() {
+  if (!lastR) return;
+  const R = lastR, t = S.tier, q = (v) => `"${String(v).replace(/"/g, '""')}"`;
+  const rows = [["Division", "Item", "Qty", "Unit", `Rate (${["low", "typical", "high"][t]})`, "Cost", "Allowance", "Note", "Division bid"]];
+  for (const d of R.divs) d.items.forEach((it, i) => rows.push([d.div, it.name, it.qty, it.unit, it.rate[t], Math.round(it.qty * it.rate[t]), it.est ? "yes" : "", it.note || "", i === 0 && S.bids[d.div] ? S.bids[d.div] : ""]));
+  rows.push([], ["Direct cost", "", "", "", "", Math.round(R.direct[t])], ["General conditions", "", "", "", "", Math.round(R.gc[t])]);
+  if (S.opt.soft) rows.push(["Design, engineering, permits", "", "", "", "", Math.round(R.soft[t])]);
+  rows.push([`Builder fee ${S.opt.fee}%`, "", "", "", "", Math.round(R.fee[t])], [`Contingency ${S.opt.cont}%`, "", "", "", "", Math.round(R.cont[t])]);
+  if (S.opt.esc) rows.push([`Escalation ${S.opt.esc}%`, "", "", "", "", Math.round(R.esc[t])]);
+  rows.push(["TOTAL", "", "", "", "", Math.round(R.total[t])], ["$/SF living", "", "", "", "", Math.round(R.total[t] / R.living)]);
+  if (S.actual) rows.push(["Actual bid", "", "", "", "", S.actual], ["Variance %", "", "", "", "", (((R.total[t] - S.actual) / S.actual) * 100).toFixed(1)]);
+  const csv = rows.map((r) => r.map(q).join(",")).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = `furney-estimate-${["low", "typical", "high"][t]}.csv`;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+
+/* ───────── schedule & cash flow (S-curve under the build slider) ───────── */
+function renderCashFlow() {
+  if (!lastR) return;
+  const cf = cashFlow(lastR, S.tier), total = lastR.total[S.tier];
+  const W = 280, Hh = 74, padL = 4, padB = 14, mx = cf.end;
+  const X = (m) => padL + (m / mx) * (W - padL - 4), Y = (v) => 4 + (1 - v / total) * (Hh - padB - 6);
+  const pts = cf.cum.map((v, m) => `${X(Math.min(m, mx)).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+  const [a, b] = SCHEDULE[S.stage];
+  const atM = b, spent = cf.cum[Math.min(cf.cum.length - 1, Math.ceil(atM))] * (1 - (Math.ceil(atM) - atM)) + cf.cum[Math.max(0, Math.floor(atM))] * (Math.ceil(atM) - atM);
+  const bars = SCHEDULE.map(([s0, s1], i) => `<rect x="${X(s0).toFixed(1)}" y="${Hh - padB + 3 + (i % 2) * 4}" width="${Math.max(1.5, X(s1) - X(s0)).toFixed(1)}" height="3" rx="1.5" fill="${i === S.stage ? "#E3268F" : i < S.stage ? "#19C3E6" : "rgba(150,168,214,.35)"}"><title>${STAGES[i].name}: month ${s0}–${s1}</title></rect>`).join("");
+  $("#cashflow").innerHTML = `<div class="cf-t"><span>Month ${a}–${b} of ${mx}</span><span><b>${money(spent)}</b> spent · ${Math.round((spent / total) * 100)}%</span></div>
+    <svg viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Cumulative cost S-curve">
+      <rect x="${X(a).toFixed(1)}" y="2" width="${(X(b) - X(a)).toFixed(1)}" height="${Hh - padB - 2}" fill="rgba(227,38,143,.12)"/>
+      <polyline points="${pts}" fill="none" stroke="url(#cfg)" stroke-width="2.2" stroke-linejoin="round"/>
+      <defs><linearGradient id="cfg" x1="0" x2="1"><stop offset="0" stop-color="#E3268F"/><stop offset=".5" stop-color="#7B3FE4"/><stop offset="1" stop-color="#19C3E6"/></linearGradient></defs>
+      <circle cx="${X(atM).toFixed(1)}" cy="${Y(spent).toFixed(1)}" r="3.6" fill="#fff" stroke="#E3268F" stroke-width="2"/>
+      ${bars}
+    </svg>`;
+}
+
+/* ───────── play the build ───────── */
+let play = null;
+function stopPlay() {
+  if (!play) return;
+  play = null; $("#playBtn").setAttribute("aria-pressed", "false"); $("#playBtn").textContent = "▶ Play build";
+  controls.autoRotate = false;
+  if (S.cut != null && S.cut > 39) { S.cut = null; applyCut(); }
+}
+function startPlay() {
+  clearHighlight(true);
+  S.xray = 0; $("#xray").value = 0; applyXray();
+  S.cut = null; applyCut();
+  play = { i: 0, t0: performance.now() };
+  applyStage(0);
+  $("#playBtn").setAttribute("aria-pressed", "true"); $("#playBtn").textContent = "■ Stop";
+  flyTo([150, 120, 175], [-10, 6, 0], 1600);
+  controls.autoRotate = true; controls.autoRotateSpeed = 0.9;
+}
+const STAGE_MS = 2600;
+function tickPlay(now) {
+  if (!play) return;
+  const el = now - play.t0;
+  const i = Math.min(9, Math.floor(el / STAGE_MS));
+  if (i !== play.i) { play.i = i; applyStage(i); }
+  const k = (el - i * STAGE_MS) / STAGE_MS;
+  // walls rise during framing, cladding climbs during exterior finishes
+  if (i === 2 || i === 7) { S.cut = Math.min(40, 0.5 + k * 1.25 * 38); clipPlane.constant = S.cut; sysPlane.constant = S.cut + 3.2; if (k > 0.8) { S.cut = null; clipPlane.constant = 1e5; sysPlane.constant = 1e5; } }
+  needsRender = true;
+  if (el > 10 * STAGE_MS) stopPlay();
+}
+
+/* ───────── lift the roof (exploded view) ───────── */
+let liftTarget = 0;
+function tickLift() {
+  if (!H) return;
+  const g = H.G.roof, cur = g.position.y;
+  if (Math.abs(cur - liftTarget) < 0.02) { if (cur !== liftTarget) { g.position.y = liftTarget; needsRender = true; } return; }
+  g.position.y = cur + (liftTarget - cur) * 0.12; needsRender = true;
+}
+
+/* ───────── room inspector ───────── */
+function segDist(px, py, ax, ay, bx, by) { const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy; let t = l ? ((px - ax) * dx + (py - ay) * dy) / l : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(px - ax - t * dx, py - ay - t * dy); }
+function polyDist(x, y, poly) { let d = 1e9; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) d = Math.min(d, segDist(x, y, poly[j][0], poly[j][1], poly[i][0], poly[i][1])); return d; }
+function showRoom(r) {
+  if (!r || !H) return;
+  S.room = r;
+  const inR = ([x, y]) => inPoly(x, y, r.poly);
+  const E = H.model.electrical.find((e) => e.lvl === r.lvl) || { cans: [], recs: [], switches: [], labels: [] };
+  const cans = E.cans.filter(inR).length, recs = E.recs.filter(inR).length, sws = E.switches.filter(inR).length;
+  const lab = (k) => E.labels.filter((l) => l.k === k && inPoly(l.x, l.y, r.poly)).length;
+  const fx = H.model.plumbing.fixtures.filter((f) => f.lvl === r.lvl && inPoly(f.x, f.y, r.poly));
+  const ops = H.model.openings.filter((o) => o.lvl === r.lvl && polyDist(o.c[0], o.c[1], r.poly) < 1.2);
+  const glaze = ops.filter((o) => o.ext && (o.kind === "window" || o.kind === "storefront")).reduce((a, o) => a + o.w * ((o.head || 8) - (o.sill || 0)), 0);
+  let per = 0; for (let i = 0, j = r.poly.length - 1; i < r.poly.length; j = i++) per += Math.hypot(r.poly[i][0] - r.poly[j][0], r.poly[i][1] - r.poly[j][1]);
+  const area = Math.abs(r.poly.reduce((a, p, i) => { const q = r.poly[(i + 1) % r.poly.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0) / 2);
+  const rate = (key) => { const it = lastR && lastR.L.find((x) => x.key === key); return it ? it.rate[S.tier] : 0; };
+  const floorRate = r.finish === "tile" ? rate("tilefloor") : r.finish === "wood" ? rate("woodfloor") : 8;
+  const board = rate("drywall") + rate("paint");
+  const finishCost = area * floorRate + per * r.clg * board + area * (r.woodClg ? rate("beams") : board);
+  const card = $("#roomCard");
+  card.innerHTML = `<div class="rc-h"><div><span class="eyebrow">Room · Level ${r.lvl}</span><br><b>${esc(r.name || "Unnamed space")}</b></div><button type="button" class="x" id="rcX" aria-label="Close">✕</button></div>
+    <div class="rc-g">
+      <div><span>Area</span><b>${Math.round(area).toLocaleString()} SF</b></div><div><span>Ceiling</span><b>${r.vaulted ? "vaulted" : r.clg.toFixed(1) + "'"}${r.woodClg ? " · wood" : ""}</b></div>
+      <div><span>Floor</span><b>${esc(r.finish)}</b></div><div><span>Perimeter</span><b>${Math.round(per)} LF</b></div>
+      <div><span>Recessed cans</span><b>${cans}</b></div><div><span>Receptacles</span><b>${recs}</b></div>
+      <div><span>Switches</span><b>${sws}</b></div><div><span>Fans · smoke · exhaust</span><b>${lab("fan")} · ${lab("smoke")} · ${lab("exhaust")}</b></div>
+      <div><span>Glazing</span><b>${Math.round(glaze)} SF</b></div><div><span>Openings</span><b>${ops.length}</b></div>
+    </div>
+    ${fx.length ? `<div class="muted small">Plumbing / gas</div><ul>${fx.map((f) => `<li>${esc(f.label)}</li>`).join("")}</ul>` : ""}
+    <div class="lines"><div><span>Floor + walls + ceiling finish (${["low", "typical", "high"][S.tier]})</span><b>${money(finishCost)}</b></div></div>
+    <p class="muted small" style="margin:6px 0 0">Device counts from sheets 9–10 inside this room's outline; finish cost is floor, wall board/paint and ceiling only.</p>`;
+  card.hidden = false;
+  $("#rcX").addEventListener("click", () => { card.hidden = true; S.room = null; });
+}
+
+/* ───────── share link + snapshot ───────── */
+let hashTimer = 0, booting = true;
+function saveHash() {
+  if (booting) return;
+  clearTimeout(hashTimer);
+  hashTimer = setTimeout(() => {
+    const ch = CHIPS.map((c) => (S.chips[c.id] ? 1 : 0)).join("");
+    const c = camera.position, tg = controls.target, r1 = (v) => Math.round(v * 10) / 10;
+    const h = `s=${S.stage}&x=${S.xray}&c=${S.cut ?? ""}&k=${ch}&t=${S.tier}&cam=${[c.x, c.y, c.z, tg.x, tg.y, tg.z].map(r1).join(",")}${S.dark ? "&d=1" : ""}`;
+    history.replaceState(null, "", `#${h}`);
+  }, 350);
+}
+function loadHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (!p.has("s")) return false;
+  const st = Math.max(0, Math.min(9, +p.get("s") || 0));
+  applyStage(st);
+  const k = p.get("k"); if (k && k.length === CHIPS.length) { CHIPS.forEach((c, i) => (S.chips[c.id] = k[i] === "1")); renderChips(); setVisible(); }
+  S.xray = Math.max(0, Math.min(100, +p.get("x") || 0)); $("#xray").value = S.xray; applyXray();
+  const cut = p.get("c"); S.cut = cut === "" || cut == null ? null : Math.max(0, Math.min(40, +cut)); applyCut();
+  const t = +p.get("t"); if (t >= 0 && t <= 2) { S.tier = t; $$("#tierSeg button").forEach((x) => x.setAttribute("aria-pressed", String(+x.dataset.tier === t))); }
+  if (p.get("d") === "1") $("#skyBtn").click();
+  const cam = (p.get("cam") || "").split(",").map(Number);
+  if (cam.length === 6 && cam.every(Number.isFinite)) { camera.position.set(cam[0], cam[1], cam[2]); controls.target.set(cam[3], cam[4], cam[5]); controls.update(); }
+  return true;
+}
+function snapshot() {
+  renderer.render(scene, camera);
+  const url = renderer.domElement.toDataURL("image/png");
+  const a = document.createElement("a"); a.href = url; a.download = `furney-${STAGES[S.stage].name.toLowerCase().replace(/[^a-z]+/g, "-")}.png`;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+function toast(msg) {
+  let t = $("#toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; t.style.cssText = "position:fixed;left:50%;bottom:80px;transform:translateX(-50%);z-index:60;background:rgba(8,11,20,.95);border:1px solid rgba(25,195,230,.5);color:#E9EDF7;padding:8px 14px;border-radius:12px;font-size:13px;transition:opacity .3s"; document.body.appendChild(t); }
+  t.textContent = msg; t.style.opacity = "1"; clearTimeout(t._h); t._h = setTimeout(() => (t.style.opacity = "0"), 2200);
+}
+
+/* ───────── measure + sun study (optional modules) ───────── */
+let measure = null, sunCtl = null;
+async function loadTools() {
+  try {
+    const mod = await import("./measure.js");
+    const shown = (o) => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
+    measure = mod.createMeasure({
+      camera, domElement: canvas, overlay: $("#measureLayer"),
+      getTargets: () => H.picks.filter(shown).filter((o) => o !== H.G.site.userData.terrain || true),
+      filterHit: (h) => (S.cut == null || h.point.y <= S.cut + 0.01) && !(h.object.material && h.object.material.opacity < 0.2),
+      requestRender: () => { needsRender = true; },
+    });
+    scene.add(measure.group);
+    const b = $("#measureBtn"); b.disabled = false;
+    b.addEventListener("click", () => {
+      const on = !measure.isEnabled(); measure.setEnabled(on); b.setAttribute("aria-pressed", String(on));
+      controls.autoRotate = false; stopPlay();
+      if (on) toast("Measure: click two points · Esc cancels"); else measure.clear();
+      needsRender = true;
+    });
+  } catch (e) { console.warn("measure tool unavailable", e.message); }
+  try {
+    const mod = await import("./sun.js");
+    sunCtl = mod.createSun({ light: sun, hemi, center: [-25, 0, 0], radius: 320, requestRender: () => { needsRender = true; } });
+    $("#sunTools").hidden = false;
+    const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const upd = () => {
+      const month = +$("#sunMonth").value, hour = +$("#sunHour").value;
+      sunCtl.set({ month, hour }); const g = sunCtl.get();
+      $("#sunMonthOut").textContent = MON[month - 1]; $("#sunOut").textContent = g.label.replace(/^\w+ \d+ · /, "");
+      needsRender = true;
+    };
+    $("#sunMonth").addEventListener("input", upd); $("#sunHour").addEventListener("input", upd);
+    upd();
+  } catch (e) { console.warn("sun study unavailable", e.message); }
+}
+
+$("#playBtn").addEventListener("click", () => (play ? stopPlay() : startPlay()));
+$("#liftBtn").addEventListener("click", () => { liftTarget = liftTarget ? 0 : 26; $("#liftBtn").setAttribute("aria-pressed", String(!!liftTarget)); setVisible(); needsRender = true; });
+$("#shotBtn").addEventListener("click", snapshot);
+$("#shareBtn").addEventListener("click", async () => {
+  for (let i = 0; i < 40 && tween; i++) await new Promise((r) => setTimeout(r, 50));
+  booting = false; saveHash(); await new Promise((r) => setTimeout(r, 400));
+  try { await navigator.clipboard.writeText(location.href); toast("View link copied"); } catch { toast("Link is in the address bar"); }
+});
+canvas.addEventListener("pointerdown", () => stopPlay());
+window.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (hl) { clearHighlight(true); badge(); } } });
 
 /* ───────── resize & loop ───────── */
 function resize() {
@@ -385,10 +699,12 @@ let frames = 0;
 function loop(now) {
   requestAnimationFrame(loop);
   if (tween) tween(now);
+  tickPlay(now); tickLift();
   const moved = controls.update();
   if (moved || needsRender || controls.autoRotate) {
     renderer.render(scene, camera); needsRender = false; frames++;
     updateLabels();
+    if (measure) measure.update();
   }
 }
 
@@ -413,12 +729,17 @@ async function boot() {
   });
   for (const g of ["electrical", "plumbing", "hvac"]) H.G[g].traverse((o) => { if (o.material) for (const m of [].concat(o.material)) m.clippingPlanes = [sysPlane]; });
   H.M.underlay.clippingPlanes = [clipPlane];
-  window.__twin = { H, S, scene, camera, controls, renderer, frames: () => frames, buildMs: Math.round(performance.now() - t0) };
+  window.__twin = { H, S, scene, camera, controls, renderer, frames: () => frames, buildMs: Math.round(performance.now() - t0), highlight: (k, l) => highlight(new Set(k), l), clearHighlight: () => clearHighlight(true), showRoom: (r) => showRoom(r), lastR: () => lastR };
   const sf = model.meta.sf;
   $("#stats").innerHTML = [`${sf.living.toLocaleString()} SF living`, `${sf.covered.toLocaleString()} SF under roof`, "5 bed · 6 bath · 2 powder", `${model.meta.windows} windows · ${model.meta.storefronts} storefronts`].map((t, i) => `<span class="pill ${i ? "" : "c"}">${t}</span>`).join("");
+  tagMeshes();
   renderViews(); renderRooms(model); wireEstimate();
-  applyStage(9); applyXray(); applyCut(); renderEstimate(); resize();
+  renderEstimate();
+  applyStage(9); applyXray(); applyCut(); resize();
   camera.position.set(...fitPos(VIEWS[0].pos, VIEWS[0].tgt)); controls.target.set(...VIEWS[0].tgt); controls.update();
+  loadHash(); renderEstimate();
+  booting = false;
+  loadTools();
   $("#loading").classList.add("done");
   requestAnimationFrame(loop);
 }
