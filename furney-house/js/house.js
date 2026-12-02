@@ -226,6 +226,59 @@ export function buildHouse(model, opts = {}) {
   const underL2 = (x, y) => l2fp.some((p) => inPoly(x, y, p));
   const roomAt = (x, y, lvl) => rooms.find((r) => r.lvl === lvl && inPoly(x, y, r.poly));
   const clgAt = (x, y, lvl) => { const r = roomAt(x, y, lvl); return r ? Math.min(r.clg, 14) : lvl === 1 ? 11 : 10; };
+  // outer roof surface where roof pieces overlap (valleys): the higher plane is the real roof, the lower one is buried in its attic
+  const roofTop = (x, y, minZ) => { let b = null; for (const r of roofs) { if (r.id === "Garage" || r.type === "flat") continue; const z = roofZ(r, x, y); if (z == null || z < minZ) continue; if (b == null || z > b) b = z; } return b; };
+  // Where an overhead run can actually go on the first floor: in the 2nd-floor joist bay where the 2nd floor is above,
+  // otherwise just above a flat ceiling (attic), or up in the rafter bays over a vaulted ceiling. Never inside a room.
+  const cavity1 = (x, y) => {
+    const rz = roofTop(x, y, 8);
+    if (underL2(x, y)) return ffl2At(x, y) - 0.7;
+    const r = roomAt(x, y, 1);
+    let z = r && !r.vaulted ? Math.min(r.clg, 14) + 0.45 : r ? (rz != null ? rz - 1.0 : 11.5) : 11.45; // covered patios have 11' T&G ceilings
+    if (rz != null) z = Math.min(z, rz - 0.85);
+    return Math.max(z, 8.5);
+  };
+  const cavity2 = (x, y) => ffl2At(x, y) - 0.55; // second-floor joist bay
+  // is there real space for an overhead run here? (no: vaulted rooms, shallow attic at low eaves, open sky)
+  const cavOK = (x, y) => {
+    if (underL2(x, y)) return true;
+    const r = roomAt(x, y, 1), rz = roofTop(x, y, 8);
+    if (r && r.vaulted) return false;
+    if (r) return rz == null || rz - 0.85 >= Math.min(r.clg, 14) + 0.3;
+    return rz != null && rz - 0.85 > 9.5;
+  };
+  const routeOK = (A, B) => { const L = Math.hypot(B[0] - A[0], B[1] - A[1]), n = Math.max(1, Math.ceil(L / 0.75)); for (let i = 0; i <= n; i++) if (!cavOK(A[0] + (B[0] - A[0]) * i / n, A[1] + (B[1] - A[1]) * i / n)) return false; return true; };
+  // second-floor attic: above that floor's ceilings, under the roof
+  const attic2 = (x, y) => {
+    const r = roomAt(x, y, 2), base = ffl2At(x, y), rz = roofTop(x, y, base + 7);
+    let z = (r && !r.vaulted ? base + Math.min(r.clg, 14) : base + 10) + 0.45;
+    if (rz != null) z = Math.min(z, rz - 0.85);
+    return z;
+  };
+  // horizontal run A→B that follows the cavity: level pieces joined by vertical jogs at room boundaries
+  const routeH = (A, B, cav) => {
+    const L = Math.hypot(B[0] - A[0], B[1] - A[1]), n = Math.max(1, Math.ceil(L / 0.5));
+    const P2 = [], zs = [];
+    for (let i = 0; i <= n; i++) { const t = i / n, x = A[0] + (B[0] - A[0]) * t, y = A[1] + (B[1] - A[1]) * t; P2.push([x, y]); zs.push(Math.round(cav(x, y) * 20) / 20); }
+    // each 6" piece runs at the higher of its two ends, so a run never dips into a room before it jogs up
+    const zseg = []; for (let i = 0; i < n; i++) zseg.push(Math.max(zs[i], zs[i + 1]));
+    const pts = [[P2[0][0], P2[0][1], zseg[0]]];
+    for (let i = 1; i < n; i++) if (Math.abs(zseg[i] - zseg[i - 1]) > 0.05) { pts.push([P2[i][0], P2[i][1], zseg[i - 1]]); pts.push([P2[i][0], P2[i][1], zseg[i]]); }
+    pts.push([B[0], B[1], zseg[n - 1]]);
+    return pts;
+  };
+  // nearest point (along the axes) that is not under the second floor — where a 1st-floor vent can go up
+  const outOfL2 = (x, y) => {
+    if (!underL2(x, y)) return [x, y];
+    let best = null;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let d = 1; d < 70; d++) {
+      const px = x + dx * d, py = y + dy * d;
+      if (!underL2(px, py)) { if (!best || d < best[0]) best = [d, px + dx * 2.8, py + dy * 2.8]; break; } // clear of the 2nd-floor eave
+    }
+    return best ? [best[1], best[2]] : [x, y];
+  };
+  const vaultAt = (x, y, base) => { const z = roofAt(x, y, base + 7); return z == null ? null : z - 0.62; };
+  const ROUTE = { cavity1, cavity2, attic2, cavOK, routeOK, routeH, outOfL2, vaultAt, underL2, roofTop };
 
   /* ---- walls ---- */
   const B = { stone: new Buf(), siding: new Buf(), dry: new Buf(), wrap: new Buf(), batt: new Buf(), cap: new Buf() };
@@ -305,8 +358,16 @@ export function buildHouse(model, opts = {}) {
       Q.battSF += sf;
       // inner face only up to the room ceiling
       const ih = clgAt(cx - no[0], cy - no[1], w.lvl);
-      strip(B.dry, inner.map((p) => [p[0], p[1], Math.min(p[2], base + ih)]), nIn);
+      const ib = w.stoneInner ? B.stone : B.dry, b0 = B.stone.area; // accent stone on the inside face (sheet 3 'STONE WALL')
+      strip(ib, inner.map((p) => [p[0], p[1], Math.min(p[2], base + ih)]), nIn);
+      if (w.stoneInner) Q.intStoneSF = (Q.intStoneSF || 0) + (B.stone.area - b0);
       Q.drywallSF += L * ih;
+    } else if (w.stoneFace) { // interior stone wall called out on sheet 3
+      const outerIsStone = w.stoneBoth || w.stoneFace[0] * no[0] + w.stoneFace[1] * no[1] > 0;
+      const before = B.stone.area;
+      strip(outerIsStone ? B.stone : B.dry, outer, nOut); strip(outerIsStone && !w.stoneBoth ? B.dry : B.stone, inner, nIn);
+      Q.intStoneSF = (Q.intStoneSF || 0) + (B.stone.area - before);
+      Q.drywallSF += L * w.h;
     } else {
       strip(B.dry, outer, nOut); strip(B.dry, inner, nIn);
       Q.drywallSF += 2 * L * (w.h);
@@ -388,8 +449,24 @@ export function buildHouse(model, opts = {}) {
       }
     }
     // framing header
-    headerInst.push([o.c[0], o.c[1], head + 0.45, o.w + 0.5, u[0], u[1], ext ? 0.46 : 0.29, 0.9]);
-    Q.headers++;
+    const framed = !(o.kind === "open" || (o.kind === "cased" && o.w > 9));
+    if (framed) {
+      const sd = ext ? 0.46 : 0.29;
+      headerInst.push([o.c[0], o.c[1], head + 0.45, o.w + 0.5, u[0], u[1], sd, 0.9]);
+      Q.headers++;
+      for (const sg of [-1, 1]) {
+        const jx = o.c[0] + u[0] * sg * (o.w / 2 + 0.0625), jy = o.c[1] + u[1] * sg * (o.w / 2 + 0.0625);
+        const kx = o.c[0] + u[0] * sg * (o.w / 2 + 0.1875), ky = o.c[1] + u[1] * sg * (o.w / 2 + 0.1875);
+        studInst.push([jx, jy, base + 0.13, head, u[0], u[1], sd]); // jack (trimmer) under the header
+        studInst.push([kx, ky, base + 0.13, wallTop(host, kx + no[0] * T / 2, ky + no[1] * T / 2) - 0.38, u[0], u[1], sd]); // king
+      }
+      for (let t = -o.w / 2 + 0.67; t < o.w / 2 - 0.3; t += 4 / 3) { // cripples above the header, and below a window sill
+        const x = o.c[0] + u[0] * t, y = o.c[1] + u[1] * t, top = wallTop(host, x + no[0] * T / 2, y + no[1] * T / 2) - 0.38;
+        if (top - (head + 0.9) > 0.25) studInst.push([x, y, head + 0.9, top, u[0], u[1], sd]);
+        if (sill > base + 0.5) studInst.push([x, y, base + 0.13, sill - 0.125, u[0], u[1], sd]);
+      }
+      if (sill > base + 0.5) plateInst.push([o.c[0], o.c[1], sill - 0.0625, o.w, u[0], u[1], sd, 0.125]); // rough sill
+    }
     // fill
     const cx = o.c[0], cy = o.c[1];
       const glassAt = (gx, gy, gu, glen, gz0, gz1, buf) => { const p0 = [gx - gu[0] * glen / 2, gy - gu[1] * glen / 2], p1 = [gx + gu[0] * glen / 2, gy + gu[1] * glen / 2]; buf.quad(P(...p0, gz0), P(...p1, gz0), P(...p1, gz1), P(...p0, gz1), [0, 0], [1, 0], [1, 1], [0, 1], V3(no[0], 0, no[1])); };
@@ -509,7 +586,7 @@ export function buildHouse(model, opts = {}) {
         const t = (s0 + s1) / 2, len = s1 - s0;
         boxFaces(null, B.stone, B.dry, B.cap, cx + u[0] * t + outN[0] * VEN_STONE / 2, cy + u[1] * t + outN[1] * VEN_STONE / 2, u, len, T + VEN_STONE, gz, gz + 10.0, outN, true);
         Q.stoneSF += len * 10.0;
-        for (let s = s0 + 0.06; s <= s1; s += 4 / 3) studInst.push([cx + u[0] * (t - len / 2 + (s - s0)), cy + u[1] * (t - len / 2 + (s - s0)), gz + 0.13, gz + 10.0 - 0.38, u[0], u[1], 0.46]);
+        for (let s = q0 + 0.06; s <= q1 - 0.05; s += 4 / 3) studInst.push([cx + u[0] * s, cy + u[1] * s, gz + 0.13, gz + 10.0 - 0.38, u[0], u[1], 0.46]); // framing only (not into the stone)
       }
       Q.extWallLF += L;
     }
@@ -908,13 +985,13 @@ export function buildHouse(model, opts = {}) {
   }
 
   /* ---- MEP systems ---- */
-  buildElectrical(model, G, M, Q, pick, roomAt, ffl2At);
-  buildPlumbing(model, G, M, Q, pick, roofAt, ffl2At);
-  buildHVAC(model, G, M, Q, pick, ffl2At);
+  buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, ROUTE);
+  buildPlumbing(model, G, M, Q, pick, roofAt, ffl2At, ROUTE);
+  buildHVAC(model, G, M, Q, pick, ffl2At, ROUTE, roomAt);
 
   // shadows: only big things cast
   root.traverse((o) => { if (o.isMesh && o.material === M.glass) o.castShadow = false; });
-  return { root, G, M, Q, picks, opInfo, ground };
+  return { root, G, M, Q, picks, opInfo, ground, ROUTE, roofAt, ffl2At, roomAt };
 }
 
 /* ───────────────────────── electrical ───────────────────────── */
@@ -967,7 +1044,7 @@ function buildElectrical(model, G, M, Q, pick, roomAt, ffl2At) {
 }
 
 /* ───────────────────────── plumbing (designed rough-in) ───────────────────────── */
-function buildPlumbing(model, G, M, Q, pick, roofAt, ffl2At) {
+function buildPlumbing(model, G, M, Q, pick, roofAt, ffl2At, RT) {
   const F = model.plumbing.fixtures;
   const pipes = { cold: [], hot: [], dwv: [], vent: [], gas: [] };
   const R = { cold: 0.16, hot: 0.16, dwv: 0.26, vent: 0.16, gas: 0.15 };
@@ -977,10 +1054,17 @@ function buildPlumbing(model, G, M, Q, pick, roofAt, ffl2At) {
   const wh = F.find((f) => f.t === "wh"), ws = F.find((f) => f.t === "ws");
   const svc = model.plumbing.service;
   // service → softener → manifold; WH → hot manifold
-  path("cold", [[svc.water[0], svc.water[1], -1.5], [ws.x, svc.water[1], -1.5], [ws.x, ws.y, -1.5], [ws.x, ws.y, 1.0], [man[0], ws.y, 1.0], [man[0], man[1], 1.0]]);
-  path("cold", [[man[0], man[1], 1.0], [wh.x, man[1], 1.0], [wh.x, wh.y, 1.0], [wh.x, wh.y, 4.0]]);
-  path("hot", [[wh.x + 0.3, wh.y, 4.0], [wh.x + 0.3, wh.y, 10.8], [man[0] + 0.3, wh.y, 10.8], [man[0] + 0.3, man[1], 10.8], [man[0] + 0.3, man[1], 1.3]]);
-  path("cold", [[man[0], man[1], 1.0], [man[0], man[1], 10.5]]);
+  // service → softener → manifold, all below the slab, rising only into the equipment
+  path("cold", [[svc.water[0], svc.water[1], -1.5], [ws.x, svc.water[1], -1.5], [ws.x, ws.y, -1.5], [ws.x, ws.y, 1.0]]);
+  path("cold", [[ws.x + 0.4, ws.y, 1.0], [ws.x + 0.4, ws.y, -1.5], [man[0], ws.y, -1.5], [man[0], man[1], -1.5], [man[0], man[1], 1.0]]);
+  // manifold → tankless WH (cold in)
+  if (RT.routeOK([man[0] - 0.3, man[1]], [wh.x, wh.y])) path("cold", [[man[0] - 0.3, man[1], 1.0], ...RT.routeH([man[0] - 0.3, man[1]], [wh.x, wh.y], RT.cavity1), [wh.x, wh.y, 4.0]]);
+  else path("cold", [[man[0] - 0.3, man[1], 1.0], [man[0] - 0.3, man[1], -1.2], [wh.x, man[1], -1.2], [wh.x, wh.y, -1.2], [wh.x, wh.y, 4.0]]);
+  if (RT.routeOK([wh.x + 0.3, wh.y], [man[0] + 0.3, man[1]])) path("hot", [[wh.x + 0.3, wh.y, 4.0], ...RT.routeH([wh.x + 0.3, wh.y], [man[0] + 0.3, man[1]], RT.cavity1), [man[0] + 0.3, man[1], 1.3]]);
+  else path("hot", [[wh.x + 0.3, wh.y, 4.0], [wh.x + 0.3, wh.y, -1.0], [wh.x + 0.3, man[1], -1.0], [man[0] + 0.3, man[1], -1.0], [man[0] + 0.3, man[1], 1.3]]);
+  path("cold", [[man[0], man[1], 1.0], [man[0], man[1], RT.cavity1(man[0], man[1])]]);
+  // supply trunk runs along the central gallery; each fixture branches off it (PEX home-runs share the same path)
+  const TY = 22.6, RISER = [-18.0, TY]; // riser to the 2nd floor east of the stair opening
   const need = { wc: ["cold"], lav: ["cold", "hot"], tub: ["cold", "hot"], shower: ["cold", "hot"], steam: ["cold", "hot"], ksink: ["cold", "hot"], sink: ["cold", "hot"], usink: ["cold", "hot"], dw: ["hot"], ref: ["cold"], ice: ["cold"], wd: ["cold", "hot"], dogwash: ["cold"], hb: ["cold"], pool: ["cold"] };
   const drains = new Set(["wc", "lav", "tub", "shower", "steam", "ksink", "sink", "usink", "dw", "wd", "dogwash"]);
   const fixZ = { wc: 0.7, lav: 1.8, tub: 1.0, shower: 1.0, steam: 1.0, ksink: 1.8, sink: 1.8, usink: 1.8, dw: 1.2, ref: 0.6, ice: 0.6, wd: 3.5, dogwash: 1.5, hb: 2.0, pool: 1.0 };
@@ -992,18 +1076,36 @@ function buildPlumbing(model, G, M, Q, pick, roofAt, ffl2At) {
     const sysList = need[f.t] || [];
     for (const sys of sysList) {
       const o = sys === "hot" ? 0.3 : 0;
-      const zr = f.lvl === 1 ? (sys === "hot" ? 10.8 : 10.5) : FFL2 - 0.5 - o;
       const zf = base + (fixZ[f.t] || 1.5);
-      const startZ = f.lvl === 1 ? zr : 10.5;
-      path(sys, [[man[0] + o, man[1], startZ], [man[0] + o, f.y + o, startZ], ...(f.lvl === 2 ? [[man[0] + o, f.y + o, zr]] : []), [f.x + o, f.y + o, zr], [f.x + o, f.y + o, zf]]);
+      const m0 = [man[0] + o, man[1]], t0 = [man[0] + o, TY + o];
+      const legs1 = f.lvl === 1 ? [[m0, t0], [t0, [f.x + o, TY + o]], [[f.x + o, TY + o], [f.x + o, f.y + o]]] : [[m0, t0], [t0, [RISER[0] + o, TY + o]]];
+      const over = legs1.every(([A, B]) => RT.routeOK(A, B));
+      let pts;
+      if (over) pts = legs1.flatMap(([A, B]) => RT.routeH(A, B, RT.cavity1));
+      else { const zs = -1.2 - o * 0.5; pts = [[m0[0], m0[1], 1.0], ...legs1.map(([, B]) => [B[0], B[1], zs])]; pts.splice(1, 0, [m0[0], m0[1], zs]); }
+      if (f.lvl === 2) {
+        const r0 = [RISER[0] + o, TY + o];
+        pts.push(...RT.routeH(r0, [r0[0], f.y + o], RT.cavity2), ...RT.routeH([r0[0], f.y + o], [f.x + o, f.y + o], RT.cavity2));
+      }
+      if (!over && f.lvl === 1) Q.pipeUnderSlab = (Q.pipeUnderSlab || 0) + 1;
+      path(sys, [...pts, [f.x + o, f.y + o, zf]]);
     }
     if (drains.has(f.t)) {
       const zf = base + (f.t === "wc" ? 0.1 : 1.2);
       if (f.lvl === 1) path("dwv", [[f.x, f.y, zf], [f.x, f.y, -1.4], [f.x, mainY, -1.6]]);
       else path("dwv", [[f.x, f.y, zf], [f.x, f.y, FFL2 - 0.7], [f.x + 0.8, f.y, FFL2 - 0.7], [f.x + 0.8, f.y, -1.4], [f.x + 0.8, mainY, -1.6]]);
       // vent through roof
-      const vx = f.x + 0.6, vy = f.y + 0.6, rz = roofAt(vx, vy, base + 8) ?? base + 12;
-      if (["wc", "lav", "tub", "shower", "ksink", "usink", "wd"].includes(f.t)) path("vent", [[vx, vy, base + 2.5], [vx, vy, rz + 1.2]]);
+      if (["wc", "lav", "tub", "shower", "ksink", "usink", "wd"].includes(f.t)) {
+        const vx = f.x + 0.6, vy = f.y + 0.6;
+        if (f.lvl === 1 && RT.underL2(vx, vy)) { // 2nd floor above: run over in the joist bay, then up where there is roof
+          const [ox, oy] = RT.outOfL2(vx, vy), rz = RT.roofTop(ox, oy, 8) ?? 13;
+          const run = [...RT.routeH([vx, vy], [ox, vy], RT.cavity1), ...RT.routeH([ox, vy], [ox, oy], RT.cavity1)];
+          path("vent", [[vx, vy, base + 2.5], ...run, [ox, oy, rz + 1.2]]);
+        } else {
+          const rz = RT.roofTop(vx, vy, base + 8) ?? base + 12;
+          path("vent", [[vx, vy, base + 2.5], [vx, vy, rz + 1.2]]);
+        }
+      }
     }
   }
   path("dwv", [[-60, mainY, -1.6], [68, mainY, -1.6]]);
@@ -1011,8 +1113,11 @@ function buildPlumbing(model, G, M, Q, pick, roofAt, ffl2At) {
   // gas: meter on west wall by carport (assumed) → appliances
   const gm = model.plumbing.service.gasMeter;
   for (const f of F.filter((f) => ["range", "fp", "grill", "wh", "pool"].includes(f.t))) {
-    const z = 11.3, zf = (f.lvl === 1 ? 0 : ffl2At(f.x, f.y)) + (f.t === "fp" ? 1.0 : f.t === "wh" ? 4.2 : 1.0);
-    path("gas", [[gm[0], gm[1], 3.0], [gm[0], gm[1], z], [gm[0], f.y, z], [f.x, f.y, z], [f.x, f.y, zf]]);
+    const zf = (f.lvl === 1 ? 0 : ffl2At(f.x, f.y)) + (f.t === "fp" ? 1.0 : f.t === "wh" ? 4.2 : 1.0);
+    const g0 = [gm[0] + 0.6, gm[1]], gt = [gm[0] + 0.6, TY - 0.6];
+    const legs = [[g0, gt], [gt, [f.x - 0.6, TY - 0.6]], [[f.x - 0.6, TY - 0.6], [f.x - 0.6, f.y]]];
+    if (legs.every(([A, B]) => RT.routeOK(A, B))) path("gas", [[g0[0], g0[1], 3.0], ...legs.flatMap(([A, B]) => RT.routeH(A, B, RT.cavity1)), [f.x - 0.6, f.y, zf]]);
+    else path("gas", [[g0[0], g0[1], 3.0], [g0[0], g0[1], -1.0], ...legs.map(([, B]) => [B[0], B[1], -1.0]), [f.x - 0.6, f.y, zf]]); // sleeved under slab / buried
   }
   path("gas", [[gm[0], gm[1], 3.0], [gm[0], gm[1], -1.5], [-112, gm[1], -1.5], [-112, 18, -1.5], [-112, 18, 0.5]]); // generator pad by garage
   const meter = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.4, 0.8), M.gas); meter.position.set(gm[0] - 0.6, 3.0, gm[1]); G.plumbing.add(pick(meter, "Gas meter (location assumed) → range, 3 fireplaces, grill, tankless WH, pool heater, generator"));
@@ -1033,7 +1138,7 @@ function buildPlumbing(model, G, M, Q, pick, roofAt, ffl2At) {
 }
 
 /* ───────────────────────── HVAC (designed) ───────────────────────── */
-function buildHVAC(model, G, M, Q, pick, ffl2At) {
+function buildHVAC(model, G, M, Q, pick, ffl2At, RT, roomAt) {
   const FFL2 = model.meta.l2ffl;
   const H = model.hvac;
   const box = (x, y, z, w, h, d, mat, label) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, z, y); m.castShadow = true; G.hvac.add(label ? pick(m, label) : m); return m; };
@@ -1041,35 +1146,64 @@ function buildHVAC(model, G, M, Q, pick, ffl2At) {
   const flexR = 0.33, flex = [], ducts = [];
   const rooms = model.rooms.filter((r) => r.name && Math.abs(r.area) > 30);
   for (const a of H.ahu) {
-    const az = a.lvl === 2 ? FFL2 + 1.5 : 11.8;
+    const az = a.lvl === 2 ? ffl2At(a.x, a.y) + 1.0 : RT.cavity1(a.x, a.y);
     box(a.x, a.y, az + 1.6, 2.2, 3.2, 2.6, M.unit, `${a.id} air handler · ${a.tons} ton · serves ${a.serves} (closet per sheet 4; sizing assumed)`);
     Q.tons += a.tons;
   }
   // zone rooms to air handlers
   const zoneOf = (r) => (r.lvl === 2 ? "HP-3" : (() => { const cx = r.poly.reduce((s, p) => s + p[0], 0) / r.poly.length; return cx < -30 ? "HP-1" : cx < 22 ? "HP-2" : "HP-4"; })());
   const trunkZ = (lvl) => (lvl === 2 ? (model.meta.l2raised ? model.meta.l2raised.ffl : FFL2) + 10.7 : 11.6);
-  const regs = [];
+  const regs = [], sideRegs = [];
   for (const a of H.ahu) {
     const zr = rooms.filter((r) => zoneOf(r) === a.id);
     if (!zr.length) continue;
-    const z = trunkZ(a.id === "HP-3" ? 2 : 1);
+    const up2 = a.id === "HP-3";
+    const cav = up2 ? RT.attic2 : RT.cavity1;
     const cs = zr.map((r) => [r.poly.reduce((s, p) => s + p[0], 0) / r.poly.length, r.poly.reduce((s, p) => s + p[1], 0) / r.poly.length, r]);
     const xs = cs.map((c) => c[0]); const tx0 = Math.min(a.x, ...xs), tx1 = Math.max(a.x, ...xs);
     const ty = a.y;
-    ducts.push([tx0 - 1, ty, z, tx1 + 1, ty, z]);
-    const rise = a.lvl === 2 && a.id !== "HP-3" ? [[a.x, a.y, FFL2 + 3], [a.x, a.y, z]] : null;
-    if (rise) flex.push([...rise[0], ...rise[1]]);
+    ducts.push(...RT.routeH([tx0 - 1, ty], [tx1 + 1, ty], cav));
+    ducts.push(null);
+    const z0 = cav(a.x, ty), azTop = (a.lvl === 2 ? ffl2At(a.x, a.y) + 1.0 : RT.cavity1(a.x, a.y)) + 1.6;
+    if (Math.abs(azTop - z0) > 0.2) flex.push([a.x, a.y, azTop, a.x, a.y, z0]);
     for (const [x, y, r] of cs) {
       const n = Math.max(1, Math.round(Math.abs(r.area) / 220));
       for (let k = 0; k < n; k++) {
-        const rx = x + (k - (n - 1) / 2) * 4, rz = (r.lvl === 1 ? 0 : ffl2At(x, y)) + (r.vaulted ? 9 : Math.min(r.clg, 14)) - 0.05;
-        flex.push([rx, ty, z, rx, y, z]); flex.push([rx, y, z, rx, y, rz + 0.1]);
-        regs.push([rx, rz, y]);
+        let rx = x + (k - (n - 1) / 2) * 4, ry = y;
+        if (!roomAt(rx, ry, r.lvl)) { rx = x; } // keep the register inside its room
+        const base = r.lvl === 1 ? 0 : ffl2At(rx, ry);
+        const ok = (px, py) => up2 || RT.cavOK(px, py);
+        // walk from the trunk toward the register; stop where the overhead space runs out
+        const L = Math.abs(ry - ty), steps = Math.max(1, Math.ceil(L / 0.75)), sgn = Math.sign(ry - ty) || 1;
+        let reach = ty;
+        for (let i = 0; i <= steps; i++) { const py = ty + sgn * Math.min(L, i * 0.75); if (!ok(rx, py)) break; reach = py; }
+        const full = Math.abs(reach - ry) < 0.8;
+        const run = RT.routeH([rx, ty], [rx, reach], cav);
+        for (let i = 0; i < run.length - 1; i++) flex.push([...run[i], ...run[i + 1]]);
+        const last = run[run.length - 1];
+        if (full && !r.vaulted) {
+          const rz = base + Math.min(r.clg, 14) - 0.05;
+          flex.push([rx, reach, last[2], rx, reach, rz + 0.1]); regs.push([rx, rz, reach]);
+        } else { // high sidewall register in the wall where the flat attic ends (vaulted rooms, low eaves)
+          const zc = (roomAt(rx, reach, r.lvl) && !roomAt(rx, reach, r.lvl).vaulted ? base + Math.min(roomAt(rx, reach, r.lvl).clg, 14) : last[2] - 0.45);
+          const rz = Math.min(zc, last[2] - 0.45) - 0.9;
+          flex.push([rx, reach, last[2], rx, reach, rz + 0.35]); sideRegs.push([rx, rz, reach, sgn]);
+        }
       }
     }
   }
   // ducts (rectangular trunks)
-  for (const [x0, y0, z0, x1, y1, z1] of ducts) { const m = box((x0 + x1) / 2, (y0 + y1) / 2, z0, Math.abs(x1 - x0), 1.1, 1.8, M.duct, "Supply trunk · insulated sheet metal (designed)"); void m; Q.ductLF += Math.abs(x1 - x0); }
+  // trunk pieces: level runs as boxes, jogs as short risers
+  for (let i = 0; i < ducts.length - 1; i++) {
+    const p = ducts[i], q2 = ducts[i + 1];
+    if (!p || !q2) continue;
+    if (Math.abs(p[2] - q2[2]) < 0.01) {
+      const L = Math.hypot(q2[0] - p[0], q2[1] - p[1]); if (L < 0.05) continue;
+      const dx = Math.abs(q2[0] - p[0]), dy = Math.abs(q2[1] - p[1]);
+      box((p[0] + q2[0]) / 2, (p[1] + q2[1]) / 2, p[2], dx > 0.05 ? dx : 1.8, 1.1, dy > 0.05 ? dy : 1.8, M.duct, "Supply trunk · insulated sheet metal (designed)");
+      Q.ductLF += L;
+    } else box(p[0], p[1], (p[2] + q2[2]) / 2, 1.8, Math.abs(q2[2] - p[2]) + 1.1, 1.8, M.duct, "Supply trunk · insulated sheet metal (designed)");
+  }
   const up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3(), pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), m4 = new THREE.Matrix4();
   const im = new THREE.InstancedMesh(new THREE.CylinderGeometry(flexR, flexR, 1, 10), M.flex, flex.length);
   flex.forEach(([ax, ay, az, bx, by, bz], i) => {
@@ -1079,7 +1213,10 @@ function buildHVAC(model, G, M, Q, pick, ffl2At) {
   G.hvac.add(pick(im, "Insulated flex runout → supply register (designed)"));
   const rg = new THREE.InstancedMesh(new THREE.BoxGeometry(1.2, 0.08, 0.6), M.register, regs.length);
   regs.forEach(([x, y, z], i) => { m4.makeTranslation(x, y, z); rg.setMatrixAt(i, m4); }); G.hvac.add(pick(rg, "Supply register"));
-  Q.registers = regs.length;
+  const sr = new THREE.InstancedMesh(new THREE.BoxGeometry(1.2, 0.6, 0.08), M.register, Math.max(1, sideRegs.length));
+  sideRegs.forEach(([x, y, z], i) => { m4.makeTranslation(x, y, z); sr.setMatrixAt(i, m4); }); sr.count = sideRegs.length;
+  G.hvac.add(pick(sr, "High sidewall supply register (vaulted room / low eave)"));
+  Q.registers = regs.length + sideRegs.length;
   // linesets condenser → AHU
   H.condensers.forEach(([x, y], i) => {
     const a = H.ahu[Math.min(i, H.ahu.length - 1)];

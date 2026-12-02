@@ -41,7 +41,8 @@ export function lineItems(Q, meta, opt) {
   add("Concrete", "Post-tensioned slab w/ grade beams (house, patios, carport, garage)", slab, "sf", [13, 16, 21], `sheet 2: house ${(imp.houseSlab || 0).toLocaleString()} + garage ${(imp.garageSlab || 0).toLocaleString()} SF · ${Math.round(Q.beamLF)} LF beams modeled`);
   // 04 · Masonry
   add("Masonry", "Chopped Texas limestone veneer", Math.round(Q.stoneSF), "sf", [28, 36, 48], "full-bed, includes chimneys & columns");
-  add("Masonry", "Interior stone walls, hearths & fireplace surrounds", 1, "ls", [40000, 65000, 100000], "great room, den, foyer, kitchen stone walls (sheet 3/8)", true);
+  add("Masonry", "Interior stone walls (7 'STONE WALL' callouts, sheet 3)", Math.round(Q.intStoneSF || 0), "sf", [34, 44, 58], "den fireplace wall (both sides), kitchen, great room, foyer, primary bedroom · measured on the model");
+  add("Masonry", "Hearths, fireplace surrounds & mantels", 3, "ea", [6000, 9000, 14000], "great room, den, patio", true);
   // 05/06 · Structure & carpentry
   add("Framing", "Wall, floor & roof framing · labor + lumber", underRoof, "sf under roof", [20, 25, 32], `${Q.studs.toLocaleString()} studs · ${Q.joists} I-joists · ${Q.rafters} rafters modeled`);
   add("Framing", "Steel / flitch beams, hardware, cable rails", 1, "ls", [25000, 40000, 70000], "", true);
@@ -96,7 +97,7 @@ export function lineItems(Q, meta, opt) {
 const TAGS = [
   [/^Clearing/, "site", 0], [/^Retaining/, "retaining", 1], [/^Aerobic septic/, "septic", 4], [/^Utilities/, "utilities", 1],
   [/^Concrete driveway/, "drive", 9], [/^Pool deck/, "flatwork", 9], [/^Landscape/, "landscape", 9], [/^Gunite pool/, "pool", 9], [/^Outdoor kitchen/, "outkitchen", 9],
-  [/^Post-tensioned slab/, "slab", 1], [/^Chopped Texas limestone/, "stone", 7], [/^Interior stone/, "intstone", 8],
+  [/^Post-tensioned slab/, "slab", 1], [/^Chopped Texas limestone/, "stone", 7], [/^Interior stone/, "intstone", 8], [/^Hearths/, "intstone", 8],
   [/^Wall, floor & roof framing/, "framing", 2], [/^Steel \/ flitch/, "steel", 2], [/^Exposed beams/, "beams", 8], [/^Custom cabinetry/, "cabinets", 8],
   [/^Interior doors/, "intdoors", 8], [/^Base, casing/, "trim", 8], [/^Stair/, "stair", 8],
   [/^Flat concrete tile/, "tile", 7], [/^Standing-seam/, "metalroof", 7], [/^Gutters/, "gutters", 7], [/^Vertical wood siding/, "siding", 7],

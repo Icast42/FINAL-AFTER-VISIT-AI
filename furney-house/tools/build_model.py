@@ -171,6 +171,54 @@ def add_walls(W,G,lvl,FP,Ulist):
         walls.append(dict(lvl=lvl,r=[r2(cen.x),r2(cen.y),round(u[0],4),round(u[1],4),r2(L),r2(T)],poly=pts(w),h=r2(h),ext=ext,n=[r2(out[0]),r2(out[1])] if out else None,mat=mat,post=post,t=r2(T)))
 add_walls(P['w1'],P['g1'],1,FP1,None)
 add_walls(P['w2'],P['g2'],2,FP2,None)
+# ---- interior walls the roof-plan outline mislabels as exterior (2nd-floor walls drawn dashed over 1st-floor partitions) ----
+_RP={1:[],2:[]}
+for _r in rooms: _RP[_r['lvl']].append((Polygon(_r['poly']).buffer(0),_r['name']))
+def _room_at(x,y,l):
+    for g,nm in _RP[l]:
+        if g.contains(Point(x,y)): return nm or 'room'
+    return None
+_fixed=0
+for w in walls:
+    if not w['ext'] or w['post'] or not w['n']: continue
+    cx,cy,ux,uy,L,T=w['r']; nx,ny=w['n']
+    a=_room_at(cx+nx*(T/2+1.0),cy+ny*(T/2+1.0),w['lvl']); b=_room_at(cx-nx*(T/2+1.0),cy-ny*(T/2+1.0),w['lvl'])
+    if a and b and 'Balcony' not in (a,b):
+        w['ext']=False; w['n']=None; w['mat']='int'; _fixed+=1
+print('walls corrected to interior',_fixed)
+# ---- interior stone walls called out on sheet 3: follow each label's leader arrow to the wall it points at ----
+_stone=0
+_p3=D[2]; _segs=[(it[1],it[2]) for _x in _p3.get_drawings() for it in _x['items'] if it[0]=='l' and abs((_x.get('width') or 0)-0.6)<0.05]
+for l in lines(3):
+    t=l['t'].upper()
+    if 'STONE' not in t or 'TALL' in t: continue
+    R=pymupdf.Rect(l['bbox'][0]-8,l['bbox'][1]-8,l['bbox'][2]+8,l['bbox'][3]+8)
+    lx=((l['bbox'][0]+l['bbox'][2])/2-1800)/18; ly=((l['bbox'][1]+l['bbox'][3])/2-1160)/18
+    tip=None
+    for A_,B_ in _segs:
+        for P_,Q_ in ((A_,B_),(B_,A_)):
+            if R.contains(P_) and not R.contains(Q_):
+                L_=math.hypot(Q_.x-P_.x,Q_.y-P_.y)
+                if 8<L_<120 and (tip is None or L_<tip[0]): tip=(L_,(Q_.x-1800)/18,(Q_.y-1160)/18)
+    px,py=(tip[1],tip[2]) if tip else (lx,ly)
+    best=None
+    for w in walls:
+        if w['lvl']!=1 or w['post']: continue
+        cx,cy,ux,uy,L,T=w['r']
+        al=abs((px-cx)*ux+(py-cy)*uy)-L/2; ac=abs(-(px-cx)*uy+(py-cy)*ux)-T/2
+        d=math.hypot(max(al,0),max(ac,0))
+        if best is None or d<best[0]: best=(d,w)
+    if best and best[0]<(2.5 if tip else 3.5):
+        w=best[1]; cx,cy,ux,uy,L,T=w['r']; nx,ny=-uy,ux
+        if w['ext']:   # accent stone on the inside face of an exterior wall
+            if not w.get('stoneInner'): _stone+=1
+            w['stoneInner']=True; continue
+        sgn=1 if (lx-cx)*nx+(ly-cy)*ny>0 else -1
+        f=[round(nx*sgn,3),round(ny*sgn,3)]
+        if w.get('stoneFace') and w['stoneFace']!=f: w['stoneBoth']=True   # labelled from both sides
+        elif not w.get('stoneFace'): _stone+=1
+        w['stoneFace']=f
+print('interior stone faces',_stone)
 # ---------- openings ----------
 ops=[]
 def on_envelope(g,lvl):
@@ -336,6 +384,8 @@ for o in ops:
             acr=abs(-(o['c'][0]-cx)*uy+(o['c'][1]-cy)*ux); al=abs((o['c'][0]-cx)*ux+(o['c'][1]-cy)*uy)-L/2-o['w']/2
             if acr<0.5 and al<0.6 and (best is None or al<best[0]): best=(al,i)
         if best: o['host']=best[1]
+# untagged gaps under 2'-5" are wall junctions / fireplace chases, not openings (the plans tag every door)
+ops=[o for o in ops if not (o['kind']=='cased' and not o.get('tag') and o['w']<2.4)]
 # bogus 14' 'opening' through the foyer (no wall there on sheet 3) — audit 12/02
 ops=[o for o in ops if not (o['lvl']==1 and abs(o['c'][0]-19.63)<0.3 and abs(o['c'][1]-33.23)<0.3 and o['w']>12)]
 model['walls']=walls; model['openings']=ops
