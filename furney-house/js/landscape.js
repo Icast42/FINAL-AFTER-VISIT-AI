@@ -394,6 +394,7 @@ export function buildBands(ctx, bandPads, segs = []) {
       }
     }
   }
+  ctx.rocks = lists.flat().map(([x, y, z, sx, sy]) => [x, z, y + sy * 0.62, sx * 0.85]); // [x, plan y, top, radius]: planting keeps off them
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3();
   lists.forEach((L, k) => {
     if (!L.length) return;
@@ -486,7 +487,31 @@ export function buildPlanting(ctx, plants, leafTex, petalTex) {
   const barkM = new THREE.MeshStandardMaterial({ color: 0x5a4a3a, roughness: 1 });
   const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e4 = new THREE.Euler(), v4 = new THREE.Vector3(), s4 = new THREE.Vector3();
   Q.trees = 0; Q.shrubs = 0; Q.plantsBySp = {};
+  // Every plant must stand in soil: not on drive / paving / turf, not on the pool-equipment pad, not growing out of a
+  // dry-stacked boulder wall or accent boulder. A plan spot that lands on one is moved to the nearest planting spot within
+  // 4'; a plant with no soil nearby is left out (it would read as stuck in the pavement), except in a boulder band, where
+  // it sits on the top course like a pocket planting.
+  const rocks = ctx.rocks || [], accents = ((ctx.model.landscape || {}).features || {}).boulders || [];
+  const HARD = new Set(["drive", "paving", "turf", "putting"]);
+  const onHard = (x, y) => { const pd = ctx.landAt && ctx.landAt(x, y); if (pd && HARD.has(pd.land)) return true; return (ctx.blockRects || []).some(([x0, y0, x1, y1]) => x > x0 && x < x1 && y > y0 && y < y1); };
+  const rockTop = (x, y, z0, R) => { let t = null; for (const [rx, ry, top, rr] of rocks) if (top > z0 + 0.35 && Math.hypot(rx - x, ry - y) < rr + R * 0.35) t = Math.max(t ?? -1e9, top); for (const [bx, by, d] of accents) { const top = surfZ(bx, by) + d * 0.4; if (top > z0 + 0.35 && Math.hypot(bx - x, by - y) < d * 0.45 + R * 0.35) t = Math.max(t ?? -1e9, top); } return t; };
+  const inBand = (x, y) => { const pd = ctx.landAt && ctx.landAt(x, y); return !!pd && pd.land === "band"; }; // boulder band: rocks, no soil surface between them
+  const bad = (x, y, R) => onHard(x, y) || inBand(x, y) || rockTop(x, y, surfZ(x, y), R) != null;
+  const placeOk = (p, R) => {
+    if (!bad(p.x, p.y, R)) return [p.x, p.y, null];
+    for (const rr of [0.75, 1.5, 2.25, 3.0, 4.0]) for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2, x = p.x + Math.cos(a) * rr, y = p.y + Math.sin(a) * rr; if (!bad(x, y, R)) return [x, y, null]; }
+    if (onHard(p.x, p.y)) return null;
+    let top = null; for (const [rx, ry, t, rr] of rocks) if (Math.hypot(rx - p.x, ry - p.y) < rr * 0.8 + R * 0.3) top = Math.max(top ?? -1e9, t);
+    return [p.x, p.y, top ?? ctx.ground(p.x, p.y) + 0.1]; // pocket planting on the boulder band's top stones
+  };
+  const rooms = (ctx.model.rooms || []).map((r) => { const xs = r.poly.map((q) => q[0]), ys = r.poly.map((q) => q[1]), z0 = r.lvl === 1 ? 0 : 12.5; return [r.poly, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), z0 - 0.5, z0 + (r.clg || 9) + 1]; });
+  const inRoomPoly = (x, y, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
+  const cv = new THREE.Vector3();
+  const canopyIndoors = (geo, mtx) => { const pa = geo.attributes.position; for (let k = 0; k < pa.count; k += 4) { cv.fromBufferAttribute(pa, k).applyMatrix4(mtx); for (const [poly, x0, y0, x1, y1, za, zb] of rooms) if (cv.x > x0 && cv.x < x1 && cv.z > y0 && cv.z < y1 && cv.y > za && cv.y < zb && inRoomPoly(cv.x, cv.z, poly)) return true; } return false; };
+  Q.plantsMoved = 0; Q.plantsDropped = 0;
+  for (const sp of Object.keys(groups)) groups[sp] = groups[sp].map((p) => { const R = Math.max(0.5, p.d / 2), r = placeOk(p, R); if (!r) { Q.plantsDropped++; return null; } if (r[0] !== p.x || r[1] !== p.y || r[2] != null) Q.plantsMoved++; return r[0] === p.x && r[1] === p.y && r[2] == null ? p : { ...p, x: r[0], y: r[1], zOn: r[2] }; }).filter(Boolean);
   for (const [sp, list] of Object.entries(groups)) {
+    if (!list.length) continue;
     const [habit, base, acc, share, sq, trunk, n] = SPECIES[sp] || SPECIES["Bush germander"];
     const cardy = habit === "tree" || habit === "mound";
     const geo = geoOf(cardy ? cardCanopy(rnd, n, sq, C(base), C(acc), share, habit === "tree" ? 6 : 3) : bladeHabit(rnd, habit, n, sq, C(base), C(acc), share));
@@ -495,9 +520,12 @@ export function buildPlanting(ctx, plants, leafTex, petalTex) {
     list.forEach((p, i) => {
       const R = Math.max(0.5, p.d / 2) * (0.92 + rnd() * 0.16), H = trunk ? Math.max(4, R * 1.6) * trunk + R * sq : 0;
       // shrubs in the bed under the pool terrace wall (z -52.23) are kept a canopy radius off the stone, not pressed into it
-      const py = !trunk && p.x > -3 && p.x < 54 && p.y > POOLWALL_Y - R && p.y < POOLWALL_Y + 1 ? POOLWALL_Y - R : p.y, z0 = surfZ(p.x, py);
+      const py = !trunk && p.x > -3 && p.x < 54 && p.y > POOLWALL_Y - R && p.y < POOLWALL_Y + 1 ? POOLWALL_Y - R : p.y, z0 = p.zOn != null ? p.zOn - 0.1 : surfZ(p.x, py);
       q4.setFromEuler(e4.set(0, rnd() * Math.PI * 2, 0));
-      m4.compose(v4.set(p.x, z0 + (trunk ? H : cardy ? R * sq * 0.72 : 0), py), q4, s4.set(R, R, R)); im.setMatrixAt(i, m4);
+      m4.compose(v4.set(p.x, z0 + (trunk ? H : cardy ? R * sq * 0.72 : 0), py), q4, s4.set(R, R, R));
+      // a tree's canopy may overhang the roof but not grow through the walls: narrow its spread until no leaf is indoors
+      if (trunk) for (let k = 0, sx = R; k < 12 && canopyIndoors(geo, m4); k++) { sx *= 0.92; m4.compose(v4, q4, s4.set(sx, R, sx)); }
+      im.setMatrixAt(i, m4);
       if (tr) { const th = Math.max(1, R * 0.12); m4.compose(v4.set(p.x, z0 + H / 2, py), q4, s4.set(th, H + R * 0.2, th)); tr.setMatrixAt(i, m4); }
     });
     im.castShadow = cardy; im.receiveShadow = true;
@@ -514,11 +542,13 @@ export function buildMeadow(ctx, pads, petalTex) {
   const tuft = geoOf(bladeHabit(rnd, "grass", 22, 0.9, C(0x9aa06a), C(0xc2b27e), 0.4));
   const fl = geoOf(cardCanopy(rnd, 14, 0.5, C(0xc8d0b0), C(0xffffff), 0.7)); // white-based so the per-instance flower colour reads true
   const pal = [0x5d6db3, 0xc4553a, 0xd9b23a, 0xe6e1d2, 0x9a6aa8];
-  const T = [], F = [];
+  const T = [], F = [], acc = ((ctx.model.landscape || {}).features || {}).boulders || [];
   for (const pd of pads) {
     const r0 = pd.rings[0], xs = r0.map((p) => p[0]), ys = r0.map((p) => p[1]);
     for (let y = Math.min(...ys); y < Math.max(...ys); y += 2.3) for (let x = Math.min(...xs); x < Math.max(...xs); x += 2.3) {
       const jx = x + rnd() * 2.3, jy = y + rnd() * 2.3; if (!inPoly(jx, jy, r0)) continue;
+      if (ctx.landAt && ctx.landAt(jx, jy) !== pd) continue; // the drive / walk drawn over the island edge wins
+      if (acc.some(([bx, by, d]) => Math.hypot(bx - jx, by - jy) < d * 0.5 + 0.3)) continue; // not inside an accent boulder
       const z = pd.z(jx, jy) + 0.05; if (rnd() < 0.55) T.push([jx, z, jy, 0.7 + rnd() * 0.7]); else F.push([jx, z, jy, 0.35 + rnd() * 0.3, pal[Math.floor(rnd() * pal.length)]]);
     }
   }

@@ -41,7 +41,46 @@ export function makeQueries(C) {
     return { x: px + n[0] * off, y: py + n[1] * off, n, u: [ux, uy], w, d: best.d, outward };
   };
   const cwAt = (x, y, lvl, types, pad = 0) => (model.casework || []).find((c) => c.lvl === lvl && (!types || types.includes(c.t)) && x >= c.r[0] - pad && x <= c.r[2] + pad && y >= c.r[1] - pad && y <= c.r[3] + pad);
-  return { walls, posts, rectD, wallClear, inWall, nearestFace, cwAt };
+  // Where a wall-mounted device (plate, sconce, grille) actually lands: the nearest built wall face, counting the wall left
+  // under a window sill / over a head (model.walls are split around openings), kept `endPad` in from the wall's ends so it
+  // never hangs past a jamb or into a corner. a0..a1 = device height range above its floor. → nearestFace-style record.
+  const opWalls = new Map();
+  const wallsAt = (lvl, a0, a1) => {
+    const k = `${lvl}|${a0.toFixed(2)}|${a1.toFixed(2)}`; if (opWalls.has(k)) return opWalls.get(k);
+    const list = walls.filter((w) => w.lvl === lvl);
+    for (const o of model.openings) {
+      if (o.lvl !== lvl || !o.u || !(o.w > 0)) continue;
+      const sill = o.sill || 0, head = o.head ?? 8;
+      if (!(a1 < sill - 0.02)) continue; // only the wall under a sill is certain (over a head the room may run on up to a vault)
+      void head;
+      const host = model.walls[o.host] || {};
+      list.push({ lvl, r: [o.c[0], o.c[1], o.u[0], o.u[1], o.w, o.t || host.r?.[5] || 0.33], ext: o.ext, n: host.n, mat: host.mat, op: o });
+    }
+    opWalls.set(k, list); return list;
+  };
+  const mountFace = (x, y, lvl, a0, a1, maxD = 1.6, endPad = 0.3) => {
+    let best = null;
+    for (const w of wallsAt(lvl, a0, a1)) {
+      const [cx, cy, ux, uy, L, T] = w.r, lim = Math.max(0, L / 2 - endPad);
+      const al = (x - cx) * ux + (y - cy) * uy, ac = -(x - cx) * uy + (y - cy) * ux, alc = Math.max(-lim, Math.min(lim, al));
+      const d = Math.hypot(al - alc, Math.max(0, Math.abs(ac) - T / 2));
+      if (d > maxD) continue;
+      if (!best || d < best.d - 1e-6) best = { d, w, al: alc, ac };
+    }
+    if (!best) return null;
+    const { w, al, ac } = best, [cx, cy, ux, uy, , T] = w.r;
+    let s = Math.sign(ac) || 1;
+    const px = cx + ux * al, py = cy + uy * al;
+    if (Math.abs(ac) <= T / 2 + 0.02) {
+      if (w.ext && w.n) s = -Math.sign(-uy * w.n[0] + ux * w.n[1]) || 1;
+      else { const rA = C.roomAt(px - uy * (T / 2 + 0.7), py + ux * (T / 2 + 0.7), lvl), rB = C.roomAt(px + uy * (T / 2 + 0.7), py - ux * (T / 2 + 0.7), lvl); if (rA && !rB) s = 1; else if (rB && !rA) s = -1; }
+    }
+    const n = [-uy * s, ux * s];
+    const outward = w.ext && w.n && n[0] * w.n[0] + n[1] * w.n[1] > 0;
+    const off = T / 2 + (outward ? (w.mat === "siding" ? C.VEN_SIDING : C.VEN_STONE) : 0);
+    return { x: px + n[0] * off, y: py + n[1] * off, n, u: [ux, uy], w, d: best.d, outward };
+  };
+  return { walls, posts, rectD, wallClear, inWall, nearestFace, mountFace, cwAt };
 }
 
 /* ───────── casework ───────── */
@@ -401,6 +440,7 @@ export function buildFixtures(C, Qy, frames) {
         box(basin, cx, cy, u, 4.4, 2.0, b + 0.45, b + 0.46);
         // tile surround on the three walls, shower head + valve
         chrome.push(placed(cyl(0.2, 0.2, 0.05), back[0] + fdir[0] * 0.4, back[1] + fdir[1] * 0.4, b + 6.9, yawFront(fdir), Math.PI / 2.3));
+        chrome.push(placed(cyl(0.025, 0.025, 0.42), back[0] + fdir[0] * 0.2, back[1] + fdir[1] * 0.2, b + 6.95, yawFront(fdir), Math.PI / 2)); // shower arm to the wall
         chrome.push(placed(cyl(0.18, 0.18, 0.03), back[0] + fdir[0] * 0.02, back[1] + fdir[1] * 0.02, b + 3.6, yawFront(fdir), Math.PI / 2));
         // glass panel on the open side
         const gp = [cx + fdir[0] * 1.3 + u[0] * 0.9, cy + fdir[1] * 1.3 + u[1] * 0.9];
@@ -409,13 +449,13 @@ export function buildFixtures(C, Qy, frames) {
     } else if (f.t === "shower" || f.t === "steam") { // tiled pan, frameless glass on the open sides, head + valve
       const S = 3.6, h = S / 2, sides = [[1, 0], [-1, 0], [0, 1], [0, -1]];
       box(panTile, f.x, f.y, [1, 0], S, S, b + 0.01, b + 0.04);
-      let headWall = null, doorDone = false;
+      let headWall = null, headFace = null, doorDone = false;
       for (const s of sides) {
         const ex = f.x + s[0] * h, ey = f.y + s[1] * h, along = [Math.abs(s[1]), Math.abs(s[0])];
         const nearWall = Qy.wallClear(ex + s[0] * 0.15, ey + s[1] * 0.15, f.lvl, false) < 0.35;
         if (nearWall) { // tile the wall face to 8'
-          if (!headWall) headWall = s;
           const nf2 = Qy.nearestFace(ex, ey, f.lvl, 0.6, -2);
+          if (!headWall) { headWall = s; headFace = nf2; }
           const wx2 = nf2 ? nf2.x : ex, wy2 = nf2 ? nf2.y : ey;
           box(wallTile, wx2 - s[0] * 0.02, wy2 - s[1] * 0.02, along, S, 0.03, b + 0.04, b + 8.0);
           continue;
@@ -425,7 +465,8 @@ export function buildFixtures(C, Qy, frames) {
           const pw = S - 2.0, off = (S - pw) / 2;
           box(glassP, ex + along[0] * off, ey + along[1] * off, along, pw, 0.03, b + 0.04, b + 7.0);
           for (const z of [b + 1.0, b + 6.0]) box(chromeB, ex + along[0] * (off - pw / 2), ey + along[1] * (off - pw / 2), along, 0.08, 0.06, z, z + 0.25);
-          box(chromeB, ex - along[0] * (S / 2 - 0.25), ey - along[1] * (S / 2 - 0.25), along, 0.05, 0.3, b + 3.2, b + 4.2); // door pull on the wall side
+          box(glassP, ex + along[0] * (off - pw / 2 - 1.0), ey + along[1] * (off - pw / 2 - 1.0), along, 1.96, 0.03, b + 0.06, b + 7.0); // the 24" door leaf (closed)
+          box(chromeB, ex - along[0] * (S / 2 - 0.25), ey - along[1] * (S / 2 - 0.25), along, 0.05, 0.3, b + 3.2, b + 4.2); // door pull near the latch side
           Q.showerGlassSF = (Q.showerGlassSF || 0) + S * 7; continue;
         }
         box(glassP, ex, ey, along, S, 0.03, b + 0.04, b + 7.0);
@@ -433,7 +474,8 @@ export function buildFixtures(C, Qy, frames) {
       }
       if (f.t === "steam") { slab(ctr, f.x + h - 0.65, f.y, [0, 1], S - 0.1, 1.25, b + 1.42, b + 1.58, 0.02); box(panTile, f.x + h - 0.7, f.y, [0, 1], S - 0.1, 1.1, b + 0.04, b + 1.42); Q.showerSeats = (Q.showerSeats || 0) + 1; }
       { const ld = headWall || [0, -1], dx = f.x + ld[0] * (h - 0.3), dy = f.y + ld[1] * (h - 0.3); box(chromeB, dx, dy, [Math.abs(ld[1]), Math.abs(ld[0])], S - 0.6, 0.18, b + 0.04, b + 0.05); } // linear drain
-      const hwl = headWall || [0, -1], yaw = yawFront([-hwl[0], -hwl[1]]), wx = f.x + hwl[0] * (h - 0.05), wy = f.y + hwl[1] * (h - 0.05);
+      // head arm and valve come off the tiled wall face as built (tile 0.05 proud of the board), not the nominal pan edge
+      const hwl = headWall || [0, -1], yaw = yawFront([-hwl[0], -hwl[1]]), wx = headFace ? headFace.x - hwl[0] * 0.05 : f.x + hwl[0] * (h - 0.05), wy = headFace ? headFace.y - hwl[1] * 0.05 : f.y + hwl[1] * (h - 0.05);
       chrome.push(placed(cyl(0.025, 0.025, 0.6), wx - hwl[0] * 0.3, wy - hwl[1] * 0.3, b + 6.95, yaw, Math.PI / 2));
       chrome.push(placed(cyl(0.3, 0.3, 0.04, 24), wx - hwl[0] * 0.6, wy - hwl[1] * 0.6, b + 6.9, yaw));
       chrome.push(placed(cyl(0.2, 0.2, 0.03, 24), wx, wy, b + 3.8, yaw, Math.PI / 2));
@@ -481,7 +523,11 @@ export function buildFixtures(C, Qy, frames) {
         dark.push(placed(cyl(0.62, 0.62, 0.05, 28), cx + fdir[0] * 1.16, cy + fdir[1] * 1.16, b + lz + 1.4, yaw, Math.PI / 2));
         chrome.push(placed(new THREE.TorusGeometry(0.64, 0.05, 8, 28), cx + fdir[0] * 1.18, cy + fdir[1] * 1.18, b + lz + 1.4, yaw));
       }
-    } else if (f.t === "wh") box(stl, f.x, f.y, [1, 0], 1.4, 0.8, b + 4.0, b + 6.2);
+    } else if (f.t === "wh") { // tankless heater: hung on the nearest wall face (not left in the air at the plan tag)
+      const nw = Qy.mountFace(f.x, f.y, f.lvl, 4.0, 6.2, 12);
+      if (nw) box(stl, nw.x + nw.n[0] * 0.41, nw.y + nw.n[1] * 0.41, [-nw.n[1], nw.n[0]], 1.4, 0.8, b + 4.0, b + 6.2);
+      else box(stl, f.x, f.y, [1, 0], 1.4, 0.8, b + 4.0, b + 6.2);
+    }
     else if (f.t === "ws") box(flatPor, f.x, f.y, [1, 0], 1.2, 1.2, b, b + 4.0);
     else if (f.t === "grill") box(stl, f.x, f.y, [1, 0], 1.8, 3.2, b + 2.9, b + 3.6);
     else if (f.t === "pool") { /* pool equipment: built on its pad with the site equipment (house.js) */ }
@@ -853,9 +899,27 @@ export function buildCeilingFixtures(C, regs, sideRegs) { // (cans, pendants, fa
     arr.forEach((a, i) => { fn(a, pos, q); m4.compose(pos, q, one); im.setMatrixAt(i, m4); });
     G.fixtures.add(pick(im, label)); return im;
   };
-  // supply registers as finished louvered grilles (the HVAC layer shows the duct boots)
-  inst(regs, new THREE.BoxGeometry(1.05, 0.02, 0.5), M.grille, "Supply register · 10×4 louvered, white (designed)", ([x, z, y], p) => { p.set(x, z - 0.02, y); q.identity(); });
-  inst(sideRegs, new THREE.BoxGeometry(1.05, 0.5, 0.02), M.grille, "High sidewall supply register (designed)", ([x, z, y], p) => { p.set(x, z, y); q.identity(); });
+  // supply registers as finished louvered grilles (the HVAC layer shows the duct boots). The grille goes on the finished
+  // surface that was built there: a ray up to the first ceiling (tray, vault, step) for a ceiling register, the nearest wall
+  // face (turned to face the room) for a high sidewall one, so none is left hanging under or over a ceiling.
+  const ceils = [];
+  for (const g of [G.drywall, G.interior, G.roof]) for (const o of g.children) { const lb = String((o.userData.info && (o.userData.info.label || o.userData.info)) || ""); if (o.isMesh && /ceiling/i.test(lb) && !/header|cricket/i.test(lb)) ceils.push(o); }
+  const rc = new THREE.Raycaster(), up = new THREE.Vector3(0, 1, 0);
+  const ceilNear = (x, z, y) => { // nearest ceiling surface within 3' above or below the duct's grille height
+    let best = null; rc.set(new THREE.Vector3(x, z - 3, y), up); rc.far = 6;
+    for (const h of rc.intersectObjects(ceils, false)) if (best == null || Math.abs(h.point.y - z) < Math.abs(best - z)) best = h.point.y;
+    return best;
+  };
+  const Qy = C.Qy, Yax = new THREE.Vector3(0, 1, 0), ceilOnly = [];
+  const side2 = sideRegs.map(([x, z, y]) => {
+    const lvl = z > (C.FFL2 || 12.5) - 0.5 ? 2 : 1, base = lvl === 1 ? 0 : C.ffl2At(x, y), nf = Qy && Qy.mountFace(x, y, lvl, z - base - 0.3, z - base + 0.3, 2.5, 0.7);
+    if (!nf) { ceilOnly.push([x, z, y]); return null; } // no wall to carry it: a ceiling grille instead
+    const c = ceilNear(nf.x + nf.n[0] * 0.3, z, nf.y + nf.n[1] * 0.3); // keep it under the ceiling at the wall
+    return [nf.x + nf.n[0] * 0.012, c != null ? Math.min(z, c - 0.45) : z, nf.y + nf.n[1] * 0.012, Math.atan2(nf.n[0], nf.n[1])];
+  }).filter(Boolean);
+  const regs2 = [...regs, ...ceilOnly].map(([x, z, y]) => { const c = ceilNear(x, z, y); return [x, c != null ? c : z, y]; });
+  inst(regs2, new THREE.BoxGeometry(1.05, 0.02, 0.5), M.grille, "Supply register · 10×4 louvered, white (designed)", ([x, z, y], p) => { p.set(x, z - 0.012, y); q.identity(); });
+  inst(side2, new THREE.BoxGeometry(1.05, 0.5, 0.02), M.grille, "High sidewall supply register (designed)", ([x, z, y, r], p, qq) => { p.set(x, z, y); qq.setFromAxisAngle(Yax, r); });
 }
 
 /* ───────── stair (sheet 3): oak treads with nosings, painted risers, closed stringer / 1-hr enclosure, guard ───────── */
@@ -972,7 +1036,7 @@ export function buildGuards(C, Qy) {
   }
   // Patio 2 east edge: 42" wrought-iron rail (sheet 3); L2 open-to-below over the stair hall: 42" guard on its open edges
   const runs = [
-    { lvl: 1, a: [53.0, -24.0], b: [53.0, -11.0], z: 0, nI: [-1, 0], label: "42\" wrought-iron rail · Patio 2 east edge (sheet 3)" },
+    { lvl: 1, a: [53.0, -22.25], b: [53.0, -11.0], z: 0, nI: [-1, 0], label: "42\" wrought-iron rail · Patio 2 east edge (sheet 3)" },
     { lvl: 2, a: [-19.2, 4.2], b: [-19.2, 21.4], nI: [1, 0] }, // 42" H. rail, east edge of the open-to-below (sheet 4)
     { lvl: 2, a: [-25.2, 4.2], b: [-19.2, 4.2], nI: [0, -1] }, // north edge of the open-to-below (hall side)
   ];
@@ -1024,11 +1088,15 @@ export function buildClosets(C, Qy) {
         t0 += 0.05; t1 -= 0.05; if (t1 - t0 < 1.2) return;
         const tm = (t0 + t1) / 2, len = t1 - t0, px = x0 + u[0] * tm + n[0] * (dep / 2 + 0.02), py = y0 + u[1] * tm + n[1] * (dep / 2 + 0.02);
         const rx = x0 + u[0] * tm + n[0] * 0.95, ry = y0 + u[1] * tm + n[1] * 0.95;
+        // shelf-and-rod brackets (ends + ≤3' o.c.): a hanger from the shelf down round the rod and an arm back to the wall,
+        // so the rod is carried, not floating under the shelf
+        const brackets = (zr) => { const nb = Math.max(2, Math.ceil(len / 3) + 1); for (let k = 0; k < nb; k++) { const t = t0 + 0.12 + (len - 0.24) * k / (nb - 1), bx = x0 + u[0] * t, by = y0 + u[1] * t;
+          box(rod, bx + n[0] * 0.62, by + n[1] * 0.62, u, 0.03, 0.04, b + zr - 0.06, b + zr + 0.25); box(rod, bx + n[0] * 0.33, by + n[1] * 0.33, u, 0.03, 0.62, b + zr + 0.21, b + zr + 0.25); } };
         if (linen) for (let k = 0; k < 5; k++) box(sh, px, py, u, len, dep, b + 1.5 + k * 1.3, b + 1.56 + k * 1.3);
         else if (ei === 0 && L > 4) { // 2 rods / 2 shelves
-          for (const zr of [3.45, 6.9]) { box(sh, x0 + u[0] * tm + n[0] * 0.62, y0 + u[1] * tm + n[1] * 0.62, u, len, 1.2, b + zr + 0.25, b + zr + 0.31); box(rod, x0 + u[0] * tm + n[0] * 0.62, y0 + u[1] * tm + n[1] * 0.62, u, len, 0.09, b + zr - 0.05, b + zr + 0.04); }
+          for (const zr of [3.45, 6.9]) { brackets(zr); box(sh, x0 + u[0] * tm + n[0] * 0.62, y0 + u[1] * tm + n[1] * 0.62, u, len, 1.2, b + zr + 0.25, b + zr + 0.31); box(rod, x0 + u[0] * tm + n[0] * 0.62, y0 + u[1] * tm + n[1] * 0.62, u, len, 0.09, b + zr - 0.05, b + zr + 0.04); }
         } else { // 1 rod / 1 shelf
-          box(sh, x0 + u[0] * tm + n[0] * 0.62, y0 + u[1] * tm + n[1] * 0.62, u, len, 1.2, b + 5.75, b + 5.81); box(rod, x0 + u[0] * tm + n[0] * 0.62, y0 + u[1] * tm + n[1] * 0.62, u, len, 0.09, b + 5.45, b + 5.54);
+          brackets(5.5); box(sh, x0 + u[0] * tm + n[0] * 0.62, y0 + u[1] * tm + n[1] * 0.62, u, len, 1.2, b + 5.75, b + 5.81); box(rod, x0 + u[0] * tm + n[0] * 0.62, y0 + u[1] * tm + n[1] * 0.62, u, len, 0.09, b + 5.45, b + 5.54);
           void rx; void ry;
         }
         lf += len;

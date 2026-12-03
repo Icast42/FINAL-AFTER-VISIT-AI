@@ -357,7 +357,7 @@ export function buildHouse(model, opts = {}) {
   const ROUTE = { cavity1, cavity2, attic2, cavOK, routeOK, routeH, outOfL2, vaultAt, underL2, roofTop };
   // context for the installed-product details (interior.js)
   const C = { model, M, G, Q, pick, addMesh, roomAt, ffl2At, baseAt, wallBase, VEN_SIDING, VEN_STONE };
-  const Qy = makeQueries(C);
+  const Qy = makeQueries(C); C.Qy = Qy; C.FFL2 = FFL2;
   const doors = []; // H.doors: swing / slide leaves pivoted at the hinge (main.js animates set(t))
   const trimB = { trim: new Buf(), ret: new Buf(), stool: new Buf() };
 
@@ -695,7 +695,10 @@ export function buildHouse(model, opts = {}) {
       }
       if (o.kind === "storefront" && o.doorBay != null) { // one operable swing door in the storefront: pulls both faces
         const t = edgeT(o.doorBay + 1) - 0.45;
-        for (const sg of [1, -1]) frameBox(frameBuf, cx + u[0] * t + no[0] * sg * 0.2, cy + u[1] * t + no[1] * sg * 0.2, z0 + 2.6, z0 + 5.4, u, 0.08, 0.08);
+        for (const sg of [1, -1]) {
+          frameBox(frameBuf, cx + u[0] * t + no[0] * sg * 0.2, cy + u[1] * t + no[1] * sg * 0.2, z0 + 2.6, z0 + 5.4, u, 0.08, 0.08);
+          for (const zz of [z0 + 2.9, z0 + 5.1]) frameBox(frameBuf, cx + u[0] * t + no[0] * sg * 0.11, cy + u[1] * t + no[1] * sg * 0.11, zz - 0.04, zz + 0.04, u, 0.05, 0.22); // standoffs to the glass
+        }
       }
       if (o.kind === "storefront" && o.doorPair != null) { // centred pair of swing doors (SF09: DOUBLE DOOR PANELS IN MIDDLE, sheets 3/5)
         const k0 = o.doorPair, tm = edgeT(k0 + 1), sf = 0.13, dd = d * 1.25;
@@ -804,6 +807,7 @@ export function buildHouse(model, opts = {}) {
   }
 
   /* ---- exterior light fixtures that show on the elevations: entry lanterns, eave floods, garage sconces ---- */
+  const lanternDevs = G.exterior.userData.lanternDevs = new Set(); // devices drawn here as the finished fixture (buildElectrical keeps them x-ray only)
   {
     const lan = new Buf(), glow = new Buf();
     const nearestExt = (x, y, lvl) => {
@@ -830,6 +834,7 @@ export function buildHouse(model, opts = {}) {
       const ven = hit.w.mat === "siding" ? VEN_SIDING : VEN_STONE, off = hit.w.r[5] / 2 + ven;
       const z = (L.lvl === 1 ? 0 : ffl2At(d.x, d.y)) + (d.aff || 7);
       lantern(hit.px + hit.w.n[0] * off, hit.py + hit.w.n[1] * off, d.t === "flood" ? Math.min(z, (roofAt(hit.px, hit.py, 7) ?? z + 1) - 0.9) : z, hit.w.n, d.t);
+      lanternDevs.add(d);
     }
     // detached garage fixtures from its electrical plan (sheet 7): walls are axis-aligned, outward normal by side
     { const GB = model.garage.bbox;
@@ -837,7 +842,7 @@ export function buildHouse(model, opts = {}) {
         if (d.t !== "ext_light" && d.t !== "flood") continue;
         const n = d.y > GB[3] - 0.1 ? [0, 1] : d.y < GB[1] + 0.1 ? [0, -1] : d.x > GB[2] - 0.1 ? [1, 0] : [-1, 0];
         const fx = n[0] ? (n[0] > 0 ? GB[2] : GB[0]) + n[0] * VEN_STONE : d.x, fy = n[1] ? (n[1] > 0 ? GB[3] : GB[1]) + n[1] * VEN_STONE : d.y;
-        lantern(fx + n[0] * 0.02, fy + n[1] * 0.02, d.z, n, d.t);
+        lantern(fx + n[0] * 0.02, fy + n[1] * 0.02, d.z, n, d.t); lanternDevs.add(d);
       } }
     addMesh(G.exterior, lan.geo(), M.lantern, "Exterior light fixture · lantern / flood (sheets 5-7, 9)");
     addMesh(G.exterior, glow.geo(), M.lanternGlass, null, { cast: false });
@@ -1116,7 +1121,19 @@ export function buildHouse(model, opts = {}) {
         else for (let y = r.y0 + 1; y < r.y1 - 0.5; y += 2) rafters.push([r.x0, y, z(r.x0, y) - TH, r.x1, y, z(r.x1, y) - TH]);
         Q.roofPlanSF += (r.x1 - r.x0) * (r.y1 - r.y0);
       } else if (r.type === "flat") {
-        boxFaces(metal, metal, metal, metal, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, [1, 0], r.x1 - r.x0, r.y1 - r.y0, r.z - (r.th || 0.35), r.z, null);
+        // an awning hangs off the wall: run its back edge in to the wall face it bears on (no gap over the storefront head)
+        let { x0, x1, y0, y1 } = r;
+        for (const w of walls) {
+          if (!w.ext || (w.lvl || 1) !== 1) continue; const [cx, cy, ux, uy, L, T] = w.r;
+          if (Math.abs(uy) < 0.05 && cx + L / 2 > r.x0 && cx - L / 2 < r.x1) { // wall runs along x
+            if (cy < r.y0 && r.y0 - (cy + T / 2) < 1.0) y0 = Math.min(y0, cy + T / 2);
+            if (cy > r.y1 && (cy - T / 2) - r.y1 < 1.0) y1 = Math.max(y1, cy - T / 2);
+          } else if (Math.abs(ux) < 0.05 && cy + L / 2 > r.y0 && cy - L / 2 < r.y1) { // wall runs along y
+            if (cx < r.x0 && r.x0 - (cx + T / 2) < 1.0) x0 = Math.min(x0, cx + T / 2);
+            if (cx > r.x1 && (cx - T / 2) - r.x1 < 1.0) x1 = Math.max(x1, cx - T / 2);
+          }
+        }
+        boxFaces(metal, metal, metal, metal, (x0 + x1) / 2, (y0 + y1) / 2, [1, 0], x1 - x0, y1 - y0, r.z - (r.th || 0.35), r.z, null);
         Q.metalSF += (r.x1 - r.x0) * (r.y1 - r.y0);
       }
     }
@@ -1607,9 +1624,17 @@ export function buildHouse(model, opts = {}) {
     const bm = new Buf();
     for (const by of [4.3, 13.3]) boxFaces(bm, bm, bm, bm, 19.0, by, [1, 0], 29, 0.67, 13.0, 14.0, null);
     for (const bx of [-6.2, -0.5]) boxFaces(bm, bm, bm, bm, bx, 8.2, [0, 1], 9, 0.67, 11.3, 12.0, null);
-    boxFaces(bm, bm, bm, bm, 43.7, -9.0, [0, 1], 24, 0.5, 17.3, 18.6, null);   // primary bedroom ridge beam 6x16
-    boxFaces(bm, bm, bm, bm, 41.8, 41.0, [0, 1], 16, 0.5, 15.6, 16.9, null);  // study
-    boxFaces(bm, bm, bm, bm, 19.6, 32.5, [0, 1], 9, 0.5, 16.2, 17.5, null);  // foyer
+    // ridge beams (6x16, 1.3' deep) sit up in the apex of their vault, as built from the roof over them, and run on to the
+    // end walls that carry them: never hung under the ceiling or stopped short in the air
+    const ridgeBeam = (x, y, L, z0) => {
+      const v = vaultAt(x, y, 0), top = v != null ? v + 0.02 : z0 + 1.3;
+      let a = -L / 2, b = L / 2;
+      for (const sg of [-1, 1]) { for (let t = L / 2; t < L / 2 + 6; t += 0.1) { if (Qy.inWall(x, y + sg * t, 1, 0)) { if (sg < 0) a = -t; else b = t; break; } } }
+      boxFaces(bm, bm, bm, bm, x, y + (a + b) / 2, [0, 1], b - a, 0.5, top - 1.3, top, null);
+    };
+    ridgeBeam(43.7, -9.0, 24, 17.3); // primary bedroom ridge beam 6x16
+    ridgeBeam(41.8, 41.0, 16, 15.6); // study
+    ridgeBeam(19.6, 32.5, 9, 16.2); // foyer
     addMesh(G.interior, bm.geo(), M.beam, "Exposed wood beams · 8\"×12\" great room, 6\"×16\" ridge beams (sheet 3)");
   }
 
@@ -1621,7 +1646,9 @@ export function buildHouse(model, opts = {}) {
     st.quad(P(x0, y0, FFL2), P(x1, y0, FFL2), P(x1, y0, zt), P(x0, y0, zt), [x0, FFL2], [x1, FFL2], [x1, zt], [x0, zt], V3(0, 0, -1));
     addMesh(G.interior, st.geo(), M.wood, "Media room · 6\" step-up platform, wood (sheet 4, Section B)", { cast: false });
     Q.woodFloorSF += 0; // same room area, already counted
-    const zc = ffl2At(-16.8, 15.1) + 10.0 - 0.02, hx = -16.8, hy = 15.15; // hall ceiling 10'-0" above the raised L2 floor (sheet 10)
+    const hx = -16.8, hy = 15.15;
+    let zc = ffl2At(-16.8, 15.1) + 10.0 - 0.02; // hall ceiling 10'-0" above the L2 floor (sheet 10) … or wherever the hall ceiling was built
+    { const rc = new THREE.Raycaster(new THREE.Vector3(hx, ffl2At(hx, hy) + 4, hy), new THREE.Vector3(0, 1, 0), 0, 12), h = rc.intersectObjects(G.interior.userData.ceilings || [], false)[0]; if (h) zc = h.point.y - 0.02; }
     const hm = (w, h, d, x, z, y, mat) => { const mm = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); mm.position.set(x, z, y); G.interior.add(pick(mm, "Pull-down attic stair · 22\"×54\" hatch in hall ceiling (sheet 10 P.D. STAIR)")); return mm; };
     hm(2.0, 0.04, 4.5, hx, zc - 0.03, hy, M.drywall);
     for (const [w, d, ox, oy] of [[2.2, 0.12, 0, -2.3], [2.2, 0.12, 0, 2.3], [0.12, 4.7, -1.06, 0], [0.12, 4.7, 1.06, 0]]) hm(w, 0.06, d, hx + ox, zc - 0.05, hy + oy, M.trimWhite || M.cap || M.drywall);
@@ -1849,7 +1876,10 @@ export function buildHouse(model, opts = {}) {
       return b;
     };
     const SM = LSX.siteMaterials();
-    const lctx = { P, V3, Buf, boxFaces, addMesh, pick, G, M, Q, SM, model, ground, natural, inPoly, polyArea, ringsIn, surfZ: (x, y) => { for (const pd of landPads) if (ringsIn(pd.rings, x, y)) return pd.z(x, y) + 0.05; return ground(x, y); } };
+    const lctx = { P, V3, Buf, boxFaces, addMesh, pick, G, M, Q, SM, model, ground, natural, inPoly, polyArea, ringsIn, surfZ: (x, y) => { for (const pd of landPads) if (ringsIn(pd.rings, x, y)) return pd.z(x, y) + 0.05; return ground(x, y); },
+      landAt: (x, y) => landPads.find((pd) => ringsIn(pd.rings, x, y)) || null,
+      blockRects: [[-77.2, -51.7, -69.3, -36.8], [-69.3, -51.7, -67.9, -50.9], [-69.3, -37.6, -67.9, -36.8]] }; // pool-equipment pad + its 5' screen walls (site equipment below)
+    G.landscape.userData.q = { landAt: lctx.landAt, surfZ: lctx.surfZ, ground }; // site queries (QC tools)
     if (LS) {
       const MAT = { drive: [M.drive, "Concrete driveway + motor court (Strata L1.0 layout)", "driveSF"], meadow: [SM.meadow, "Prairie / meadow planting · circle-drive island, hydromulch mix 1 (L5.1)", "landMeadowSF"], paving: [SM.paving, "Sawn limestone paving · entry walk + motor-court landing (L5.1, L6.0)", "landPaveSF"],
         turf: [M.turf, "Artificial turf walking zones · rear terraces (L5.2)", "landTurfSF"], putting: [M.putting, "Putting green (L5.2)", "landPuttSF"], mulch: [M.mulch, "Planting bed · Texas native hardwood mulch with shrubs/perennials (L5.x)", "landBedSF"], lawn: [M.grass, "Zoysia lawn (L5.2)", "landLawnSF"],
@@ -1992,6 +2022,8 @@ export function buildHouse(model, opts = {}) {
       const pvc = new THREE.MeshStandardMaterial({ color: 0xf0f0ec, roughness: 0.6 });
       for (const [y0, y1] of [[-48.6, -44.2], [-44.2, -40.2]]) { const pp = add(new THREE.CylinderGeometry(0.11, 0.11, y1 - y0, 10), pvc, -74.9, z + 0.9, (y0 + y1) / 2, lab); pp.rotation.x = Math.PI / 2; }
       const pp = add(new THREE.CylinderGeometry(0.11, 0.11, 7.0, 10), pvc, -70.8, z + 0.9, -44.6, lab); pp.rotation.x = Math.PI / 2;
+      for (const py of [-48.1, -41.1]) add(new THREE.CylinderGeometry(0.11, 0.11, 1.01, 10), pvc, -70.8, z + 0.5, py, lab); // header risers out of the pad (suction / return lines)
+      for (const py of [-40.2, -48.6]) add(new THREE.CylinderGeometry(0.11, 0.11, 1.01, 10), pvc, -74.9, z + 0.5, py, lab); // equipment-side manifold risers
       screenWall(-77.2, -51.3, -67.9, -51.3, 5, "pool equipment", z); screenWall(-77.2, -37.2, -67.9, -37.2, 5, "pool equipment", z);
     }
     // generator pad on the north side of the garage (sheet 4 GENERATOR AREA; WP/GFI + disconnect at -125, 19.6)
@@ -2024,7 +2056,7 @@ export function buildHouse(model, opts = {}) {
   mark("mep");
   // shadows: only big things cast
   root.traverse((o) => { if (o.isMesh && o.material === M.glass) o.castShadow = false; });
-  return { root, G, M, Q, picks, opInfo, ground, ROUTE, roofAt, ffl2At, roomAt, doors, prof };
+  return { root, G, M, Q, picks, opInfo, ground, ROUTE, roofAt, ffl2At, roomAt, doors, prof, Qy };
 }
 
 /* ───────────────────────── electrical ───────────────────────── */
@@ -2044,6 +2076,31 @@ function buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, RT, Qy) {
   // wall-mounted devices: centre this far off the wall face (plates 2-3/4" x 4-1/2", about 3/8" proud)
   const PL = 0.015, WALL_DEV = { switch: PL, switch3: PL, switch4: PL, switch5: PL, pb: PL, rec: PL, rec_gfi: PL, rec_wp: PL, rec_appl: PL, rec_usb: PL, rec_high: PL, rec_220: PL, av_box: PL, tv_data: PL, sconce: 0.17, ext_light: 0.17 };
   const KIND = (t) => (t === "can" || t === "accent" || t === "flush" ? "cans" : t.startsWith("rec") || t === "av_box" ? "recs" : t.startsWith("switch") || t === "pb" ? "switches" : null);
+  // ceiling devices go on the ceiling that was actually built over them (room, tray, vault, patio / carport T&G, stairwell),
+  // not on a nominal height: a ray straight up from 4' above the floor to the first finished ceiling surface
+  const CEIL_DEV = new Set(["can", "accent", "flush", "exhaust", "smoke", "smoke_co", "heater", "panel24", "fan", "pendant", "chandelier", "linear"]);
+  const ceilMeshes = [];
+  for (const g of [G.drywall, G.interior, G.roof]) for (const o of g.children) { const lb = String((o.userData.info && (o.userData.info.label || o.userData.info)) || ""); if (o.isMesh && /ceiling/i.test(lb) && !/header|cricket/i.test(lb)) ceilMeshes.push(o); }
+  const rcUp = new THREE.Raycaster(); rcUp.far = 30;
+  const ceilHit = (x, y, base) => { rcUp.set(new THREE.Vector3(x, base + 4, y), new THREE.Vector3(0, 1, 0)); const h = rcUp.intersectObjects(ceilMeshes, false)[0]; return h && h.point.y > base + 6.5 ? h.point.y : null; };
+  // finished surfaces a device can sit on when no wall is near (casework sides, fireplace niches, countertops)
+  const surfMeshes = []; for (const g of [G.fixtures, G.drywall, G.interior, G.exterior]) for (const o of g.children) if (o.isMesh && !o.isInstancedMesh && o.material && !o.material.isLineMaterial && o.material.visible !== false && !o.material.transparent) surfMeshes.push(o);
+  const rcS = new THREE.Raycaster();
+  const sideHit = (x, z, y) => { // nearest vertical face within 1.3' along ±x / ±z
+    let best = null;
+    for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { rcS.set(new THREE.Vector3(x, z, y), new THREE.Vector3(ax, 0, ay)); rcS.far = 1.3; const h = rcS.intersectObjects(surfMeshes, false)[0]; if (h && (!best || h.distance < best.d)) best = { d: h.distance, x: h.point.x, y: h.point.z, n: [-ax, -ay] }; }
+    return best;
+  };
+  const topHit = (x, z, y) => { rcS.set(new THREE.Vector3(x, z, y), new THREE.Vector3(0, -1, 0)); rcS.far = 3; const h = rcS.intersectObjects(surfMeshes, false)[0]; return h ? h.point.y : null; };
+  const GB = model.garage && model.garage.bbox, GT = 0.33;
+  const garageFace = (x, y) => { // nearest face of the detached garage's box walls: inside face when the device is inside, else the stone face
+    if (!GB) return null;
+    const inside = x > GB[0] && x < GB[2] && y > GB[1] && y < GB[3], off = inside ? -GT : VEN_STONE;
+    const c = [[Math.abs(x - GB[0]), [-1, 0]], [Math.abs(x - GB[2]), [1, 0]], [Math.abs(y - GB[1]), [0, -1]], [Math.abs(y - GB[3]), [0, 1]]].sort((p, q) => p[0] - q[0])[0];
+    const o = c[1], n = inside ? [-o[0], -o[1]] : o;
+    const fx = o[0] ? (o[0] < 0 ? GB[0] : GB[2]) + o[0] * off : x, fy = o[1] ? (o[1] < 0 ? GB[1] : GB[3]) + o[1] * off : y;
+    return { x: fx, y: fy, n };
+  };
   for (const L of E) {
     const bAt = (x, y) => (L.lvl === 1 ? 0 : ffl2At(x, y));
     const clg = (x, y) => {
@@ -2062,16 +2119,23 @@ function buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, RT, Qy) {
       segs.push(x0, z, y0, x1, z, y1); Q.wireLF += Math.hypot(x1 - x0, y1 - y0);
     }
     for (const d of L.devices || []) {
-      const z = d.z != null ? d.z : d.aff == null ? clg(d.x, d.y) : bAt(d.x, d.y) + d.aff;
+      let z = d.z != null ? d.z : d.aff == null ? clg(d.x, d.y) : bAt(d.x, d.y) + d.aff;
       let rot = d.o === "h" ? 0 : d.o === "v" ? Math.PI / 2 : 0, dx = d.x, dy = d.y;
       // wall devices: the plan symbol sits off the wall line; mount the plate on the nearest wall face, facing the room
       const hd = WALL_DEV[d.t];
-      if (hd != null && !L.garage && Qy) {
-        const nf = Qy.nearestFace(d.x, d.y, L.lvl, 1.5, 0.12);
+      if (hd != null && L.garage) { // detached garage: axis-aligned walls (sheet 7); inside face, or the outside face for a device drawn outside
+        const nf = garageFace(d.x, d.y); if (nf) { dx = nf.x + nf.n[0] * hd; dy = nf.y + nf.n[1] * hd; rot = Math.atan2(nf.n[0], nf.n[1]); }
+      } else if (hd != null && Qy) {
+        // the nearest built face, counting the wall under a sill / over a head, kept clear of the wall ends
+        const a = z - bAt(d.x, d.y), nf = Qy.mountFace(d.x, d.y, L.lvl, a - 0.4, a + 0.4, 1.6);
+        const sh = nf ? null : sideHit(d.x, z, d.y); // no wall: on the casework side / fireplace niche face actually built there
         if (nf) { dx = nf.x + nf.n[0] * hd; dy = nf.y + nf.n[1] * hd; rot = Math.atan2(nf.n[0], nf.n[1]); }
-        else { const nf2 = Qy.nearestFace(d.x, d.y, L.lvl, 4.0, -0.5); if (nf2) rot = Math.atan2(nf2.n[0], nf2.n[1]); } // on casework / a fireplace face: keep the spot, face the room
-      }
-      (byType[d.t] = byType[d.t] || []).push([dx, z, dy, rot, d]);
+        else if (sh) { dx = sh.x + sh.n[0] * hd; dy = sh.y + sh.n[1] * hd; rot = Math.atan2(sh.n[0], sh.n[1]); }
+        else { const nf2 = Qy.nearestFace(d.x, d.y, L.lvl, 4.0, -0.5); if (nf2) rot = Math.atan2(nf2.n[0], nf2.n[1]); }
+      } else if (d.t === "rec_ct") { const t2 = topHit(d.x, z + 0.6, d.y); if (t2 != null) z = t2 + 0.012; // pop-up: flush on the countertop
+      } else if (d.aff == null && CEIL_DEV.has(d.t)) { const c2 = ceilHit(dx, dy, bAt(d.x, d.y)); if (c2 != null) z = c2 - (d.t === "fan" || d.t === "pendant" || d.t === "chandelier" ? 0 : 0.08); } // on the ceiling as built
+      const lt = G.exterior.userData.lanternDevs && G.exterior.userData.lanternDevs.has(d) ? "lantern_box" : d.t; // a lantern is already drawn on the facade
+      (byType[lt] = byType[lt] || []).push([dx, z, dy, rot, d]);
       const k = KIND(d.t); if (k) counts[k]++;
       if (d.t === "rec_gfi" || d.t === "rec_drawer") counts.gfi++;
       if (d.t === "rec_wp") counts.wpgfi++;
@@ -2102,13 +2166,16 @@ function buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, RT, Qy) {
   inst(["exhaust"], new THREE.BoxGeometry(0.9, 0.15, 0.9), M.device, LABEL.exhaust);
   inst(["smoke", "smoke_co"], new THREE.CylinderGeometry(0.25, 0.25, 0.1, 12), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xff2a2a, emissiveIntensity: 0.6 }), "Smoke · smoke/CO detector (sheets 9–10)");
   inst(["heater"], new THREE.BoxGeometry(3, 0.25, 0.6), M.panel, LABEL.heater);
-  inst(["rec", "rec_appl", "rec_usb", "rec_high", "rec_220", "rec_ct", "rec_drawer", "av_box"], new THREE.BoxGeometry(0.235, 0.38, 0.03), M.device, "Receptacle (type and height per sheets 9–10)");
+  inst(["rec", "rec_appl", "rec_usb", "rec_high", "rec_220", "av_box"], new THREE.BoxGeometry(0.235, 0.38, 0.03), M.device, "Receptacle (type and height per sheets 9–10)");
+  inst(["rec_ct"], new THREE.CylinderGeometry(0.17, 0.17, 0.02, 20), M.device, "Countertop pop-up receptacle");
+  inst(["rec_drawer"], new THREE.BoxGeometry(0.235, 0.38, 0.03), M.device, "In-drawer receptacle (x-ray)"); // inside the drawer box: not seen in the finished room
   inst(["rec_gfi", "rec_wp"], new THREE.BoxGeometry(0.235, 0.38, 0.03), new THREE.MeshStandardMaterial({ color: 0x9fd7ff, emissive: 0x1b5f8a, emissiveIntensity: 0.6 }), "GFI / weatherproof GFI receptacle (sheets 9–10)");
   inst(["rec_floor"], new THREE.BoxGeometry(0.45, 0.06, 0.45), M.device, LABEL.rec_floor);
   inst(["tv_data"], new THREE.BoxGeometry(0.235, 0.38, 0.03), new THREE.MeshStandardMaterial({ color: 0xb79bff, emissive: 0x3a2466, emissiveIntensity: 0.6 }), LABEL.tv_data);
   inst(["switch", "switch3", "switch4", "switch5", "pb"], new THREE.BoxGeometry(0.235, 0.38, 0.03), M.switch, "Switch / dimmer · 3-way · 4-way (sheets 9–10)");
   inst(["sconce", "ext_light"], new THREE.BoxGeometry(0.42, 0.75, 0.34), lamp, "Wall sconce / exterior wall light (sheets 9–10)");
   inst(["flood"], new THREE.BoxGeometry(0.9, 0.5, 0.6), lamp, LABEL.flood);
+  inst(["lantern_box"], new THREE.BoxGeometry(0.42, 0.42, 0.12), M.panel, "Exterior light box (x-ray)");
   inst(["ucl", "toekick"], new THREE.BoxGeometry(1, 0.06, 0.12), lamp, "Under-cabinet / toe-kick LED strip (sheets 9–10)", (d, v) => { const len = d.len || 1; if (d.dir === "v") v.set(0.12, 1, len / 0.12); else v.set(len, 1, 1); });
   inst(["panel24"], new THREE.BoxGeometry(1, 0.12, 1), lamp, "2'x4' LED panel (garage, sheet 7)", (d, v) => (d.dir === "v" ? v.set(2, 1, 4) : v.set(4, 1, 2)));
   inst(["rec_ev"], new THREE.BoxGeometry(0.45, 0.55, 0.3), M.panel, "EV charger receptacle · 240V (garage, sheet 7)");
@@ -2144,7 +2211,7 @@ function buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, RT, Qy) {
   const panel = new THREE.Mesh(new THREE.BoxGeometry(1.4, 4.0, 0.5), M.panel); panel.position.set(-44.5, 4.5, 30.5); G.electrical.add(pick(panel, "Main panel · 400A service + subpanels (location assumed; not on plans)"));
   // what you see in the finished house: every fixture and device (not the wiring); main.js shows these with the fixtures layer
   // x-ray colour-coded devices (GFI, data, smoke) and the panel stay with the x-ray layer
-  const XRAY_ONLY = /GFI|TV \/ data|Smoke|Main panel|EV charger|heater/i;
+  const XRAY_ONLY = /GFI|TV \/ data|Smoke|Main panel|EV charger|heater|x-ray/i;
   G.electrical.userData.finishDevices = G.electrical.children.filter((c) => c !== wires && !XRAY_ONLY.test(String((c.userData.info && (c.userData.info.label || c.userData.info)) || "")));
   Q.elec = counts;
   Q.elecDevices = Object.values(byType).reduce((a, v) => a + v.length, 0);
