@@ -489,6 +489,8 @@ site['deck']=[[-21.6,-22.7],[39.7,-22.7],[39.7,-22.0],[52.9,-21.0],[57.3,-21.0],
 import site_terrain
 site['terrain']=site_terrain.build()   # existing grade from the sheet 2 contours (z relative to FF)
 model['site']=site
+import landscape
+model['landscape']=landscape.build(model)   # Strata landscape set: surfaces + grading (FFE 987.5)
 pickle.dump(model,open('model_partial.pkl','wb'))
 print('walls',len(walls),'ext',sum(w['ext'] for w in walls),'posts',sum(w['post'] for w in walls),'ops',len(ops))
 import collections

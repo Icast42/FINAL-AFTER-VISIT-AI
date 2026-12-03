@@ -1,6 +1,6 @@
 """Existing grade from the 1"=60' site plan (sheet 2): 1-ft contour dashes are chained into lines, the labelled
 5-ft contours fix their elevations, every other line snaps to the nearest whole foot, and a Laplace solve fills
-the grid. Output: model feet, z relative to the finished floor (FF = 981.5', from the four elevations' grade lines).
+the grid. Output: model feet, z relative to the finished floor, FFE 987.5' (house and detached garage, Strata landscape set).
 Registration: the house outline on the site plan is 167 x 127 pt = 139' x 106' at 1.2 pt/ft."""
 import re, json, numpy as np, pymupdf
 from scipy.spatial import cKDTree
@@ -8,7 +8,7 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import spsolve
 from common import D
 A, BX, BY = 1.2, 2843.5, 1728.5          # sheet-2 pt = A * model ft + B
-FF = 981.5
+FF = 987.5   # FFE of house and detached garage (Strata landscape set, every sheet)
 X0, Y0, X1, Y1, G = -330.0, -220.0, 330.0, 230.0, 2.0
 def _dashes():
     p = D[1]; R = pymupdf.Rect(2400, 1450, 3350, 2250)

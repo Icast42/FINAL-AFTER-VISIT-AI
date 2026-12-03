@@ -119,6 +119,12 @@ function makeMaterials() {
     beam: std({ map: TX.planks({ base: "#9b7149", board: 12, len: 20, seed: 13, ft: [8, 8], dark: 0.05 }), roughness: 0.65 }),
     frame: std({ color: 0x15171a, roughness: 0.45, metalness: 0.6 }),
     metalPanel: std({ color: 0x2a2d31, roughness: 0.5, metalness: 0.55 }),
+    turf: std({ map: TX.grass(), color: 0x7fae5a, roughness: 0.9 }),
+    putting: std({ map: TX.grass(), color: 0x6fb04e, roughness: 0.75 }),
+    meadow: std({ map: TX.grass(), color: 0xc8c08a, roughness: 1 }),
+    mulch: std({ color: 0x4a3526, roughness: 1 }),
+    paver: std({ map: TX.concrete("#d9cdb4", [6, 6], 21, false), roughness: 0.85 }),
+    boulder: std({ map: TX.concrete("#cbbd9c", [3, 3], 41, false), roughness: 0.95, side: THREE.DoubleSide }),
     lantern: std({ color: 0x1a1b1d, roughness: 0.5, metalness: 0.6 }),
     lanternGlass: std({ color: 0xfff1d0, emissive: 0xffc870, emissiveIntensity: 0.9, roughness: 0.3 }),
     glass: new THREE.MeshPhysicalMaterial({ color: 0x8fa9b8, roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false }),
@@ -137,7 +143,7 @@ function makeMaterials() {
     vanity: std({ color: 0xe9e4da, roughness: 0.5 }),
     counter: std({ color: 0xf1efea, roughness: 0.25 }),
     steel: std({ color: 0xc9ced3, roughness: 0.25, metalness: 0.9 }),
-    cab: std({ color: 0xd8cbb8, roughness: 0.55 }),
+    cab: std({ map: TX.planks({ base: "#bfa281", board: 1.6, len: 3, seed: 41, ft: [3, 3], dark: 0.08 }), roughness: 0.55 }), // light rift oak (sheet 2 kitchen perspective)
     leaf: std({ color: 0x4f6b35, roughness: 1, flatShading: true }),
     trunk: std({ color: 0x5b4632, roughness: 1 }),
     chimCap: std({ color: 0x1d1f22, roughness: 0.4, metalness: 0.7 }),
@@ -705,7 +711,7 @@ export function buildHouse(model, opts = {}) {
 
   /* ---- detached garage (sheet 4 plan: wall pieces already split around every opening) ---- */
   {
-    const GB = model.garage.bbox, gz = -0.5, PLATE = gz + 10.0, gcx = (GB[0] + GB[2]) / 2, gcy = (GB[1] + GB[3]) / 2;
+    const GB = model.garage.bbox, gz = 0.0, PLATE = gz + 10.0, gcx = (GB[0] + GB[2]) / 2, gcy = (GB[1] + GB[3]) / 2;
     const gSouthWin = model.garage.openings.filter((o) => o.kind === "window").sort((a, b) => b.c[1] - a.c[1])[0];
     const BAY = gSouthWin ? [gSouthWin.c[0] - gSouthWin.w / 2 - 1.5, gSouthWin.c[0] + gSouthWin.w / 2 + 1.5] : null;
     garageBay = BAY;
@@ -922,7 +928,7 @@ export function buildHouse(model, opts = {}) {
           Q.roofPlanSF += (r.x1 - r.x0) * (r.y1 - r.y0);
           for (const e of r.ends || []) { // garage gable ends: sit on the 10'-0" plate, in the cladding face, up under the roof
             const ven = e.mat === "siding" ? VEN_SIDING : VEN_STONE;
-            const yy = e.side === "s" ? r.y1 - 1.2 + ven : r.y0 + 1.2 - ven, zb = r.id === "Garage" ? garageTop ?? -0.5 + 10.0 : zW + k * 1.2;
+            const yy = e.side === "s" ? r.y1 - 1.2 + ven : r.y0 + 1.2 - ven, zb = r.id === "Garage" ? garageTop ?? 10.0 : zW + k * 1.2;
             const d = Math.max(0.5, (r.zr - 0.12 - zb) / k), zt = r.zr - 0.12;
             const nz = V3(0, 0, e.side === "s" ? 1 : -1);
             const bay = r.id === "Garage" && e.side === "s" ? garageBay : null;
@@ -1326,52 +1332,103 @@ export function buildHouse(model, opts = {}) {
     const w = Math.min(1, Math.max(0, (d - 45) / 90)), k = w * w * (3 - 2 * w);
     return -0.6 + Math.max(0, natural(x, y) + 0.6) * k;
   };
+  // ---- Strata landscape set (model.landscape): surfaces, grading at FFE 987.5, terrace and entry walls ----
+  const LS = model.landscape;
+  const EL = LS ? LS.elev : [];
+  const idw = (x, y, kinds, R) => { let sw = 0, sz = 0; for (const e of EL) { if (!kinds.includes(e.k)) continue; const d2 = (e.x - x) ** 2 + (e.y - y) ** 2; if (d2 > R * R) continue; if (d2 < 0.01) return e.z; const w = 1 / d2; sw += w; sz += w * e.z; } return sw ? sz / sw : null; };
+  const ringsIn = (rings, x, y) => { let c = false; for (const r of rings) if (inPoly(x, y, r)) c = !c; return c; };
+  const landPads = [];
+  if (LS) {
+    const R = LS.regions, reg = (k) => (R[k] || []).map((p) => [p.ext, ...(p.holes || [])]);
+    const DRV = ["SPOT EL", "contour", "TOS", "BOS"], WALLS = ["TOW", "BOW", "TOS", "BOS", "SPOT EL"];
+    const driveL = (x, y) => { const z = idw(x, y, DRV, 45); if (z == null) return driveZ(x, y); const d = Math.hypot(Math.max(-70 - x, 0, x - 70), Math.max(-53 - y, 0, y - 53)); const k = Math.min(1, Math.max(0, (d - 120) / 60)); return Math.min(0, z) * (1 - k) + driveZ(x, y) * k; };
+    const terrace = (rings) => { // rear terraces: flat at the level its boulder walls hold (fill), stepping down to the river
+      const pts = rings[0]; const zs = pts.map(([x, y]) => natural(x, y)).sort((a, b) => a - b); const p70 = zs[Math.floor(zs.length * 0.7)] ?? -10;
+      const lv = Math.min(-1.0, Math.ceil((p70 + 1.0) * 2) / 2); return () => lv; };
+    for (const rings of reg("drive")) landPads.push({ rings, z: driveL, wall: "conc", land: "drive" });
+    for (const rings of reg("meadow")) landPads.push({ rings, z: (x, y) => driveL(x, y) + 0.35, wall: "boulder", land: "meadow" });
+    for (const rings of reg("paving")) landPads.push({ rings, z: (x, y) => Math.min(-0.1, idw(x, y, WALLS, 12) ?? -0.25), wall: "boulder", land: "paving" });
+    for (const k of ["turf", "putting", "mulch"]) for (const rings of reg(k)) {
+      const cy = rings[0].reduce((a, p) => a + p[1], 0) / rings[0].length;
+      const flatAt = () => { const zs = rings[0].map(([x, y]) => idw(x, y, WALLS, 25) ?? natural(x, y) + 0.3).sort((a, b) => a - b); const lv = Math.min(-0.2, Math.round(zs[Math.floor(zs.length / 2)] * 4) / 4); return () => lv; };
+      const z = cy < -52 ? terrace(rings) : flatAt(); // beds sit flat between their walls
+      landPads.push({ rings, z, wall: "boulder", land: k });
+    }
+    for (const rings of reg("lawn")) landPads.push({ rings, z: (x, y) => { const z = idw(x, y, ["SPOT EL", "contour"], 40); return z == null ? Math.min(-0.3, natural(x, y)) : Math.min(-0.05, z); }, wall: "boulder", land: "lawn" });
+  }
+  // landscape edges get a boulder / block wall only where the plan draws one (tan wall band) or gives TOW/BOW; elsewhere fill grades out
+  const WB = LS ? (LS.regions.wall || []).flatMap((p) => { const r = p.ext, segs = []; for (let i = 0, j = r.length - 1; i < r.length; j = i++) segs.push([r[j], r[i]]); return segs; }) : [];
+  const segDist = (px, py, [a, b]) => { const vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy; let t = L2 ? ((px - a[0]) * vx + (py - a[1]) * vy) / L2 : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(px - a[0] - vx * t, py - a[1] - vy * t); };
+  const wallEdge = (x, y) => WB.some((sg) => segDist(x, y, sg) < 3.5) || EL.some((e) => (e.k === "TOW" || e.k === "BOW") && Math.hypot(e.x - x, e.y - y) < 10);
   const pads = [
     ...slabPolys.map((p) => ({ poly: p, z: () => -0.15, wall: "stone" })),
     { poly: model.site.deck, z: () => -0.15, wall: "stone" },
-    { poly: [[GBx[0] - 0.6, GBx[1] - 0.6], [GBx[2] + 0.6, GBx[1] - 0.6], [GBx[2] + 0.6, GBx[3] + 0.6], [GBx[0] - 0.6, GBx[3] + 0.6]], z: () => -0.55, wall: "conc" },
-    ...model.site.drive.map((p) => ({ poly: p, z: driveZ, wall: "conc" })),
+    { poly: [[GBx[0] - 0.6, GBx[1] - 0.6], [GBx[2] + 0.6, GBx[1] - 0.6], [GBx[2] + 0.6, GBx[3] + 0.6], [GBx[0] - 0.6, GBx[3] + 0.6]], z: () => -0.05, wall: "conc" },
+    ...(LS ? [] : model.site.drive.map((p) => ({ poly: p, z: driveZ, wall: "conc" }))),
+    ...landPads,
   ];
+  for (const pd of pads) pd.rings = pd.rings || [pd.poly];
   // fine ground grid around the house (2 ft): pad levels, cut slopes, natural grade
   const tG0 = performance.now();
-  const FG = { x0: -290, y0: -215, s: 2, nx: 266, ny: 216 }, CUT = 16;
+  const FG = { x0: -290, y0: -215, s: 2, nx: 266, ny: 216 }, CUT = 56;
   const GZ = new Float32Array(FG.nx * FG.ny);
   {
     const N = FG.nx * FG.ny, padZ = new Float32Array(N).fill(NaN), dOut = new Float32Array(N).fill(1e9), zOut = new Float32Array(N), dIn = new Float32Array(N).fill(1e9);
+    const FILL = 2.0, dFill = new Float32Array(N).fill(1e9), zFill = new Float32Array(N).fill(-1e9); // 2:1 fill slopes off landscape pads
     const cx = (i) => FG.x0 + i * FG.s, cy = (j) => FG.y0 + j * FG.s;
     const segD = (px, py, ax, ay, bx, by) => { const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy; let t = L2 ? ((px - ax) * vx + (py - ay) * vy) / L2 : 0; t = Math.max(0, Math.min(1, t)); return [Math.hypot(px - ax - vx * t, py - ay - vy * t), ax + vx * t, ay + vy * t]; };
     const inside = new Uint8Array(N);
     for (const pd of pads) {
-      const poly = pd.poly; inside.fill(0);
+      const poly = pd.rings[0]; inside.fill(0);
       const ys = poly.map((p) => p[1]);
       const j0 = Math.max(0, Math.floor((Math.min(...ys) - FG.y0) / FG.s)), j1 = Math.min(FG.ny - 1, Math.ceil((Math.max(...ys) - FG.y0) / FG.s));
       for (let j = j0; j <= j1; j++) { // scanline fill: cells whose centre is inside this pad
         const y = cy(j), X = [];
-        for (let e = 0, f = poly.length - 1; e < poly.length; f = e++) { const [ax, ay] = poly[f], [bx, by] = poly[e]; if ((ay > y) !== (by > y)) X.push(ax + ((y - ay) * (bx - ax)) / (by - ay)); }
+        for (const rg of pd.rings) for (let e = 0, f = rg.length - 1; e < rg.length; f = e++) { const [ax, ay] = rg[f], [bx, by] = rg[e]; if ((ay > y) !== (by > y)) X.push(ax + ((y - ay) * (bx - ax)) / (by - ay)); }
         X.sort((p, q) => p - q);
         for (let t = 0; t + 1 < X.length; t += 2) {
           const i0 = Math.max(0, Math.ceil((X[t] - FG.x0) / FG.s)), i1 = Math.min(FG.nx - 1, Math.floor((X[t + 1] - FG.x0) / FG.s));
           for (let i = i0; i <= i1; i++) { const k = j * FG.nx + i; inside[k] = 1; const z = pd.z(cx(i), y); padZ[k] = isNaN(padZ[k]) ? z : Math.min(padZ[k], z); }
         }
       }
-      for (let e = 0, f = poly.length - 1; e < poly.length; f = e++) { // edge-centric distances within CUT
-        const [ax, ay] = poly[f], [bx, by] = poly[e];
+      for (const rg of pd.rings) for (let e = 0, f = rg.length - 1; e < rg.length; f = e++) { // edge-centric distances within CUT
+        const [ax, ay] = rg[f], [bx, by] = rg[e];
         const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - CUT - FG.x0) / FG.s)), i1 = Math.min(FG.nx - 1, Math.ceil((Math.max(ax, bx) + CUT - FG.x0) / FG.s));
         const j0b = Math.max(0, Math.floor((Math.min(ay, by) - CUT - FG.y0) / FG.s)), j1b = Math.min(FG.ny - 1, Math.ceil((Math.max(ay, by) + CUT - FG.y0) / FG.s));
         let zEdge = null;
+        const slopeEdge = pd.land && !wallEdge((ax + bx) / 2, (ay + by) / 2);
         for (let j = j0b; j <= j1b; j++) for (let i = i0; i <= i1; i++) {
           const k = j * FG.nx + i, [d, qx, qy] = segD(cx(i), cy(j), ax, ay, bx, by);
           if (d > CUT) continue;
           if (inside[k]) { if (d < dIn[k]) dIn[k] = d; }
-          else if (d < dOut[k]) { dOut[k] = d; zOut[k] = pd.z === driveZ ? driveZ(qx, qy) : (zEdge ??= pd.z(qx, qy)); }
+          else {
+            if (d < dOut[k]) { dOut[k] = d; zOut[k] = pd.z.length ? pd.z(qx, qy) : (zEdge ??= pd.z(qx, qy)); }
+            if (slopeEdge) { const zz = (pd.z.length ? pd.z(qx, qy) : (zEdge ??= pd.z(qx, qy))) - 0.05 - d / FILL; if (zz > zFill[k]) { zFill[k] = zz; dFill[k] = d; } }
+          }
         }
       }
     }
     for (let j = 0; j < FG.ny; j++) for (let i = 0; i < FG.nx; i++) {
       const k = j * FG.nx + i, nat = natural(cx(i), cy(j));
       if (!isNaN(padZ[k])) { const pz = padZ[k] - 0.3; GZ[k] = nat < pz && dIn[k] < 3.0 ? nat : Math.min(nat, pz); continue; } // fill drops inside the edge, under the slab
-      if (dOut[k] < CUT && nat > zOut[k] - 0.25) { const t = dOut[k] / CUT, sm = t * t * (3 - 2 * t); GZ[k] = zOut[k] - 0.25 + (nat - zOut[k] + 0.25) * sm; continue; }
-      GZ[k] = nat;
+      if (dOut[k] < 16 && nat > zOut[k] - 0.25) { const t = dOut[k] / 16, sm = t * t * (3 - 2 * t); GZ[k] = zOut[k] - 0.25 + (nat - zOut[k] + 0.25) * sm; continue; }
+      GZ[k] = Math.max(nat, zFill[k]);
+    }
+    // earthwork: fill to bring pads to grade, cut where they are below it (2 ft cells)
+    { let fill = 0, cut = 0; for (let j = 0; j < FG.ny; j++) for (let i = 0; i < FG.nx; i++) { const k = j * FG.nx + i, nat = natural(cx(i), cy(j)), z = isNaN(padZ[k]) ? GZ[k] : padZ[k] - 0.5; if (z > nat) fill += (z - nat) * 4; else cut += (nat - z) * 4; } Q.fillCY = fill / 27; Q.cutCY = cut / 27; }
+    // ground in the narrow gaps between pads (wall bands, joints) sits below the lowest pad beside it
+    { const G1 = GZ.slice();
+      for (let j = 2; j < FG.ny - 2; j++) for (let i = 2; i < FG.nx - 2; i++) {
+        const k = j * FG.nx + i; if (!isNaN(padZ[k])) continue;
+        let mn = Infinity; for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) { const z2 = padZ[k + dj * FG.nx + di]; if (!isNaN(z2) && z2 < mn) mn = z2; }
+        if (mn < Infinity) GZ[k] = Math.min(G1[k], mn - 0.3);
+      } }
+    // under a pad the ground tucks below the lowest neighbouring level, so it never pokes up at a step between pads
+    const G0 = GZ.slice();
+    for (let j = 1; j < FG.ny - 1; j++) for (let i = 1; i < FG.nx - 1; i++) {
+      const k = j * FG.nx + i; if (isNaN(padZ[k])) continue;
+      let mn = G0[k]; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) mn = Math.min(mn, G0[k + dj * FG.nx + di]);
+      GZ[k] = mn;
     }
   }
   Q.tGrid = Math.round(performance.now() - tG0);
@@ -1409,8 +1466,30 @@ export function buildHouse(model, opts = {}) {
       }
       const mm = addMesh(grp, b.geo(), mat, label, { cast: false }); return mm;
     };
-    flat(model.site.drive, M.drive, (p) => driveZ(p[0], p[1]) + 0.02, "Concrete driveway + motor court · ≈8,600 SF (sheet 2 IC plan)", G.landscape, "driveSF");
-    flat(model.site.island, M.grass, (p) => driveZ(p[0], p[1]) + 0.1, "Circle-drive island");
+    const flatR = (pd, mat, label, lift = 0.03) => { // a landscape surface with holes, following its pad's z
+      const b = new Buf(), [ext, ...holes] = pd.rings, all = [ext, ...holes].flat();
+      const t = THREE.ShapeUtils.triangulateShape(ext.map(([x, y]) => new THREE.Vector2(x, y)), holes.map((h) => h.map(([x, y]) => new THREE.Vector2(x, y))));
+      for (const [a, bb, c] of t) {
+        const stack = [[all[a], all[bb], all[c]]];
+        while (stack.length) {
+          const [A, Bp, C] = stack.pop();
+          const e = [[A, Bp, C], [Bp, C, A], [C, A, Bp]].map(([p, q, r]) => [Math.hypot(q[0] - p[0], q[1] - p[1]), p, q, r]).sort((m1, m2) => m2[0] - m1[0])[0];
+          if (e[0] > 5) { const [, p, q, r] = e, mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; stack.push([p, mid, r], [mid, q, r]); continue; }
+          b.tri(P(A[0], A[1], pd.z(...A) + lift), P(Bp[0], Bp[1], pd.z(...Bp) + lift), P(C[0], C[1], pd.z(...C) + lift), A, Bp, C, V3(0, 1, 0));
+        }
+      }
+      return b;
+    };
+    if (LS) {
+      const MAT = { drive: [M.drive, "Concrete driveway + motor court (Strata L1.0 layout)", "driveSF"], meadow: [M.meadow, "Prairie / meadow planting · circle-drive island (L5.1)", "landMeadowSF"], paving: [M.paver, "Sawn limestone paving · entry walk, steps, terraces (L5.x, L6.0)", "landPaveSF"],
+        turf: [M.turf, "Artificial turf walking zones · rear terraces (L5.2)", "landTurfSF"], putting: [M.putting, "Putting green (L5.2)", "landPuttSF"], mulch: [M.mulch, "Planting bed · hardwood mulch with shrubs/perennials (L5.x)", "landBedSF"], lawn: [M.grass, "Zoysia lawn (L5.2)", "landLawnSF"] };
+      const bufs2 = {};
+      for (const pd of landPads) { const k = pd.land; (bufs2[k] = bufs2[k] || []).push(flatR(pd, null, null, k === "drive" ? 0.02 : 0.05)); const a = polyArea(pd.rings[0]) - pd.rings.slice(1).reduce((s2, h) => s2 + polyArea(h), 0); if (MAT[k][2]) Q[MAT[k][2]] = (Q[MAT[k][2]] || 0) + a; }
+      for (const [k, list] of Object.entries(bufs2)) { const all = new Buf(); for (const b of list) { all.p.push(...b.p); all.n.push(...b.n); all.uv.push(...b.uv); } addMesh(G.landscape, all.geo(), MAT[k][0], MAT[k][1], { cast: false }); }
+    } else {
+      flat(model.site.drive, M.drive, (p) => driveZ(p[0], p[1]) + 0.02, "Concrete driveway + motor court · ≈8,600 SF (sheet 2 IC plan)", G.landscape, "driveSF");
+      flat(model.site.island, M.grass, (p) => driveZ(p[0], p[1]) + 0.1, "Circle-drive island");
+    }
     const pl = model.site.pool;
     {
       const deck = model.site.deck, hole = pl.coping, b = new Buf();
@@ -1438,9 +1517,8 @@ export function buildHouse(model, opts = {}) {
     const sw = new Buf(); sw.quad(P(ix0, iy0, 1.4), P(ix1, iy0, 1.4), P(ix1, iy1, 1.4), P(ix0, iy1, 1.4), [ix0, iy0], [ix1, iy0], [ix1, iy1], [ix0, iy1], V3(0, 1, 0));
     const spw = addMesh(G.landscape, sw.geo(), M.water, "Spa"); if (spw) spw.renderOrder = 4;
     // stone foundation (house, pool terrace) and concrete retaining walls (garage pad, built-up motor court) down to grade
-    const pl2 = new Buf(), rw = new Buf();
-    for (const pd of pads) {
-      const poly = pd.poly;
+    const pl2 = new Buf(), rw = new Buf(), bw = new Buf();
+    for (const pd of pads) for (const poly of pd.rings) {
       for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
         const [x0, y0] = poly[j], [x1, y1] = poly[i], L = Math.hypot(x1 - x0, y1 - y0); if (L < 0.05) continue;
         const n = Math.max(1, Math.ceil(L / 2)), ux = (x1 - x0) / L, uy = (y1 - y0) / L;
@@ -1448,20 +1526,88 @@ export function buildHouse(model, opts = {}) {
           const a = [x0 + ((x1 - x0) * k) / n, y0 + ((y1 - y0) * k) / n], b = [x0 + ((x1 - x0) * (k + 1)) / n, y0 + ((y1 - y0) * (k + 1)) / n];
           const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
           // the outside of this edge: the side that is not in the pad
-          const o = inPoly(m[0] - uy * 0.4, m[1] + ux * 0.4, poly) ? [uy, -ux] : [-uy, ux];
+          const o = ringsIn(pd.rings, m[0] - uy * 0.4, m[1] + ux * 0.4) ? [uy, -ux] : [-uy, ux];
           const outside = (p) => [p[0] + o[0] * 1.2, p[1] + o[1] * 1.2];
-          if (pads.some((q) => q !== pd && inPoly(...outside(m), q.poly))) continue; // another pad continues there
-          const za = pd.z(...a), zb = pd.z(...b), ga = Math.min(natural(...outside(a)), ground(...outside(a))), gb = Math.min(natural(...outside(b)), ground(...outside(b)));
-          if (za - ga < 0.7 && zb - gb < 0.7) continue;
-          const buf = pd.wall === "stone" ? pl2 : rw, s0 = a[0] * ux + a[1] * uy, s1 = s0 + L / n;
+          const nb = pads.find((q) => q !== pd && ringsIn(q.rings, ...outside(m)));
+          const za = pd.z(...a), zb = pd.z(...b);
+          let ga, gb;
+          if (nb) { ga = nb.z(...outside(a)); gb = nb.z(...outside(b)); if (za - ga < 0.6 && zb - gb < 0.6) continue; } // a lower pad next door: wall down to it
+          else {
+            if (pd.land && !wallEdge(...m)) continue; // graded slope here, no wall on the plan
+            ga = pd.land ? ground(...outside(a)) : Math.min(natural(...outside(a)), ground(...outside(a))); gb = pd.land ? ground(...outside(b)) : Math.min(natural(...outside(b)), ground(...outside(b)));
+            if (za - ga < 0.7 && zb - gb < 0.7) continue;
+          }
+          const buf = pd.wall === "stone" ? pl2 : pd.wall === "boulder" ? bw : rw, s0 = a[0] * ux + a[1] * uy, s1 = s0 + L / n;
+          if (pd.wall === "boulder") Q.landWallSF = (Q.landWallSF || 0) + (L / n) * Math.max(0, (za - ga + zb - gb) / 2);
           buf.quad(P(a[0], a[1], Math.min(ga, za) - 0.3), P(b[0], b[1], Math.min(gb, zb) - 0.3), P(b[0], b[1], zb + 0.08), P(a[0], a[1], za + 0.08), [s0, ga], [s1, gb], [s1, zb], [s0, za], null);
           if (pd.wall === "stone") Q.plinthSF += (L / n) * Math.max(0, (za - ga + zb - gb) / 2);
         }
       }
     }
     if (pl2.p.length) { const mm = new THREE.Mesh(pl2.geo(), M.stone.clone()); mm.material.side = THREE.DoubleSide; mm.castShadow = true; mm.receiveShadow = true; G.site.add(pick(mm, "Stone-faced foundation where the lot falls away toward the river (sheets 5-6)")); }
+    if (bw.p.length) { const mm = new THREE.Mesh(bw.geo(), M.boulder); mm.castShadow = true; mm.receiveShadow = true; G.landscape.add(pick(mm, "Limestone boulder / block retaining wall (Strata L4.0 details 3-5)")); }
     if (rw.p.length) { const mm = new THREE.Mesh(rw.geo(), M.conc.clone()); mm.material.side = THREE.DoubleSide; mm.castShadow = true; mm.receiveShadow = true; G.site.add(pick(mm, "Retaining wall · built-up motor court / garage pad (sheets 5-7)")); }
-    Q.trees = 0; // no trees: clean presentation lawn
+    Q.trees = 0;
+    // ---- planting from the landscape plan (L5.1 / L5.2): trees and shrubs at their drawn positions, beds filled ----
+    if (LS && LS.plants) {
+      const surfZ = (x, y) => { for (const pd of landPads) if (ringsIn(pd.rings, x, y)) return pd.z(x, y) + 0.05; return ground(x, y); };
+      let seed = 1234567; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      const canopy = (cards, sq, grass) => { // leaf cards in an ellipsoid shell, normals pointing out of the crown
+        const pos = [], nrm = [], uv = [], col = [], idx = [];
+        for (let i = 0; i < cards; i++) {
+          let dx, dy, dz; do { dx = rnd() * 2 - 1; dy = rnd() * 2 - 1; dz = rnd() * 2 - 1; } while (dx * dx + dy * dy + dz * dz > 1);
+          const rr = 0.55 + 0.45 * Math.cbrt(rnd()); const L = Math.hypot(dx, dy, dz) || 1; const c = [dx / L * rr, dy / L * rr * sq, dz / L * rr];
+          const n = new THREE.Vector3(c[0], c[1] / sq, c[2]).normalize(); n.y = n.y * 0.7 + 0.3; n.normalize();
+          const sz = grass ? 0.9 : 0.42 + rnd() * 0.22, ang = rnd() * Math.PI;
+          const u = new THREE.Vector3(Math.cos(ang), grass ? 0 : (rnd() - 0.5) * 0.6, Math.sin(ang)).normalize(), v = grass ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3().crossVectors(n, u).normalize();
+          const base = pos.length / 3, shade = 0.55 + 0.45 * Math.min(1, Math.max(0, (c[1] / sq + 0.8) / 1.6)) * (0.85 + rnd() * 0.15);
+          const corners = grass ? [[-1, 0], [1, 0], [1, 2], [-1, 2]] : [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+          for (const [a2, b2] of corners) {
+            pos.push(c[0] + (u.x * a2 + v.x * b2) * sz, (grass ? 0 : c[1]) + (u.y * a2 + v.y * b2) * sz, c[2] + (u.z * a2 + v.z * b2) * sz);
+            nrm.push(n.x, n.y, n.z); uv.push((a2 + 1) / 2, grass ? b2 / 2 : (b2 + 1) / 2); col.push(shade, shade, shade);
+          }
+          idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
+        g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
+        return g;
+      };
+      const leafTex = TX.leaves(77), petalTex = TX.leaves(91, true), bladeTex = TX.blades(5);
+      const SP = { // leaf tint, height:spread, trunk share, leaf cards
+        "Live oak": [0x3d5528, 0.55, 0.38, 900], "Mission olive": [0x7a8660, 0.9, 0.45, 380], "Texas redbud": [0xb4558f, 0.8, 0.42, 380],
+        "Texas mountain laurel": [0x34502c, 0.95, 0.3, 300], "Shrub / perennial": [0x4a6634, 0.7, 0, 70], "Ornamental grass": [0xb9a46e, 1.25, 0, 60],
+      };
+      const groups = {};
+      for (const p of LS.plants) (groups[p.sp] = groups[p.sp] || []).push(p);
+      // beds: fill mulch areas with low shrubs / perennials (planting mixes 1-2), about one per 28 SF, clear of drawn plants
+      const fill = [];
+      for (const pd of landPads.filter((q) => q.land === "mulch")) {
+        const [ext] = pd.rings, xs = ext.map((q) => q[0]), ys = ext.map((q) => q[1]), A = polyArea(ext), n = Math.min(160, Math.round(A / 28));
+        for (let t = 0, made = 0; t < n * 6 && made < n; t++) {
+          const x = Math.min(...xs) + rnd() * (Math.max(...xs) - Math.min(...xs)), y = Math.min(...ys) + rnd() * (Math.max(...ys) - Math.min(...ys));
+          if (!ringsIn(pd.rings, x, y) || LS.plants.some((q) => Math.hypot(q.x - x, q.y - y) < Math.max(1.5, q.d / 2))) continue;
+          fill.push({ sp: rnd() < 0.35 ? "Ornamental grass" : "Shrub / perennial", x, y, d: 1.8 + rnd() * 1.8 }); made++;
+        }
+      }
+      for (const p of fill) (groups[p.sp] = groups[p.sp] || []).push(p);
+      const barkM = new THREE.MeshStandardMaterial({ color: 0x5a4a3a, roughness: 1 });
+      const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e4 = new THREE.Euler(), v4 = new THREE.Vector3(), s4 = new THREE.Vector3();
+      for (const [sp, list] of Object.entries(groups)) {
+        const [col, sq, trunk, cards] = SP[sp] || SP["Shrub / perennial"], grass = false, blonde = sp === "Ornamental grass";
+        const geo = canopy(cards, sq, grass), mat = new THREE.MeshStandardMaterial({ color: col, vertexColors: true, roughness: 0.9, map: blonde ? bladeTex : sp === "Texas redbud" ? petalTex : leafTex, alphaTest: 0.45, side: THREE.DoubleSide });
+        const im = new THREE.InstancedMesh(geo, mat, list.length), tr = trunk ? new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.18, 1, 7), barkM, list.length) : null;
+        list.forEach((p, i) => {
+          const R = Math.max(0.6, p.d / 2) * (0.92 + rnd() * 0.16), z0 = surfZ(p.x, p.y), H = trunk ? Math.max(4, R * 1.6) * trunk + R * sq : 0;
+          q4.setFromEuler(e4.set(0, rnd() * Math.PI * 2, 0));
+          m4.compose(v4.set(p.x, z0 + (trunk ? H : grass ? 0 : R * sq * 0.75), p.y), q4, s4.set(R, R, R)); im.setMatrixAt(i, m4);
+          if (tr) { const th = Math.max(1, R * 0.12); m4.compose(v4.set(p.x, z0 + H / 2, p.y), q4, s4.set(th, H + R * 0.2, th)); tr.setMatrixAt(i, m4); }
+        });
+        im.castShadow = true; im.receiveShadow = true; G.landscape.add(pick(im, `${sp} (Strata L5.1 / L5.2 planting plan)`));
+        if (tr) { tr.castShadow = true; G.landscape.add(pick(tr, `${sp} trunk`)); }
+        if (trunk) Q.trees += list.length; else Q.shrubs = (Q.shrubs || 0) + list.length;
+      }
+    }
   }
 
   /* ---- MEP systems ---- */
@@ -1645,7 +1791,7 @@ function buildPlumbing(model, G, M, Q, pick, roofAt, ffl2At, RT) {
     path("cold", [[sx, sy, 2.0], [sx, sy, zb], [-112.6, sy, zb], [-112.6, 17.5, zb]]);
     for (const f of gb) {
       const run = f.y < 30 ? [[f.x, 17.5, zb]] : f.x < -130 ? [[-139.2, 17.5, zb], [-139.2, f.y, zb], [f.x - 0.3, f.y, zb]] : [[-112.6, f.y + 1.2, zb], [f.x, f.y + 1.2, zb]];
-      path("cold", [[-112.6, 17.5, zb], ...run, [f.x, f.y, -0.5 + 1.5]]);
+      path("cold", [[-112.6, 17.5, zb], ...run, [f.x, f.y, 1.5]]);
     } } }
   const meter = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.4, 0.8), M.gas); meter.position.set(gm[0] - 0.6, 3.0, gm[1]); G.plumbing.add(pick(meter, "Gas meter (location assumed) → range, 3 fireplaces, grill, tankless WH, pool heater, generator"));
   // instanced cylinders per system

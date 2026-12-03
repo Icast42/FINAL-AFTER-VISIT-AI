@@ -2,8 +2,13 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { buildHouse, inPoly } from "./house.js?v=11";
-import { priceIt, money, fmt, SOURCES, cashFlow, SCHEDULE } from "./estimate.js?v=11";
+import { Sky } from "three/addons/objects/Sky.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { buildHouse, inPoly } from "./house.js?v=12";
+import { priceIt, money, fmt, SOURCES, cashFlow, SCHEDULE } from "./estimate.js?v=12";
 import * as TX from "./textures.js";
 
 const $ = (s) => document.querySelector(s);
@@ -62,11 +67,29 @@ renderer.localClippingEnabled = true;
 
 const scene = new THREE.Scene();
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+const roomEnv = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+scene.environment = roomEnv;
+// physically based sky (Preetham): drawn as the backdrop and baked into the image-based lighting, so glass,
+// metal and every surface pick up the same sky the sun is in; re-baked when the sun moves (sun study)
+const sky = new Sky(); sky.scale.setScalar(4500);
+Object.assign(sky.material.uniforms.turbidity, { value: 5.5 }); sky.material.uniforms.rayleigh.value = 1.4;
+sky.material.uniforms.mieCoefficient.value = 0.004; sky.material.uniforms.mieDirectionalG.value = 0.82;
+const skyScene = new THREE.Scene(); const skyBake = new Sky(); skyBake.scale.setScalar(4500); skyScene.add(skyBake);
+for (const k of ["turbidity", "rayleigh", "mieCoefficient", "mieDirectionalG"]) skyBake.material.uniforms[k].value = sky.material.uniforms[k].value;
+let skyEnv = null; const skySun = new THREE.Vector3(), lastSun = new THREE.Vector3(1e9, 0, 0);
+function bakeSky(sunPos) {
+  skySun.copy(sunPos).normalize();
+  if (skySun.distanceTo(lastSun) < 0.01 && skyEnv) return;
+  lastSun.copy(skySun);
+  sky.material.uniforms.sunPosition.value.copy(skySun); skyBake.material.uniforms.sunPosition.value.copy(skySun);
+  if (skyEnv) skyEnv.dispose();
+  skyEnv = pmrem.fromScene(skyScene, 0, 1, 6000).texture;
+  if (!S.dark) scene.environment = skyEnv;
+}
 const skyTex = TX.sky();
 const DARK = new THREE.Color(0x070a12);
 scene.background = skyTex;
-scene.fog = new THREE.Fog(0xdfe6ec, 700, 1600);
+scene.fog = new THREE.Fog(0xcfd9e3, 900, 2600);
 
 const camera = new THREE.PerspectiveCamera(34, 1, 0.5, 3000);
 camera.position.set(...VIEWS[0].pos);
@@ -76,13 +99,22 @@ controls.enableDamping = true; controls.dampingFactor = 0.08;
 controls.maxPolarAngle = Math.PI * 0.495; controls.minDistance = 4; controls.maxDistance = 700;
 controls.screenSpacePanning = true;
 
-const hemi = new THREE.HemisphereLight(0xdbe8ff, 0x6b5c45, 0.55); scene.add(hemi);
+const hemi = new THREE.HemisphereLight(0xe8eefc, 0x8a6f52, 0.75); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff1dc, 2.1);
 sun.position.set(120, 190, 150); sun.castShadow = true;
 sun.shadow.mapSize.set(mobile ? 1536 : 3072, mobile ? 1536 : 3072);
 Object.assign(sun.shadow.camera, { left: -185, right: 185, top: 185, bottom: -185, near: 10, far: 700 });
 sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.6;
 sun.target.position.set(-25, 0, 0); scene.add(sun); scene.add(sun.target);
+// ambient occlusion (ground-truth AO) for contact shadows in corners, under eaves, at cabinets; desktop only
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const gtao = new GTAOPass(scene, camera, 800, 600);
+gtao.updateGtaoMaterial({ radius: 2.2, distanceExponent: 1.4, thickness: 1.2, scale: 1.0, samples: 12 });
+gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
+gtao.blendIntensity = 0.85;
+composer.addPass(gtao); composer.addPass(new OutputPass());
+const AO_OK = !mobile && !/[?&]ao=0/.test(location.search);
 
 /* ───────── state ───────── */
 const S = { stage: 9, chips: {}, xray: 0, cut: null, dark: false, labels: false, tier: 1, built: null, opt: { fee: 15, cont: 7, esc: 0, site: true, pool: true, soft: false }, lift: 0, room: null };
@@ -112,6 +144,7 @@ function setVisible() {
   renderLegend();
 }
 function applyStage(i, keepChips = false) {
+  i = Math.max(0, Math.min(STAGES.length - 1, Math.round(+i) || 0)); // ticks/inputs can hand over NaN or out-of-range values
   S.stage = i;
   const st = STAGES[i];
   if (!keepChips) {
@@ -398,7 +431,7 @@ $$("#cutSeg button").forEach((b) => b.addEventListener("click", () => { S.cut = 
 $("#cut").addEventListener("input", (e) => { const v = +e.target.value; S.cut = v >= 40 ? null : v; applyCut(); });
 $("#skyBtn").addEventListener("click", () => {
   S.dark = !S.dark; $("#skyBtn").setAttribute("aria-pressed", String(S.dark));
-  scene.background = S.dark ? DARK : skyTex; scene.fog.color.set(S.dark ? 0x070a12 : 0xdfe6ec); hemi.intensity = S.dark ? 0.45 : 0.55;
+  scene.background = S.dark ? DARK : skyTex; scene.environment = S.dark ? roomEnv : skyEnv || roomEnv; scene.fog.color.set(S.dark ? 0x070a12 : 0xcfd9e3); hemi.intensity = S.dark ? 0.45 : 0.75;
   if (sunCtl) $("#sunHour").dispatchEvent(new Event("input"));
   needsRender = true; saveHash();
 });
@@ -676,7 +709,8 @@ window.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (hl) { 
 /* ───────── render: true X-ray puts the systems on top of the ghosted building ───────── */
 function render() {
   const sysOn = H && S.xray >= 40 && !hl && SYS_GROUPS.some((g) => H.G[g].visible);
-  if (!sysOn) { renderer.autoClear = true; renderer.render(scene, camera); return; }
+  bakeSky(sun.position);
+  if (!sysOn) { renderer.autoClear = true; if (AO_OK && S.xray < 15) composer.render(); else renderer.render(scene, camera); return; }
   const vis = SYS_GROUPS.map((g) => H.G[g].visible);
   SYS_GROUPS.forEach((g) => (H.G[g].visible = false));
   renderer.autoClear = true; renderer.render(scene, camera); // pass 1: ghosted building + site
@@ -747,6 +781,7 @@ function resize() {
   const el = $("#stageView"), w = el.clientWidth, h = el.clientHeight;
   if (!w || !h) return;
   renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+  composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h);
   if (H) for (const m of H.G.electrical.userData.lineMats || []) m.resolution.set(w, h);
   needsRender = true;
 }
@@ -775,7 +810,11 @@ async function boot() {
   H = { ...built, model, FFL2: model.meta.l2ffl };
   H.roomAt = (x, y, lvl) => model.rooms.find((r) => r.lvl === lvl && inPoly(x, y, r.poly));
   for (const m of H.G.roof.userData.finishMeshes) m.userData.finishMat = m.material;
-  for (const m of Object.values(H.M)) if (m.isMeshStandardMaterial) m.envMapIntensity = m.metalness > 0.3 ? 0.9 : 0.35;
+  // the baked sky is bright (it is the real sky radiance): give it a measured share of the light, more on metal and glass,
+  // little on matte finishes, so interiors keep their colour instead of washing out to the sky's blue-white
+  const envK = (m) => (m.metalness > 0.3 ? 0.5 : m.transparent ? 0.45 : 0.13);
+  for (const m of Object.values(H.M)) if (m.isMeshStandardMaterial) m.envMapIntensity = envK(m);
+  scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m && m.isMeshStandardMaterial && !Object.values(H.M).includes(m)) m.envMapIntensity = envK(m); });
   scene.add(H.root);
   // clipping on everything except terrain & trees
   const skip = new Set([H.M.grass, H.M.leaf, H.M.trunk]);

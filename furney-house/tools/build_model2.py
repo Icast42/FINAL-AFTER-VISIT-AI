@@ -556,8 +556,8 @@ E1=elec(9,'cc9.json',97.8,62.7,1,pymupdf.Rect(300,100,3350,2250))
 E2=elec(10,'cc10.json',268.2+1126.3,292.44+14.1,2,pymupdf.Rect(2300,900,3420,2200))
 # Detached garage electrical plan (sheet 7, 02): same orientation as sheet 4, framing 21'-8" x 49'-11" registered on
 # the model garage (pt = 18*ft + (470.9+136.66*18, 1220.9-20.61*18)). Read off a 1-ft grid crop; z is absolute (garage
-# slab at -0.5', plate at +9.5').
-GZ=-0.5
+# slab at FFE 987.5, plate at +10').
+GZ=0.0   # garage FFE 987.5 = house FFE (Strata landscape set)
 def gd(t,x,y,aff=None,note='',**k):
     d=dict(t=t,x=x,y=y,aff=None,z=round(GZ+aff,2) if aff is not None else round(GZ+9.4,2),note=note); d.update(k); return d
 EG=dict(lvl=1,garage=True,wires=[],devices=[
@@ -692,7 +692,7 @@ roofs=[
  # entry awning (metal, flat)
  dict(id='Entry awning',type='flat',x0=13.3,x1=26.0,y0=38.6,y1=43.0,z=10.0,th=1.05,mat=MET),  # top 10.0, bottom 8.95
  # detached garage 8/12 ridge N-S
- dict(id='Garage',type='gable',axis='y',x0=X0-1.2,x1=X1+1.2,y0=Y0-1.2,y1=Y1+1.2,ridge=(X0+X1)/2,zr=-0.5+17.56,pitch=8,mat=TILE,ends=[{'side':'s','mat':'siding'},{'side':'n','mat':'stone'}]),
+ dict(id='Garage',type='gable',axis='y',x0=X0-1.2,x1=X1+1.2,y0=Y0-1.2,y1=Y1+1.2,ridge=(X0+X1)/2,zr=17.56,pitch=8,mat=TILE,ends=[{'side':'s','mat':'siding'},{'side':'n','mat':'stone'}]),
 ]
 model['roofs']=roofs
 model['chimneys']=[dict(x0=-64.1,x1=-60.3,y0=-45.9,y1=-38.6,top=18.1,label='Patio 1 fireplace'),

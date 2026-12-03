@@ -197,3 +197,28 @@ export function sky() {
   x.fillStyle = g; x.fillRect(0, 0, 16, 512);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
+
+// Leaf cluster card (alpha): many small leaves in light/dark greys, tinted per species by vertex colour.
+export function leaves(seed = 77, petals = false) {
+  const W = 256, rnd = rng(seed);
+  const [c, x] = canvas(W, W);
+  x.clearRect(0, 0, W, W);
+  for (let i = 0; i < 420; i++) {
+    const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * W * 0.46, px = W / 2 + Math.cos(a) * r, py = W / 2 + Math.sin(a) * r;
+    const l = 150 + Math.floor(rnd() * 105); x.fillStyle = `rgb(${l},${l},${l})`;
+    x.save(); x.translate(px, py); x.rotate(rnd() * Math.PI); x.beginPath();
+    if (petals) x.arc(0, 0, 3 + rnd() * 3, 0, Math.PI * 2); else x.ellipse(0, 0, 7 + rnd() * 6, 2.5 + rnd() * 2, 0, 0, Math.PI * 2);
+    x.fill(); x.restore();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+// Fine blade texture for ornamental grasses.
+export function blades(seed = 5) {
+  const W = 128, H = 256, rnd = rng(seed);
+  const [c, x] = canvas(W, H); x.clearRect(0, 0, W, H);
+  for (let i = 0; i < 140; i++) {
+    const bx = W / 2 + (rnd() - 0.5) * W * 0.5, tx = W / 2 + (rnd() - 0.5) * W * 1.0, l = 170 + Math.floor(rnd() * 85);
+    x.strokeStyle = `rgb(${l},${l},${l})`; x.lineWidth = 1 + rnd() * 1.5; x.beginPath(); x.moveTo(bx, H); x.quadraticCurveTo((bx + tx) / 2, H * 0.4, tx, H * (0.02 + rnd() * 0.3)); x.stroke();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}

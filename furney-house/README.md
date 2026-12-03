@@ -94,6 +94,17 @@ The electrical layer is a typed transcription of every device on sheets 9–10 a
 | Roof ridges and eaves (21 roof pieces) | elevations + sections, ±0.1' | each within 0.2', edges snapped to the sheet 7 roof-plan outline |
 | Chimney tops | 18.1 · 36.3 · 28.9 ft | same |
 
+### Landscape set (Strata Landscape, 2026-07-31, L0.0-L6.0)
+
+- **Finished floor:** FFE 987.5' for both the house and the detached garage. The model's datum moved from 981.5' to 987.5', so the house now sits about 11½ ft above existing grade at its centre, which matches the stone foundations on the elevations.
+- **Surfaces:** classified from L0.0 and vectorized, then registered on the house slab outline at scale 1.00:
+  - driveway and motor court, from the stipple of vector marks on L1.0
+  - sawn limestone paving, planting beds, artificial turf walking zones, putting greens, zoysia lawn, meadow
+- **Grading:** 65 spot / TOW / BOW / TOS / BOS / proposed-contour labels set the pad levels. Rear terraces step down to the river.
+- **Walls:** boulder and block walls only where the plan draws a wall band or gives TOW/BOW. Elsewhere the fill grades out at 2:1.
+- **Planting:** 109 plants from L5.1/L5.2 (live oaks, Mission olives, Texas redbuds, mountain laurels, shrubs, grasses), plus beds filled at plan density.
+- **Estimate:** landscape and earthwork are itemized from these quantities.
+
 ### Plan-vs-model overlay audit (12/02)
 
 Every sheet was compared against the model drawn at the drawing's own scale:
@@ -167,6 +178,7 @@ python3 tools/extract_plan.py                          # walls, openings, rooms 
 python3 tools/roof.py                                  # roof plan raw data      -> roofraw.pkl
 python3 tools/cc.py 9  300,100,3350,2250 > /dev/null    # electrical symbols L1   -> cc9.json
 python3 tools/cc.py 10 2300,900,3420,2200 > /dev/null   # electrical symbols L2   -> cc10.json
+export FURNEY_LANDSCAPE_PDF=/path/to/Furney_Residence_landscape_plan.pdf   # Strata set: tools/landscape.py
 python3 tools/build_model.py && python3 tools/build_model2.py   # -> model.json
 cp model.json data/model.json
 ```

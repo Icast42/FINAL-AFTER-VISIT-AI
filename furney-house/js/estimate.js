@@ -24,13 +24,27 @@ export function lineItems(Q, meta, opt) {
   const imp = meta.impervious || {};
   // 02 · Site
   if (opt.site) {
-    add("Sitework", "Clearing, cut/fill & rock excavation · sloped river lot", 1, "ls", [60000, 95000, 160000], "Hill Country limestone; built-up circle drive", true);
+    if (Q.fillCY) add("Sitework", "Earthwork · imported select fill, compaction, rock excavation", Math.round(Q.fillCY + Q.cutCY * 0.6), "cy", [38, 52, 75], `measured on the model: ${Math.round(Q.fillCY).toLocaleString()} CY fill to bring pads to FFE 987.5' + ${Math.round(Q.cutCY).toLocaleString()} CY cut (Strata grading, L1.0)`);
+    else add("Sitework", "Clearing, cut/fill & rock excavation · sloped river lot", 1, "ls", [60000, 95000, 160000], "Hill Country limestone; built-up circle drive", true);
+    if (Q.fillCY) add("Sitework", "Clearing, erosion control & rough grading", 1, "ls", [25000, 40000, 65000], "", true);
     add("Sitework", "Retaining / stone-faced foundation walls", Math.round(Q.plinthSF + 600), "sf face", [35, 45, 70], "measured where grade falls to river + circle-drive wall");
     add("Sitework", "Aerobic septic system", 1, "ls", [22000, 30000, 45000], "Comal County OSSF", true);
     add("Sitework", "Utilities · water, electric service, gas tap, trenching", 1, "ls", [25000, 40000, 65000], "", true);
-    add("Sitework", "Concrete driveway + motor court", imp.drive || Math.round(Q.driveSF), "sf", [8, 10, 14], `sheet 2 impervious-cover table · model outline measures ${Math.round(Q.driveSF).toLocaleString()} SF`);
+    if (Q.landBedSF) add("Sitework", "Concrete driveway + motor court", Math.round(Q.driveSF), "sf", [9, 11, 15], "Strata L1.0 layout (circle drive, motor court, approach), measured on the model");
+    else add("Sitework", "Concrete driveway + motor court", imp.drive || Math.round(Q.driveSF), "sf", [8, 10, 14], `sheet 2 impervious-cover table · model outline measures ${Math.round(Q.driveSF).toLocaleString()} SF`);
     add("Sitework", "Pool deck / flatwork", imp.flatwork || Math.round(Q.flatworkSF), "sf", [12, 16, 24], "sheet 2 impervious-cover table");
-    add("Sitework", "Landscape, irrigation, lighting", 1, "ls", [60000, 110000, 200000], "", true);
+    if (Q.landBedSF) { // itemized from the Strata Landscape set (L0.0-L6.0), quantities measured on the model
+      add("Landscape", "Landscape · limestone boulder / block retaining walls", Math.round(Q.landWallSF || 0), "sf face", [48, 68, 98], "terraces + entry + drive walls, L4.0 details 3-5");
+      add("Landscape", "Landscape · sawn limestone paving, pavers & stairs", Math.round(Q.landPaveSF || 0), "sf", [30, 40, 58], "entry walk, steps, terraces (L5.x, L6.0)");
+      add("Landscape", "Landscape · planting beds (soil, mulch, shrubs, perennials, grasses)", Math.round(Q.landBedSF || 0), "sf", [9, 14, 22], `${Q.shrubs || 0} shrubs/grasses placed`);
+      add("Landscape", "Landscape · trees (live oak, Mission olive, redbud, mountain laurel)", Q.trees || 0, "ea", [900, 1800, 3500], "container / box trees per L5.1-L5.2");
+      add("Landscape", "Landscape · artificial turf walking zones", Math.round(Q.landTurfSF || 0), "sf", [11, 15, 21], "rear terraces (L5.2)");
+      add("Landscape", "Landscape · putting greens", Math.round(Q.landPuttSF || 0), "sf", [18, 25, 36], "rear terraces (L5.2)");
+      add("Landscape", "Landscape · zoysia sod lawn", Math.round(Q.landLawnSF || 0), "sf", [1.6, 2.2, 3.2], "");
+      add("Landscape", "Landscape · prairie / meadow planting", Math.round(Q.landMeadowSF || 0), "sf", [1.5, 2.6, 4.5], "circle-drive island (L5.1)");
+      add("Landscape", "Landscape · irrigation (drip + spray, sleeving per L1.x)", Math.round((Q.landBedSF || 0) + (Q.landLawnSF || 0) + (Q.landMeadowSF || 0)), "sf", [1.4, 2.1, 3.0], "");
+      add("Landscape", "Landscape · lighting, water trough, fire-pit area, boulder accents", 1, "ls", [35000, 60000, 110000], "L6.0 materials", true);
+    } else add("Sitework", "Landscape, irrigation, lighting", 1, "ls", [60000, 110000, 200000], "", true);
   }
   if (opt.pool) {
     add("Pool & outdoor", "Gunite pool + raised spa", 1, "ea", [120000, 165000, 250000], `${Math.round(Q.poolSF)} SF water + spa (sheet 3)`);
@@ -96,7 +110,7 @@ export function lineItems(Q, meta, opt) {
 // line → model key (used to light up the matching elements in 3D) and build-sequence stage (for the cash-flow curve)
 const TAGS = [
   [/^Clearing/, "site", 0], [/^Retaining/, "retaining", 1], [/^Aerobic septic/, "septic", 4], [/^Utilities/, "utilities", 1],
-  [/^Concrete driveway/, "drive", 9], [/^Pool deck/, "flatwork", 9], [/^Landscape/, "landscape", 9], [/^Gunite pool/, "pool", 9], [/^Outdoor kitchen/, "outkitchen", 9],
+  [/^Concrete driveway/, "drive", 9], [/^Pool deck/, "flatwork", 9], [/^Landscape/, "landscape", 9], [/^Earthwork/, "site", 0], [/^Gunite pool/, "pool", 9], [/^Outdoor kitchen/, "outkitchen", 9],
   [/^Post-tensioned slab/, "slab", 1], [/^Chopped Texas limestone/, "stone", 7], [/^Interior stone/, "intstone", 8], [/^Hearths/, "intstone", 8],
   [/^Wall, floor & roof framing/, "framing", 2], [/^Steel \/ flitch/, "steel", 2], [/^Exposed beams/, "beams", 8], [/^Custom cabinetry/, "cabinets", 8],
   [/^Interior doors/, "intdoors", 8], [/^Base, casing/, "trim", 8], [/^Stair/, "stair", 8],
