@@ -293,6 +293,34 @@ html.ws-open .app{visibility:hidden}
   .ws-search{min-width:0;max-width:none;flex-basis:100%}
 }
 
+/* ───────── phone polish: safe areas, tab strip, procurement cards, touch targets ───────── */
+@media screen and (max-width:980px){
+  .ws-top{padding:max(10px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) 10px max(12px,env(safe-area-inset-left,0px))}
+  .ws-close{flex:none}
+  .ws-nav{scroll-padding-inline:10px;padding-left:max(10px,env(safe-area-inset-left,0px));padding-right:max(10px,env(safe-area-inset-right,0px))}
+  .ws-main{padding-left:max(12px,env(safe-area-inset-left,0px));padding-right:max(12px,env(safe-area-inset-right,0px));padding-bottom:calc(70px + env(safe-area-inset-bottom,0px))}
+  .ws-drawer-in{padding-bottom:calc(30px + env(safe-area-inset-bottom,0px))}
+  .ws-toast{bottom:calc(22px + env(safe-area-inset-bottom,0px))}
+  /* procurement rows: the desktop min/max widths squeezed every price into a 150px column */
+  .wt.proc td:first-child{min-width:0}
+  .wt.proc td.num{min-width:0;max-width:none}
+  .wt td>*{min-width:0}
+  /* label left, values grouped right (space-between spread "7 … ea" across the row and stretched status pills) */
+  .wt td{justify-content:flex-end;align-items:baseline;flex-wrap:wrap;column-gap:6px}
+  .wt td::before{margin-right:auto;padding-right:8px}
+  .ws-rolesel,.ws-tools select,.ws-tools input,.ws-in,.ws-form input,.ws-form select,.ws-form textarea,.ws-note textarea,.ws-row select,.wt select,.ws-pkgsel select{font-size:16px} /* no iOS focus zoom */
+}
+@media (pointer:coarse){
+  .ws-close,.ws-rolesel{min-height:44px}
+  .ws-nav [role=tab]{min-height:40px}
+  .ws-btn,.ws-chip,.wt select{min-height:40px}
+  .ws-btn.sm{min-height:36px}
+  .ws-x{width:44px;height:44px}
+  .ws-seg button{min-height:40px}
+  .ws-tools select,.ws-tools input,.ws-in,.ws-form input,.ws-form select,.ws-row select,.ws-pkgsel select{min-height:44px}
+  .ws-more summary,.ws-hist summary{padding:10px 0}
+}
+
 /* ───────── print: only the selected installer package ───────── */
 @media print{
   html.ws-printing,html.ws-printing body{overflow:visible!important;height:auto!important;background:#fff!important;color:#000!important}
