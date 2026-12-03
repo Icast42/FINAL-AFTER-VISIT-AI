@@ -505,7 +505,7 @@ export function buildHouse(model, opts = {}) {
       host = { ...host, n: [nr[0] * sg, nr[1] * sg] };
     }
     const u = o.u, T = Math.max(o.t, ext ? 0.5 : 0.38);
-    const head = base + (o.head || 8), sill = base + (o.sill || 0);
+    const head0 = base + (o.head || 8), sill = base + (o.sill || 0), head = head0;
     // header infill: sample along the opening
     const steps = Math.max(1, Math.ceil(o.w / 1.0));
     const nrm = [-u[1], u[0]];
@@ -535,18 +535,21 @@ export function buildHouse(model, opts = {}) {
       const rIn = ext ? null : roofAt(x, y, base + 6);
       const top = ext ? wallTop(host, x + no[0] * T / 2, y + no[1] * T / 2) : Math.min(base + Math.min(host.h || 11, 14), rIn != null ? rIn - 0.62 : 1e9);
       const ven = ext ? (host.mat === "siding" ? VEN_SIDING : VEN_STONE) : 0, vx = x + no[0] * ven / 2, vy = y + no[1] * ven / 2;
-      if (top > head + 0.05 && !(o.kind === "cased" && o.w > 9)) {
+      const trB = o.transom ? base + o.transom.head - o.transom.h : null; // wall band between the window head and its transom
+      if (trB != null && trB > head0 + 0.05) boxFaces(null, ext ? (host.mat === "siding" ? B.siding : B.stone) : B.dry, B.dry, B.cap, vx, vy, u, t1 - t0, T + ven, head0, trB, host.n || [no[0], no[1]]);
+      const hd = o.transom ? Math.max(head0, base + o.transom.head) : head0; // the infill starts above the transom
+      if (top > hd + 0.05 && !(o.kind === "cased" && o.w > 9)) {
         const extBuf = ext ? (host.mat === "siding" ? B.siding : B.stone) : B.dry; const hostMat = host.mat === "siding" ? "siding" : "stone";
         if (ext) { // infill above the head follows the wall/roof line exactly (sloped under a gable), no stair steps
           const p0 = [o.c[0] + u[0] * t0, o.c[1] + u[1] * t0], p1 = [o.c[0] + u[0] * t1, o.c[1] + u[1] * t1];
-          const za = Math.max(head, wallTop(host, p0[0] + no[0] * T / 2, p0[1] + no[1] * T / 2)), zb = Math.max(head, wallTop(host, p1[0] + no[0] * T / 2, p1[1] + no[1] * T / 2));
+          const za = Math.max(hd, wallTop(host, p0[0] + no[0] * T / 2, p0[1] + no[1] * T / 2)), zb = Math.max(hd, wallTop(host, p1[0] + no[0] * T / 2, p1[1] + no[1] * T / 2));
           const vo = [no[0] * (T / 2 + ven), no[1] * (T / 2 + ven)], vi = [-no[0] * T / 2, -no[1] * T / 2];
-          const face = (off, buf, nn) => buf.quad(P(p0[0] + off[0], p0[1] + off[1], head), P(p1[0] + off[0], p1[1] + off[1], head), P(p1[0] + off[0], p1[1] + off[1], zb), P(p0[0] + off[0], p0[1] + off[1], za), [sA0 + t0, head], [sA0 + t1, head], [sA0 + t1, zb], [sA0 + t0, za], nn);
+          const face = (off, buf, nn) => buf.quad(P(p0[0] + off[0], p0[1] + off[1], hd), P(p1[0] + off[0], p1[1] + off[1], hd), P(p1[0] + off[0], p1[1] + off[1], zb), P(p0[0] + off[0], p0[1] + off[1], za), [sA0 + t0, hd], [sA0 + t1, hd], [sA0 + t1, zb], [sA0 + t0, za], nn);
           face(vo, extBuf, V3(no[0], 0, no[1])); face(vi, B.dry, V3(-no[0], 0, -no[1]));
-          B.cap.quad(P(p0[0] + vo[0], p0[1] + vo[1], head), P(p1[0] + vo[0], p1[1] + vo[1], head), P(p1[0] + vi[0], p1[1] + vi[1], head), P(p0[0] + vi[0], p0[1] + vi[1], head), [0, 0], [1, 0], [1, 1], [0, 1], V3(0, -1, 0));
+          B.cap.quad(P(p0[0] + vo[0], p0[1] + vo[1], hd), P(p1[0] + vo[0], p1[1] + vo[1], hd), P(p1[0] + vi[0], p1[1] + vi[1], hd), P(p0[0] + vi[0], p0[1] + vi[1], hd), [0, 0], [1, 0], [1, 1], [0, 1], V3(0, -1, 0));
           B.cap.quad(P(p0[0] + vo[0], p0[1] + vo[1], za), P(p1[0] + vo[0], p1[1] + vo[1], zb), P(p1[0] + vi[0], p1[1] + vi[1], zb), P(p0[0] + vi[0], p0[1] + vi[1], za), [0, 0], [1, 0], [1, 1], [0, 1], V3(0, 1, 0));
-          if (hostMat === "siding") Q.sidingSF += (t1 - t0) * ((za + zb) / 2 - head); else Q.stoneSF += (t1 - t0) * ((za + zb) / 2 - head);
-        } else boxFaces(null, extBuf, B.dry, B.cap, vx, vy, u, t1 - t0, T + ven, head, top, host.n || [no[0], no[1]]);
+          if (hostMat === "siding") Q.sidingSF += (t1 - t0) * ((za + zb) / 2 - hd); else Q.stoneSF += (t1 - t0) * ((za + zb) / 2 - hd);
+        } else boxFaces(null, extBuf, B.dry, B.cap, vx, vy, u, t1 - t0, T + ven, hd, top, host.n || [no[0], no[1]]);
       }
       if (sill > base + 0.05) {
         const extBuf = ext ? (host.mat === "siding" ? B.siding : B.stone) : B.dry; const hostMat = host.mat === "siding" ? "siding" : "stone";
@@ -558,7 +561,7 @@ export function buildHouse(model, opts = {}) {
     const framed = !(o.kind === "open" || (o.kind === "cased" && o.w > 9));
     if (framed) {
       const sd = ext ? 0.46 : 0.29;
-      headerInst.push([o.c[0], o.c[1], head + 0.45, o.w + 0.5, u[0], u[1], sd, 0.9]);
+      headerInst.push([o.c[0], o.c[1], (o.transom ? Math.max(head, base + o.transom.head) : head) + 0.45, o.w + 0.5, u[0], u[1], sd, 0.9]);
       Q.headers++;
       for (const sg of [-1, 1]) {
         const jx = o.c[0] + u[0] * sg * (o.w / 2 + 0.0625), jy = o.c[1] + u[1] * sg * (o.w / 2 + 0.0625);
