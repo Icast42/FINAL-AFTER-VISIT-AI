@@ -820,7 +820,7 @@ export function buildDevices(C, Qy) {
   // thermostats: one per air handler, on an interior wall of the largest room it serves, 60" A.F.F.
   const tstat = mergeGeometries([new THREE.BoxGeometry(0.29, 0.29, 0.07).translate(0, 0, 0.035).toNonIndexed(), new THREE.BoxGeometry(0.17, 0.11, 0.01).translate(0, 0.02, 0.072).toNonIndexed()]);
   const T = [];
-  const zoneOf = (r) => (r.lvl === 2 ? "HP-3" : (() => { const cx = r.poly.reduce((s, p) => s + p[0], 0) / r.poly.length; return cx < -30 ? "HP-1" : cx < 22 ? "HP-2" : "HP-4"; })());
+  const zoneOf = hvacZone(model);
   const rooms = model.rooms.filter((r) => r.name && polyArea(r.poly) > 80 && !/patio|balcony|w\.i\.c|bath|pwdr/i.test(r.name));
   for (const a of model.hvac.ahu) {
     const zr = rooms.filter((r) => zoneOf(r) === a.id).sort((p, q2) => polyArea(q2.poly) - polyArea(p.poly));
@@ -843,6 +843,28 @@ export function buildDevices(C, Qy) {
   Q.thermostats = T.length;
 }
 
+/* which air handler serves a room: the rooms named in each unit's "serves" list (model.hvac.ahu); "Second floor" takes every
+   L2 room; any other room joins the zone of the nearest named room on its floor. Shared by the duct layout and the thermostats. */
+export function hvacZone(model) {
+  const ahu = model.hvac.ahu || [], norm = (s) => (s || "").toLowerCase().replace(/bedroom\s*#?/g, "bed").replace(/[^a-z0-9]/g, "");
+  const cen = (r) => [r.poly.reduce((s, p) => s + p[0], 0) / r.poly.length, r.poly.reduce((s, p) => s + p[1], 0) / r.poly.length];
+  const named = (r) => {
+    for (const a of ahu) for (const it of String(a.serves || "").split("·").map((t) => t.trim().toLowerCase())) {
+      if (it === "second floor" && r.lvl === 2) return a.id;
+      if (r.lvl !== 1 || !r.name || !norm(it)) continue;
+      if (it === "primary suite" ? /^primary/i.test(r.name) : norm(r.name).startsWith(norm(it))) return a.id;
+    }
+    return null;
+  };
+  const tagged = model.rooms.map((r) => [r, named(r)]).filter(([, z]) => z), memo = new Map();
+  return (r) => {
+    if (memo.has(r)) return memo.get(r);
+    let z = named(r);
+    if (!z) { const c = cen(r); let bd = 1e9; for (const [q, zq] of tagged) { if (q.lvl !== r.lvl) continue; const cq = cen(q), d = Math.hypot(cq[0] - c[0], cq[1] - c[1]); if (d < bd) { bd = d; z = zq; } } }
+    z = z || (ahu[0] && ahu[0].id); memo.set(r, z); return z;
+  };
+}
+
 /* ───────── ceiling: recessed trims, pendants, fans, registers ───────── */
 export function buildCeilingFixtures(C, regs, sideRegs) { // (cans, pendants, fans and device plates are finished on main's buildElectrical)
   const { G, M, pick } = C;
@@ -855,7 +877,8 @@ export function buildCeilingFixtures(C, regs, sideRegs) { // (cans, pendants, fa
   };
   // supply registers as finished louvered grilles (the HVAC layer shows the duct boots)
   inst(regs, new THREE.BoxGeometry(1.05, 0.02, 0.5), M.grille, "Supply register · 10×4 louvered, white (designed)", ([x, z, y], p) => { p.set(x, z - 0.02, y); q.identity(); });
-  inst(sideRegs, new THREE.BoxGeometry(1.05, 0.5, 0.02), M.grille, "High sidewall supply register (designed)", ([x, z, y], p) => { p.set(x, z, y); q.identity(); });
+  const Y = new THREE.Vector3(0, 1, 0);
+  inst(sideRegs, new THREE.BoxGeometry(1.05, 0.5, 0.02), M.grille, "High sidewall supply register (designed)", ([x, z, y, ry], p) => { p.set(x, z, y); q.setFromAxisAngle(Y, ry || 0); });
 }
 
 /* ───────── stair (sheet 3): oak treads with nosings, painted risers, closed stringer / 1-hr enclosure, guard ───────── */
