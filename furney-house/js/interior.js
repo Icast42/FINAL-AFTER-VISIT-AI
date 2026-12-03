@@ -115,7 +115,11 @@ function runFrame(C, Qy, c) {
   const cands = alongX ? [[0, 1], [0, -1]] : [[1, 0], [-1, 0]];
   const clr = cands.map((f) => Qy.wallClear(x + f[0] * (D / 2 + 0.45), y + f[1] * (D / 2 + 0.45), c.lvl));
   let f;
-  if (Math.abs(clr[0] - clr[1]) > 0.25) f = clr[0] > clr[1] ? cands[0] : cands[1];
+  // an island whose top overhangs one side (seating) works from the other side, whatever the open floor beyond the overhang
+  const ovTop = (C.model.casework || []).find((q) => q !== c && q.t === "top" && q.lvl === c.lvl && q.r[0] < x1 && q.r[2] > x0 && q.r[1] < y1 && q.r[3] > y0);
+  const ov = ovTop && (alongX ? [ovTop.r[3] - y1, y0 - ovTop.r[1]] : [ovTop.r[2] - x1, x0 - ovTop.r[0]]);
+  if (ov && Math.abs(ov[0] - ov[1]) > 0.6) f = ov[0] > ov[1] ? cands[1] : cands[0];
+  else if (Math.abs(clr[0] - clr[1]) > 0.25) f = clr[0] > clr[1] ? cands[0] : cands[1];
   else { // free-standing: face away from the counter overhang (island seating), else toward the room's middle
     const top = (C.model.casework || []).find((q) => q !== c && q.t === "top" && q.lvl === c.lvl && q.r[0] < x1 && q.r[2] > x0 && q.r[1] < y1 && q.r[3] > y0);
     if (top) { const tx = (top.r[0] + top.r[2]) / 2 - x, ty = (top.r[1] + top.r[3]) / 2 - y; f = cands[0][0] * tx + cands[0][1] * ty > 0 ? cands[1] : cands[0]; }

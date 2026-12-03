@@ -1273,7 +1273,7 @@ async function boot() {
   for (const m of H.G.roof.userData.finishMeshes) m.userData.finishMat = m.material;
   // the baked sky is bright (it is the real sky radiance): give it a measured share of the light, more on metal and glass,
   // little on matte finishes, so interiors keep their colour instead of washing out to the sky's blue-white
-  const REFL = { glass: 1.0, showerGlass: 1.0, mirror: 0.8, chrome: 0.8 }; // glass and polished metal reflect the sky
+  const REFL = { glass: 1.0, showerGlass: 1.0, mirror: 0.8, chrome: 0.8, frost: 0.25 }; // glass and polished metal reflect the sky
   const reflOf = (m) => { for (const [k, v] of Object.entries(REFL)) if (H.M[k] === m) return v; return null; };
   const envK = (m) => reflOf(m) ?? (m.metalness > 0.3 ? 0.5 : m.transparent ? 0.45 : 0.13);
   for (const m of Object.values(H.M)) if (m.isMeshStandardMaterial) m.envMapIntensity = envK(m);
