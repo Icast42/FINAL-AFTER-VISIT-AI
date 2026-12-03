@@ -2,6 +2,87 @@
 // casework and the electrical devices on sheet 9). The plans name type, size and fuel but no make or model, so every
 // entry says so; "makers in this class" are examples only, never a selection, and no prices are attached here.
 const NOT_SPEC = "Not on the plans · selection pending (appliance / fixture allowance in the estimate)";
+const NOT_SEL = "Not in the owner's selections book (12/2/2026) · confirm with the builder";
+
+/* ── owner's final selections (Furney · 146 Ash Juniper selections book, compiled 12/2/2026; Ferguson picture books).
+   Each entry: sel = make + model as scheduled, fin = finish, also = companion parts, src = page in the book.
+   Where the schedule overrides what the plans imply, `name` / `kind` say what was actually chosen. */
+const BATH = (l) => { const m = String(l).match(/^(Primary|Bath \d|Powder \d)/i); return m ? m[1].replace(/^primary/i, "Primary") : ""; };
+const MYERS = "Signature Hardware Myers SHU1812WH · 21\" rectangular porcelain undermount sink, white";
+const CARRAWAY = (lever) => ({ sel: "Signature Hardware Carraway SHK447385 · 1.28 GPF two-piece, elongated, skirted, chair height (seat included)", fin: `White · tank lever ${lever}`, src: "p15–19" });
+const LAV = {
+  Primary: { sel: `${MYERS} + California Faucets San Elijo 3802-FRG widespread faucet (1.2 GPM)`, fin: "French Gold faucet · white sink", src: "p15" },
+  "Bath 2": { sel: `${MYERS} + Brizo Allaria 65368LF-GLLHP-ECO widespread faucet, square spout, HK5367 knob handles`, fin: "Luxe Gold / clear knobs", src: "p16" },
+  "Bath 3": { sel: `${MYERS} + Signature Hardware Lexia SHWSCLE808BG widespread faucet`, fin: "Brushed Gold", src: "p17" },
+  "Bath 4": { sel: `${MYERS} + Signature Hardware Lexia SHWSCLE808BG widespread faucet`, fin: "Brushed Gold", src: "p17" },
+  "Bath 5": { sel: `${MYERS} + Signature Hardware Sefina SHWSCSF807ZBN widespread faucet`, fin: "Brushed Nickel", src: "p18" },
+  "Bath 6": { sel: `${MYERS} + Brizo Invari 65376LF-GLLHP widespread faucet, lever handles`, fin: "Luxe Gold", src: "p18–19" },
+  "Powder 1": { sel: "Linkasink AC01UM 21\" rectangular concrete undermount sink + GC001 decorative grate + Kohler Components K-T23888 wall-mount faucet with wheel handles", fin: "Black concrete · matte black faucet", src: "p15" },
+  "Powder 2": { sel: `${MYERS} + Signature Hardware Hibiscus SHWSCHB107CP single-hole faucet`, fin: "Chrome", src: "p15" },
+};
+const WC = {
+  Primary: { sel: "Kohler Veil K-5401-PA-0 · one-piece intelligent toilet, dual flush, elongated, chair height, quiet-close seat", fin: "White", src: "p16" },
+  "Bath 2": CARRAWAY("Brushed Gold"), "Bath 3": CARRAWAY("Brushed Gold"), "Bath 4": CARRAWAY("Brushed Gold"), "Bath 5": CARRAWAY("Brushed Nickel"), "Bath 6": CARRAWAY("Brushed Gold"), "Powder 1": CARRAWAY("Matte Black"), "Powder 2": CARRAWAY("(not listed)"),
+};
+const ALCOVE_TUB = (fin, trim) => ({ name: "60\" alcove soaking tub with shower", sel: `Jacuzzi Linea MU26959 · 60" × 30" acrylic three-wall alcove tub, right drain + ${trim} pressure-balanced trim, FundamentALL 6" multifunction head, tub spout`, fin: `White tub · ${fin} trim`, src: "p17–18" });
+const TUB = { "Bath 3": ALCOVE_TUB("Brushed Gold", "Lexia"), "Bath 4": ALCOVE_TUB("Brushed Gold", "Lexia"), "Bath 5": ALCOVE_TUB("Brushed Nickel", "Sefina") };
+const SHOWER = {
+  "Bath 2": { sel: "Brizo thermostatic trim T60006 + Kintsu lever, Essential 82392 2.5 GPM head on a 7\" arm, 4\" tile-in square drain", fin: "Luxe Gold", src: "p16" },
+  "Bath 6": { sel: "Brizo Invari thermostatic trim T60076, Invari 87476 multi-function head, 4\" tile-in square drain", fin: "Luxe Gold", src: "p19" },
+};
+function selFixture(f) {
+  const l = f.label || "", b = BATH(l);
+  switch (f.t) {
+    case "range": return { kind: "Dual-fuel range · 4 burners + double griddle, two ovens, 7.8 cu ft", sel: "Wolf DF48450DG/S/P/LP · 48\" dual fuel, double griddle, Gourmet mode", fin: "Stainless steel", src: "p20", hook: "Gas line + 240 V circuit: dual fuel (gas burners and griddle, electric ovens), confirmed by the Wolf selection; vented by the plaster hood above" };
+    case "ref": return { name: '48" panel-ready refrigerator', kind: "Over-and-under French door refrigerator with freezer drawers, 28.9 cu ft, panelled to match the cabinets", sel: "Sub-Zero CL4850UFD/O · 48\" Classic over-and-under, panel ready", fin: "Panel ready (cabinet panels)", src: "p20" };
+    case "dw": return /drawer/i.test(l)
+      ? { sel: "Fisher & Paykel DD24DTX6I1 · 24\" double DishDrawer, 14 place settings", fin: "Panel ready", src: "p20" }
+      : { name: '24" panel-ready dishwasher', sel: "Bosch Benchmark SHV9PCM3N · 24\" top control, 16 place settings, CrystalDry", fin: "Panel ready", src: "p20" };
+    case "ksink": return { name: "Kitchen sink, faucet + disposal", sel: "Blanco Precis 441478 · 32\" undermount single bowl SILGRANIT", fin: "Cinder sink · Luxe Gold fittings", also: "Brizo Odin 63075LF pull-down faucet + HLK175 lever, Brizo 69080 disposal air switch, RP79275 soap dispenser (Luxe Gold); InSinkErator Pro 750 ¾ HP disposal", src: "p14" };
+    case "sink":
+      if (/outdoor/i.test(l)) return { sel: "Signature Hardware Ortega SHORUCA2418 · 24\" undermount stainless sink + Ridgeway SHXCRD107ZSS pull-down faucet", fin: "Stainless steel", src: "p14" };
+      if (/game/i.test(l)) return { sel: "Blanco Precis 442932 · 13¾\" undermount SILGRANIT bar sink + Brizo Litze 61043LF bar faucet, knurled handle", fin: "Coal Black sink · Matte Black / Luxe Gold faucet", src: "p15" };
+      return { sel: "Blanco Precis 522412 · 23½\" undermount SILGRANIT sink + Brizo Odin pull-down faucet", fin: "Cinder sink · Luxe Gold fittings", also: "InSinkErator Pro 750 disposal, Brizo air switch and soap dispenser (Luxe Gold)", src: "p14" };
+    case "usink": return { sel: "Blanco Liven 401923 · 25\" dual-mount SILGRANIT laundry sink + Brizo Kintsu 62506LF widespread pull-down faucet, knob handles", fin: "Cinder sink · Lumicoat Luxe Gold faucet", src: "p14" };
+    case "dogwash": return { sel: "Brizo Kintsu 62807LF-GL-L · wall-mounted single-hole pot filler, knob handle (scheduled under Utility)", fin: "Lumicoat Luxe Gold", also: "Dog bowl top & riser in Calico White quartz; penny marble mosaic backsplash (selections p4, p9)", src: "p14" };
+    case "ice": return /game/i.test(l)
+      ? { sel: "JennAir JUIFX15HX · 15\" undercounter ice maker, 25 lb storage", fin: "Panel ready", also: "Beside it in the bar: Landmark L3124UI1BPRGRH 24\" beverage cooler, panel ready", src: "p20" }
+      : { name: "Nugget ice maker", sel: "SSRNP110A1SU · 110 lb nugget ice maker (final schedule; the Feb. picture book listed Scotsman SCN60PA-1SU, 15\" panel ready)", fin: "Panel ready", src: "p20, p68" };
+    case "wd": return f.stack
+      ? { name: "Laundry center", kind: "Single-unit washer over electric dryer, 27\" wide", sel: "LG WKEX200HWA · 4.5 cu ft washer + 7.4 cu ft electric dryer, Center Control", fin: "White", src: "p20" }
+      : { sel: NOT_SEL + " (only the primary-closet laundry center is scheduled)", fin: "", src: "" };
+    case "grill": return { name: '36" built-in grill', kind: "Built-in LP grill with access doors and drawers below", sel: "Coyote C3SL36LP · SL Series 36\", 90,000 BTU, liquid propane", fin: "Stainless steel", also: "Coyote CLPREG LP regulator, C3-DA2436 and C3-DA2431 double access doors, C3-3DC three-drawer cabinet", src: "p20", hook: "Liquid propane (selected as LP, not natural gas) with regulator; 120 V for lights / ignition" };
+    case "fp":
+      if (/Great/i.test(l)) return { name: '50" wood-burning fireplace', kind: "Wood-burning firebox with herringbone refractory, gas log set, 16\" sitting hearth", sel: "Majestic Biltmore 50\" wood-burning fireplace, herringbone refractory lining", fin: "Herringbone refractory", also: "30\" gas log set (budget / allowance)", src: "p23" };
+      if (/Den/i.test(l)) return { kind: "Direct-vent gas fireplace, tile surround with 16\" sitting hearth", sel: "Majestic Echelon II 60\" direct vent (NG) + black clean-face trim + LP conversion kit", fin: "Black clean-face trim", src: "p23" };
+      return { kind: "Outdoor fireplace, 30\" high opening, stone surround with 16\" sitting hearth", sel: "Superior Custom Series 50\" outdoor fireplace", fin: "White herringbone refractory panels", src: "p23" };
+    case "tub":
+      if (/UM tub/i.test(l)) return { name: "66\" soaking tub", kind: "Drop-in soaking tub set into the stone tub deck", sel: "Jacuzzi Elara JW00959 · 66\" acrylic soaking tub, drop-in + MF35959 linear drain + California Faucets San Elijo 3808 deck-mount roman tub filler with 38.62.20 hand shower", fin: "White tub · French Gold filler", src: "p15–16" };
+      return TUB[b] || null;
+    case "steam": return { sel: "ThermaSol PROIII-240 steam generator + SignaTouch STCM controller + SteamVection SVRD steam head; California Faucets 9120 shower heads (2), HS-403 multi-function hand shower, PB1 pressure-balance valves", fin: "French Gold shower trim · Polished Nickel steam controls (the book notes they will not match)", src: "p16, p46", hook: "Steam generator ThermaSol PROIII-240 (240 V); its location is not shown on the plans, so confirm with the plumber" };
+    case "shower": return SHOWER[b] || null;
+    case "lav": return LAV[b] || null;
+    case "wc": return WC[b] || null;
+    case "wh": case "ws": return { sel: NOT_SEL, fin: "", src: "" };
+    default: return null;
+  }
+}
+function selCase(c) {
+  const l = c.label || "";
+  if (c.t === "col") return /FRZ/.test(l)
+    ? { sel: "LSIF5181 · 24\" integrated all-freezer with ice maker (as scheduled; brand not printed)", fin: "Panel ready", src: "p20" }
+    : { sel: "LIRBP5170 · 24\" integrated all-refrigerator, BioFresh (as scheduled; brand not printed)", fin: "Panel ready", src: "p20" };
+  if (c.t === "hood") return { sel: "Wolf PL461912 · 46\" hood liner insert + Wolf 814423 1,200 CFM internal blower, in the custom plaster hood", fin: "Stainless liner", src: "p20", hook: "Duct to the exterior, 120 V; the 1,200 CFM blower is over 400 CFM, so make-up air is required (IRC M1503.6)" };
+  if (/coffee/i.test(l)) return { sel: "Miele CVA7845 · built-in plumbed coffee machine with grinder + Wolf MD24TE/S · 24\" 1.2 cu ft microwave drawer", fin: "CleanTouch steel / stainless", src: "p20" };
+  if (/U\.?C\.? ref/i.test(l) && /outdoor/i.test(l)) return { sel: "Avallon AFR242SSODRH · 24\" built-in outdoor refrigerator, 5.66 cu ft, right hinge", fin: "Stainless steel", src: "p20" };
+  if (/U\.?C\.? ref/i.test(l)) return { name: '15" wine cooler', kind: "Undercounter single-zone wine cooler in the pantry run", sel: "Landmark L3015UI1WPR-LH · 15\", 23 bottles, LED lighting, lockable left-hinged door", fin: "Panel ready", src: "p20" };
+  return null;
+}
+const withSel = (base, sel) => {
+  if (!sel) return { ...base, make: NOT_SPEC };
+  const { name, kind, hook, sel: m, fin, also, src } = sel;
+  return { ...base, ...(name ? { name } : {}), ...(kind ? { kind } : {}), ...(hook ? { hook } : {}), make: m, fin, also, src, makers: m === NOT_SEL ? base.makers : "" };
+};
 
 // t → spec; fn(label) lets one type read its plan callout (sizes, room)
 const FIX = {
@@ -48,8 +129,8 @@ function caseSpec(c) {
 }
 const pointRect = (x, y, r, pad = 0) => Math.max(r[0] - pad - x, x - r[2] - pad, r[1] - pad - y, y - r[3] - pad, 0) === 0 ? 0 : Math.hypot(Math.max(r[0] - x, 0, x - r[2]), Math.max(r[1] - y, 0, y - r[3]));
 
-export function specOfFixture(f) { const fn = FIX[f.t]; if (!fn) return null; const s = fn(f.label || "", f); return { ...s, make: NOT_SPEC, label: f.label }; }
-export function specOfCase(c) { const s = caseSpec(c); return s && { ...s, make: NOT_SPEC, label: c.label }; }
+export function specOfFixture(f) { const fn = FIX[f.t]; if (!fn) return null; return { ...withSel(fn(f.label || "", f), selFixture(f)), label: f.label }; }
+export function specOfCase(c) { const s = caseSpec(c); return s && { ...withSel(s, selCase(c)), label: c.label }; }
 
 // the specific item at a tapped point (plan x, y, level): nearest fixture tag within its radius, else an appliance casework box
 // z: height of the tap above the floor; items only answer for the heights they occupy (the hood is not the range below it)
@@ -82,5 +163,8 @@ export function specTags(model) {
 }
 
 export function specRows(s) {
-  return [["On the plans", s.plan], ["Hookups", s.hook], ["Make & model", s.make], ...(s.makers ? [["Makers in this class", s.makers + " (examples, not a selection)"]] : [])];
+  const chosen = s.make !== NOT_SPEC && !String(s.make).startsWith(NOT_SEL);
+  return [[chosen ? "Selected" : "Make & model", s.make], ...(s.fin ? [["Finish", s.fin]] : []), ...(s.also ? [["Also", s.also]] : []),
+    ["On the plans", s.plan], ["Hookups", s.hook], ...(chosen && s.src ? [["Source", `Owner's selections book, ${s.src}`]] : []),
+    ...(s.makers ? [["Makers in this class", s.makers + " (examples, not a selection)"]] : [])];
 }

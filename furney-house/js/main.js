@@ -7,10 +7,10 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { buildHouse, inPoly } from "./house.js?v=24";
-import { priceIt, money, fmt, SOURCES, cashFlow, SCHEDULE } from "./estimate.js?v=24";
-import * as TX from "./textures.js?v=24";
-import { specAt, specTags, specRows } from "./specs.js?v=24";
+import { buildHouse, inPoly } from "./house.js?v=25";
+import { priceIt, money, fmt, SOURCES, cashFlow, SCHEDULE } from "./estimate.js?v=25";
+import * as TX from "./textures.js?v=25";
+import { specAt, specTags, specRows, specOfFixture } from "./specs.js?v=25";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -533,7 +533,7 @@ function groupOf(o) { let g = o; while (g.parent && g.parent !== H.root) g = g.p
 let xp = null;
 function syncLightsBtn() { if (xp) { $("#lightsBtn").setAttribute("aria-pressed", String(xp.lights.on)); skyFor(skyAlt); } }
 async function loadExperience() {
-  const mod = await import("./experience.js?v=24");
+  const mod = await import("./experience.js?v=25");
   xp = mod.createExperience({
     scene, camera, controls, renderer, H, sun, hemi, mobile, toast, setQuality,
     requestRender: () => { needsRender = true; },
@@ -558,7 +558,7 @@ async function loadExperience() {
   let studio = null;
   $("#matBtn").disabled = false;
   $("#matBtn").addEventListener("click", async () => {
-    if (!studio) { const m = await import("./materials.js?v=24"); studio = m.createMaterialStudio({ H, esc, toast, requestRender: () => { needsRender = true; }, onCompare: () => setCompare(!cmp.on) }); window.__twin.studio = studio; }
+    if (!studio) { const m = await import("./materials.js?v=25"); studio = m.createMaterialStudio({ H, esc, toast, requestRender: () => { needsRender = true; }, onCompare: () => setCompare(!cmp.on) }); window.__twin.studio = studio; }
     studio.open();
   });
   $("#lightsBtn").addEventListener("click", () => { xp.setLights(!xp.lights.on); skyFor(skyAlt); syncLightsBtn(); });
@@ -839,10 +839,10 @@ function showRoom(r) {
       <div><span>Switches</span><b>${sws}</b></div><div><span>Fans · smoke · exhaust</span><b>${lab("fan")} · ${lab("smoke")} · ${lab("exhaust")}</b></div>
       <div><span>Glazing</span><b>${Math.round(glaze)} SF</b></div><div><span>Openings</span><b>${ops.length}</b></div>
     </div>
-    ${fx.length ? `<div class="muted small">Plumbing / gas</div><ul>${fx.map((f) => `<li>${esc(f.label)}</li>`).join("")}</ul>` : ""}
+    ${fx.length ? `<div class="muted small">Fixtures &amp; appliances</div><ul>${fx.map((f) => { const sp = specOfFixture(f), m = sp && sp.make && !/^Not /.test(sp.make) ? sp.make.split(" · ")[0] : ""; return `<li>${esc(sp ? sp.name : f.label)}${m ? ` <span class="muted">· ${esc(m)}</span>` : ""}</li>`; }).join("")}</ul>` : ""}
     <div class="lines"><div><span>Floor + walls + ceiling finish (${["low", "best estimate", "high"][S.tier]})</span><b>${money(finishCost)}</b></div></div>
     ${sp && xp.lights.rooms.get(sp.key) ? `<div class="act"><button type="button" class="chip sm" id="rcLight" aria-pressed="${!!xp.lights.rooms.get(sp.key).on}">Lights in this room</button><button type="button" class="chip sm" id="rcWalk">Walk in here</button></div>` : ""}
-    <p class="muted small" style="margin:6px 0 0">Light, power and fan counts are read from the electrical plans (sheets 9–10) across the whole space${polys.length > 1 ? ` (${polys.length} drawn pieces)` : ""}. Fixture makes and models are not specified on the plans.</p>`;
+    <p class="muted small" style="margin:6px 0 0">Light, power and fan counts are read from the electrical plans (sheets 9–10) across the whole space${polys.length > 1 ? ` (${polys.length} drawn pieces)` : ""}. Fixture and appliance makes and models are from the owner&#39;s selections book (12/2/2026).</p>`;
   card.hidden = false;
   $("#rcX").addEventListener("click", () => { card.hidden = true; S.room = null; });
   const rl = $("#rcLight"); if (rl) rl.addEventListener("click", () => { const on = xp.toggleRoom(sp.key); rl.setAttribute("aria-pressed", String(on)); syncLightsBtn(); });
@@ -921,7 +921,7 @@ function toast(msg) {
 let measure = null, sunCtl = null;
 async function loadTools() {
   try {
-    const mod = await import("./measure.js?v=24");
+    const mod = await import("./measure.js?v=25");
     const shown = (o) => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
     measure = mod.createMeasure({
       camera, domElement: canvas, overlay: $("#measureLayer"),
@@ -939,7 +939,7 @@ async function loadTools() {
     });
   } catch (e) { console.warn("measure tool unavailable", e.message); }
   try {
-    const mod = await import("./sun.js?v=24");
+    const mod = await import("./sun.js?v=25");
     sunCtl = mod.createSun({ light: sun, hemi, center: [-25, 0, 0], radius: 320, requestRender: () => { needsRender = true; } });
     $("#sunTools").hidden = false;
     const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -1401,7 +1401,7 @@ let ws = null;
 async function openWorkspace(tabId) {
   if (!H) return;
   if (!ws) {
-    const [mod, intelMod] = await Promise.all([import("./workspace.js?v=24"), import("./intel.js?v=24")]);
+    const [mod, intelMod] = await Promise.all([import("./workspace.js?v=25"), import("./intel.js?v=25")]);
     ws = mod.createWorkspace({
       H, priceIt, money, SOURCES, SCHEDULE, cashFlow, intel: intelMod,
       lineItems: (Q, meta, opt) => priceIt(Q, meta, opt).L,
