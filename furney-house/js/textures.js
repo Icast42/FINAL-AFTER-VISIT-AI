@@ -494,30 +494,80 @@ export function metalSet() {
 export function metal() { return metalSet().map; }
 
 /* ───────── site ───────── */
-// Lawn: multi-scale tonal variation (patches, mowing, dry spots) and a fine blade texture in the normal map.
+// Grass: a fine, structure-free blade tile (no patches at tile scale, so its 16' repeat never shows); the patchwork,
+// mowing stripes and colour of field / lawn / turf come from groundShader() in world space.
 export function grassSet({ seed = 41, base = "#5f7a3d", ft = 16 } = {}) {
-  const W = RES(1024), n1 = field(seed, 256, 6, 4), n2 = field(seed + 1, 256, 6, 16), n3 = field(seed + 2, 256, 3, 128), k = 256 / W;
+  const W = RES(1024), n2 = field(seed + 1, 256, 3, 64), n3 = field(seed + 2, 256, 2, 128), k = 256 / W, rnd = rng(seed + 9);
   const [br, bg, bb] = hex3(base), [c, x] = canvas(W, W), img = x.createImageData(W, W), d = img.data;
   const Hgt = new Float32Array(W * W), AO = new Float32Array(W * W), Rg = new Float32Array(W * W);
   for (let r = 0; r < W; r++) for (let q = 0; q < W; q++) {
-    const p = samp(n1, q * k, r * k), m = samp(n2, q * k * 2, r * k * 2), b = samp(n3, q * k * 8, r * k * 8), b2 = samp(n3, q * k * 8 + 61, r * k * 8 + 17);
-    const dry = clamp01((p - 0.62) * 3);
-    const f = 0.82 + (m - 0.5) * 0.25 + (b - 0.5) * 0.35;
-    const o = (r * W + q) * 4, i = r * W + q;
-    d[o] = (br * (1 - dry) + 150 * dry * 0.62) * f; d[o + 1] = (bg * (1 - dry) + 138 * dry * 0.62 + (b2 - 0.5) * 12) * f; d[o + 2] = (bb * (1 - dry) + 80 * dry * 0.62) * f; d[o + 3] = 255;
-    Hgt[i] = b * 0.6 + m * 0.2; AO[i] = 0.7 + 0.3 * b; Rg[i] = 0.92;
+    const m = samp(n2, q * k * 2, r * k * 2), b = samp(n3, q * k * 4, r * k * 4), b2 = samp(n3, q * k * 4 + 61, r * k * 4 + 17), sp = rnd();
+    const f = 0.9 + (m - 0.5) * 0.12 + (b - 0.5) * 0.3 + (sp - 0.5) * 0.12;
+    const o = (r * W + q) * 4, i = r * W + q, y = (b2 - 0.5) * 0.18; // some blades yellower, some bluer
+    d[o] = br * f * (1 + y); d[o + 1] = bg * f; d[o + 2] = bb * f * (1 - y); d[o + 3] = 255;
+    Hgt[i] = b * 0.6 + m * 0.2; AO[i] = 0.75 + 0.25 * b; Rg[i] = 0.92;
   }
   x.putImageData(img, 0, 0);
   return pack(c, Hgt, AO, Rg, W, W, [ft, ft], 1.8);
+}
+// World-space ground shading for grass surfaces. The tile only carries blade detail (sampled twice, rotated and scaled,
+// blended by noise, faded out with distance); colour comes from multi-scale noise in feet:
+//   mode 0 native field (Hill Country pasture: olive / straw / lush patches, sparse caliche), 1 mown zoysia lawn with
+//   mowing stripes, 2 artificial turf (even, faint roll seams), 3 putting green (even, fine).
+const GROUND_NOISE = `
+float gHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float gNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(gHash(i), gHash(i + vec2(1.0, 0.0)), f.x), mix(gHash(i + vec2(0.0, 1.0)), gHash(i + vec2(1.0, 1.0)), f.x), f.y); }
+float gFbm(vec2 p) { float a = 0.5, s = 0.0; mat2 R = mat2(0.8, -0.6, 0.6, 0.8); for (int i = 0; i < 4; i++) { s += a * gNoise(p); p = R * p * 2.03 + 17.1; a *= 0.5; } return s / 0.9375; }
+vec3 gLin(vec3 c) { return pow(c, vec3(2.2)); }
+`;
+export function groundShader(mat, mode = 0, { stripe = 0.5 } = {}) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uGMode = { value: mode }; sh.uniforms.uStripe = { value: new THREE.Vector2(Math.cos(stripe), Math.sin(stripe)) };
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vGW;")
+      .replace("#include <project_vertex>", "#include <project_vertex>\n{ vec4 gw = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n gw = instanceMatrix * gw;\n#endif\n vGW = (modelMatrix * gw).xyz; }");
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vGW;\nuniform int uGMode;\nuniform vec2 uStripe;\n${GROUND_NOISE}`)
+      .replace("#include <map_fragment>", `
+#ifdef USE_MAP
+{ vec2 p = vGW.xz; float dist = length(vGW - cameraPosition);
+  vec2 uvB = mat2(0.8, -0.6, 0.6, 0.8) * vMapUv * 0.73 + vec2(0.37, 0.61);
+  vec3 tA = texture2D(map, vMapUv).rgb, tB = texture2D(map, uvB).rgb;
+  vec3 tx = mix(tA, tB, smoothstep(0.3, 0.7, gNoise(p / 29.0 + 5.0)));
+  float lum = dot(tx, vec3(0.299, 0.587, 0.114)) / 0.135;            // blade detail around 1.0
+  float fade = smoothstep(90.0, 600.0, dist); lum = mix(lum, 1.0, fade * 0.85);
+  float n1 = gFbm(p / 260.0), n2 = gFbm(p / 64.0 + 13.0), n3 = gFbm(p / 17.0 + 7.0), n4 = gNoise(p / 4.3 + 3.0);
+  vec3 col;
+  if (uGMode == 0) {
+    vec3 green = gLin(vec3(0.34, 0.41, 0.23)), olive = gLin(vec3(0.44, 0.44, 0.29)), straw = gLin(vec3(0.55, 0.51, 0.37)), lush = gLin(vec3(0.27, 0.35, 0.18));
+    col = mix(green, olive, smoothstep(0.30, 0.70, n1 * 0.65 + n2 * 0.35));
+    col = mix(col, straw, smoothstep(0.58, 0.82, n2 * 0.55 + n3 * 0.45) * 0.7);
+    col = mix(col, lush, smoothstep(0.55, 0.80, gFbm(p / 31.0 + 41.0)) * 0.55);
+    col = mix(col, gLin(vec3(0.58, 0.54, 0.45)), smoothstep(0.80, 0.92, gFbm(p / 11.0 + 31.0)) * 0.45 * (1.0 - fade)); // caliche / bare spots
+    col *= 0.88 + 0.24 * mix(n4, 0.5, fade);
+  } else if (uGMode == 1) {
+    col = mix(gLin(vec3(0.31, 0.41, 0.19)), gLin(vec3(0.37, 0.45, 0.22)), smoothstep(0.3, 0.7, n2)) * (0.94 + 0.12 * n3);
+    float s = sin(dot(p, uStripe) * 3.14159 / 4.5); col *= 1.0 + 0.075 * smoothstep(-0.25, 0.25, s) - 0.0375;   // 4'-6" mowing passes
+    col *= 0.96 + 0.08 * n4;
+  } else if (uGMode == 2) {
+    col = gLin(vec3(0.31, 0.44, 0.21)) * (0.97 + 0.06 * n2) * (1.0 + 0.025 * sign(sin(dot(p, uStripe) * 3.14159 / 15.0)));
+  } else {
+    col = gLin(vec3(0.29, 0.46, 0.20)) * (0.97 + 0.05 * n2);
+    lum = mix(lum, 1.0, 0.6);
+  }
+  diffuseColor.rgb *= col * lum; }
+#endif`);
+  };
+  mat.customProgramCacheKey = () => "ground" + mode;
+  return mat;
 }
 export function grass() { return grassSet().map; }
 // Hardwood mulch: shredded bark chips.
 export function mulchSet() {
   const ft = 6, W = RES(512), rnd = rng(81), n1 = field(81, 256, 6, 8), k = 256 / W;
-  const [c, x] = canvas(W, W); x.fillStyle = "#3e2c1f"; x.fillRect(0, 0, W, W);
+  const [c, x] = canvas(W, W); x.fillStyle = "#58402c"; x.fillRect(0, 0, W, W);
   for (let i = 0; i < 2600; i++) {
     const l = 4 + rnd() * 14, a = rnd() * Math.PI, px = rnd() * W, py = rnd() * W, v = 0.6 + rnd() * 0.7;
-    x.strokeStyle = shade("#5a4030", v); x.lineWidth = 1.5 + rnd() * 2.5;
+    x.strokeStyle = shade(rnd() < 0.25 ? "#8a6a4c" : "#6e4f37", v); x.lineWidth = 1.5 + rnd() * 2.5;
     wrap9(W, W, (dx, dy) => { if (Math.abs(px + dx - W / 2) > W / 2 + 20 || Math.abs(py + dy - W / 2) > W / 2 + 20) return; x.beginPath(); x.moveTo(px + dx, py + dy); x.lineTo(px + dx + Math.cos(a) * l, py + dy + Math.sin(a) * l); x.stroke(); });
   }
   const L = readF(x, W, W, 0), Hgt = new Float32Array(W * W), AO = new Float32Array(W * W), Rg = new Float32Array(W * W).fill(0.95);

@@ -132,16 +132,17 @@ function makeMaterials() {
     rubber: TX.macro(pbr(TX.concreteSet({ base: "#8e8a85", ft: 4, seed: 57, joints: true }), { color: 0xe6e1da }, 0.6), { scale: 12, amt: 0.05 }),
     epoxy: std({ color: 0x8f9499, roughness: 0.3, metalness: 0.1 }),
     drive: std({ map: TX.concrete("#d3d0c8", [10, 10], 35, true), roughness: 0.9 }),
-    grass: std({ map: TX.grass(), roughness: 1 }),
+    grass: TX.groundShader(std({ map: grassS.map, roughness: 1 }), 0),            // native field (terrain): world-space patchwork, no tiling
+    lawn: TX.groundShader(std({ map: grassS.map, roughness: 0.95 }), 1, { stripe: 0.35 }), // mown zoysia lawn with mowing stripes
     water: new THREE.MeshPhysicalMaterial({ map: TX.water(), roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.9, clearcoat: 1 }),
     poolTile: std({ color: 0x2a8fb3, roughness: 0.3 }),
     beam: pbr(TX.timberSet(), {}, 1.0),
     frame: std({ color: 0x17181a, roughness: 0.38, metalness: 0.7 }),
     metalPanel: std({ color: 0x2a2d31, roughness: 0.5, metalness: 0.55 }),
-    turf: std({ map: TX.grass(), color: 0x7fae5a, roughness: 0.9 }),
-    putting: std({ map: TX.grass(), color: 0x6fb04e, roughness: 0.75 }),
-    meadow: std({ map: TX.grass(), color: 0xc8c08a, roughness: 1 }),
-    mulch: std({ color: 0x4a3526, roughness: 1 }),
+    turf: TX.groundShader(std({ map: grassS.map, roughness: 0.8 }), 2, { stripe: 0.2 }),
+    putting: TX.groundShader(std({ map: grassS.map, roughness: 0.7 }), 3),
+    meadow: std({ map: grassS.map, color: 0xc8c08a, roughness: 1 }),
+    mulch: TX.macro(pbr(TX.mulchSet(), {}, 1.2), { scale: 9, amt: 0.1, scale2: 2.5, amt2: 0.06 }), // shredded hardwood mulch
     paver: std({ map: TX.concrete("#d9cdb4", [6, 6], 21, false), roughness: 0.85 }),
     boulder: std({ map: TX.concrete("#cbbd9c", [3, 3], 41, false), roughness: 0.95, side: THREE.DoubleSide }),
     lantern: std({ color: 0x1a1b1d, roughness: 0.5, metalness: 0.6 }),
@@ -1673,10 +1674,15 @@ export function buildHouse(model, opts = {}) {
   // garage and motor court sit on pads: where natural grade is higher the pad is cut in with a graded slope (the
   // "lot cut" at the garage, sheet 7), where it falls away stone / concrete retaining walls run down to it (sheets 5-6).
   const TER = model.site.terrain;
+  // the contour-derived grid has terraced plateaus with 3–6' jumps across one 4' cell (jagged creases in the field):
+  // one binomial smoothing pass rounds them into natural slopes (linear grades are unchanged)
+  const TZ = TER ? (() => { const w = TER.nx, h = TER.ny, A = TER.z, B = new Float32Array(A.length), k = [1, 2, 1];
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { let s = 0, n = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const ii = i + a, jj = j + b; if (ii < 0 || jj < 0 || ii >= w || jj >= h) continue; const q = k[a + 1] * k[b + 1]; s += A[jj * w + ii] * q; n += q; } B[j * w + i] = s / n; }
+    return B; })() : null;
   const natural = (x, y) => {
     if (!TER) return -0.7;
     const fx = Math.min(Math.max((x - TER.x0) / TER.step, 0), TER.nx - 1.0001), fy = Math.min(Math.max((y - TER.y0) / TER.step, 0), TER.ny - 1.0001);
-    const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, Z = TER.z, w = TER.nx;
+    const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, Z = TZ, w = TER.nx;
     return (Z[j * w + i] * (1 - u) + Z[j * w + i + 1] * u) * (1 - v) + (Z[(j + 1) * w + i] * (1 - u) + Z[(j + 1) * w + i + 1] * u) * v;
   };
   const GBx = model.garage.bbox;
@@ -1740,7 +1746,14 @@ export function buildHouse(model, opts = {}) {
     });
     for (const rings of reg("gravel")) landPads.push({ rings, z: (x, y) => Math.min(-0.1, idw(x, y, WALLS, 12) ?? -0.25), wall: "none", land: "gravel" });
     for (const rings of reg("band")) landPads.push({ rings, z: null, wall: "none", land: "band", slope: true });
-    const lawnZ = (x, y) => { const z = idw(x, y, ["SPOT EL", "contour"], 40); return z == null ? Math.min(-0.3, natural(x, y)) : Math.min(-0.05, z); };
+    // lawn: at the plan's spot / contour levels near them, easing into the existing grade 15–45' away (a hard 40' cut-off
+    // between the two left 4–6' lawn cliffs beside the west wing)
+    const LP = EL.filter((e) => e.k === "SPOT EL" || e.k === "contour");
+    const lawnZ = (x, y) => {
+      const nat = Math.min(-0.3, natural(x, y)); let d = 1e9; for (const e of LP) d = Math.min(d, Math.hypot(e.x - x, e.y - y));
+      const z = idw(x, y, ["SPOT EL", "contour"], 60); if (z == null || d > 45) return nat;
+      const t = Math.min(1, Math.max(0, (d - 15) / 30)), k = t * t * (3 - 2 * t); return Math.min(-0.05, z * (1 - k) + nat * k);
+    };
     const wp = LS && LS.features && LS.features.westPath; // west side-yard path (L5.2): its lawn strip ramps down the bank, the pavers step with it
     const lawnPathZ = (x, y) => { if (wp && x > wp.x0 - 1.5 && x < wp.x1 + 1.5 && y < -28 && y > -48) { const t = (-28 - y) / 20; return lawnZ(x, -28) * (1 - t) + lawnZ(x, -48) * t; } return lawnZ(x, y); };
     for (const rings of reg("lawn")) landPads.push({ rings, z: lawnPathZ, wall: "boulder", land: "lawn" });
@@ -1766,7 +1779,7 @@ export function buildHouse(model, opts = {}) {
   const FG = { x0: -290, y0: -215, s: 2, nx: 266, ny: 216 }, CUT = 56;
   const GZ = new Float32Array(FG.nx * FG.ny);
   {
-    const N = FG.nx * FG.ny, padZ = new Float32Array(N).fill(NaN), dOut = new Float32Array(N).fill(1e9), zOut = new Float32Array(N), dIn = new Float32Array(N).fill(1e9);
+    const N = FG.nx * FG.ny, padZ = new Float32Array(N).fill(NaN), padL = new Uint8Array(N), oLand = new Uint8Array(N), dOut = new Float32Array(N).fill(1e9), zOut = new Float32Array(N), dIn = new Float32Array(N).fill(1e9);
     const FILL = 2.0, dFill = new Float32Array(N).fill(1e9), zFill = new Float32Array(N).fill(-1e9); // 2:1 fill slopes off landscape pads
     const cx = (i) => FG.x0 + i * FG.s, cy = (j) => FG.y0 + j * FG.s;
     const segD = (px, py, ax, ay, bx, by) => { const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy; let t = L2 ? ((px - ax) * vx + (py - ay) * vy) / L2 : 0; t = Math.max(0, Math.min(1, t)); return [Math.hypot(px - ax - vx * t, py - ay - vy * t), ax + vx * t, ay + vy * t]; };
@@ -1781,7 +1794,7 @@ export function buildHouse(model, opts = {}) {
         X.sort((p, q) => p - q);
         for (let t = 0; t + 1 < X.length; t += 2) {
           const i0 = Math.max(0, Math.ceil((X[t] - FG.x0) / FG.s)), i1 = Math.min(FG.nx - 1, Math.floor((X[t + 1] - FG.x0) / FG.s));
-          for (let i = i0; i <= i1; i++) { const k = j * FG.nx + i; inside[k] = 1; const z = pd.z(cx(i), y); padZ[k] = isNaN(padZ[k]) ? z : Math.min(padZ[k], z); }
+          for (let i = i0; i <= i1; i++) { const k = j * FG.nx + i; inside[k] = 1; const z = pd.z(cx(i), y); if (isNaN(padZ[k]) || z < padZ[k]) { padZ[k] = z; padL[k] = pd.land ? 1 : 0; } }
         }
       }
       for (const rg of pd.rings) for (let e = 0, f = rg.length - 1; e < rg.length; f = e++) { // edge-centric distances within CUT
@@ -1795,25 +1808,45 @@ export function buildHouse(model, opts = {}) {
           if (d > CUT) continue;
           if (inside[k]) { if (d < dIn[k]) dIn[k] = d; }
           else {
-            if (d < dOut[k]) { dOut[k] = d; zOut[k] = pd.z.length ? pd.z(qx, qy) : (zEdge ??= pd.z(qx, qy)); }
-            if (slopeEdge) { const zz = (pd.z.length ? pd.z(qx, qy) : (zEdge ??= pd.z(qx, qy))) - 0.05 - d / FILL; if (zz > zFill[k]) { zFill[k] = zz; dFill[k] = d; } }
+            if (d < dOut[k]) { dOut[k] = d; oLand[k] = pd.land ? 1 : 0; zOut[k] = pd.z.length ? pd.z(qx, qy) : (zEdge ??= pd.z(qx, qy)); }
+            if (slopeEdge) { const zz = (pd.z.length ? pd.z(qx, qy) : (zEdge ??= pd.z(qx, qy))) - 0.05 - Math.max(0, d - 1.2) / FILL; /* 1' shoulder, then 2:1 */ if (zz > zFill[k]) { zFill[k] = zz; dFill[k] = d; } }
           }
         }
       }
     }
     for (let j = 0; j < FG.ny; j++) for (let i = 0; i < FG.nx; i++) {
       const k = j * FG.nx + i, nat = natural(cx(i), cy(j));
-      if (!isNaN(padZ[k])) { const pz = padZ[k] - 0.3; GZ[k] = nat < pz && dIn[k] < 3.0 ? nat : Math.min(nat, pz); continue; } // fill drops inside the edge, under the slab
-      if (dOut[k] < 16 && nat > zOut[k] - 0.25) { const t = dOut[k] / 16, sm = t * t * (3 - 2 * t); GZ[k] = zOut[k] - 0.25 + (nat - zOut[k] + 0.25) * sm; continue; }
+      // landscape pads are graded to their level (fill brought up / cut down under the finish), so the rough grade is clean
+      // on its own (Foundation stage, landscape hidden); under a slab / deck the fill drops inside the edge (stem walls)
+      if (!isNaN(padZ[k])) { const pz = padZ[k] - 0.3; GZ[k] = padL[k] ? pz : nat < pz && dIn[k] < 3.0 ? nat : Math.min(nat, pz); continue; }
+      const cOff = oLand[k] ? 0.06 : 0.25; // a landscape surface meets its cut slope at its own level (no ditch along the edge)
+      if (dOut[k] < 16 && nat > zOut[k] - cOff) { const t = dOut[k] / 16, sm = t * t * (3 - 2 * t); GZ[k] = zOut[k] - cOff + (nat - zOut[k] + cOff) * sm; continue; }
       GZ[k] = Math.max(nat, zFill[k]);
     }
     // earthwork: fill to bring pads to grade, cut where they are below it (2 ft cells)
     { let fill = 0, cut = 0; for (let j = 0; j < FG.ny; j++) for (let i = 0; i < FG.nx; i++) { const k = j * FG.nx + i, nat = natural(cx(i), cy(j)), z = isNaN(padZ[k]) ? GZ[k] : padZ[k] - 0.5; if (z > nat) fill += (z - nat) * 4; else cut += (nat - z) * 4; } Q.fillCY = fill / 27; Q.cutCY = cut / 27; }
+    // a strip up to 8' wide between two pads (drive edge to house wall, utility yards, joints) is filled to the lower of the
+    // two levels, as it is graded on site — not left at natural grade as a trench with a retaining face down into it
+    { const G2 = GZ.slice();
+      for (let j = 4; j < FG.ny - 4; j++) for (let i = 4; i < FG.nx - 4; i++) {
+        const k = j * FG.nx + i; if (!isNaN(padZ[k])) continue;
+        let best = -Infinity;
+        for (const [di, dj] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
+          let za = NaN, zb = NaN;
+          for (let s = 1; s <= 4 && isNaN(za); s++) za = padZ[k + (dj * FG.nx + di) * s];
+          for (let s = 1; s <= 4 && isNaN(zb); s++) zb = padZ[k - (dj * FG.nx + di) * s];
+          if (!isNaN(za) && !isNaN(zb)) best = Math.max(best, Math.min(za, zb) - 0.3);
+        }
+        if (best > G2[k]) GZ[k] = best;
+      } }
     // ground in the narrow gaps between pads (wall bands, joints) sits below the lowest pad beside it
     { const G1 = GZ.slice();
       for (let j = 2; j < FG.ny - 2; j++) for (let i = 2; i < FG.nx - 2; i++) {
         const k = j * FG.nx + i; if (!isNaN(padZ[k])) continue;
         let mn = Infinity; for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) { const z2 = padZ[k + dj * FG.nx + di]; if (!isNaN(z2) && z2 < mn) mn = z2; }
+        // only a true gap (pads on opposite sides); beside a single pad's open edge the graded shoulder stays at its level
+        const hit = (di, dj) => !isNaN(padZ[k + dj * FG.nx + di]) || !isNaN(padZ[k + 2 * (dj * FG.nx + di)]);
+        if (!(hit(1, 0) && hit(-1, 0)) && !(hit(0, 1) && hit(0, -1)) && !(hit(1, 1) && hit(-1, -1)) && !(hit(1, -1) && hit(-1, 1))) continue;
         if (mn < Infinity) GZ[k] = Math.min(G1[k], mn - 0.3);
       } }
     // under a pad the ground tucks below the lowest neighbouring level, so it never pokes up at a step between pads
@@ -1823,6 +1856,22 @@ export function buildHouse(model, opts = {}) {
       let mn = G0[k]; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) mn = Math.min(mn, G0[k + dj * FG.nx + di]);
       GZ[k] = mn;
     }
+    // pool-terrace stairs (L5.2): the grade beside and under each flight sits below its treads (cut in, as built),
+    // so no mound buries a landing and no ground pokes up through a step
+    { const pl = model.site.pool, DECK = pl.deck, at = (x, y) => { const i = Math.round((x - FG.x0) / FG.s), j = Math.round((y - FG.y0) / FG.s); return GZ[j * FG.nx + i]; };
+      const runs = [];
+      if (pl && pl.stairsE) { const e = pl.stairsE, [f1, f2] = e.flights, n = f1[2] + f2[2], r = (DECK - at((e.x0 + e.x1) / 2, f2[1] - 2.5)) / (n + 1);
+        runs.push([e.x0, e.x1, f1[0], f2[1], (y) => { if (y >= f1[0]) return DECK; const t1 = (y - f1[0]) / (f1[1] - f1[0]); if (t1 <= 1) return DECK - (Math.floor(t1 * f1[2]) + 1) * r;
+          if (y >= f2[0]) return DECK - f1[2] * r; const t2 = (y - f2[0]) / (f2[1] - f2[0]); return DECK - (f1[2] + Math.min(f2[2] - 1, Math.floor(t2 * f2[2])) + 1) * r; }]); }
+      if (pl && pl.stairsNW) { const s2 = pl.stairsNW, r = (DECK - at((s2.x0 + s2.x1) / 2, s2.z1 - 1.5)) / (s2.n + 1);
+        runs.push([s2.x0, s2.x1, s2.z0, s2.z1, (y) => DECK - (Math.min(s2.n - 1, Math.max(0, Math.floor((y - s2.z0) / (s2.z1 - s2.z0) * s2.n))) + 1) * r]); }
+      for (const [x0, x1, ya, yb, top] of runs) {
+        const M3 = 3, ylo = Math.min(ya, yb), yhi = Math.max(ya, yb);
+        for (let j = Math.floor((ylo - FG.y0) / FG.s); j <= Math.ceil((yhi - FG.y0) / FG.s); j++) for (let i = Math.floor((x0 - M3 - FG.x0) / FG.s); i <= Math.ceil((x1 + M3 - FG.x0) / FG.s); i++) {
+          const k = j * FG.nx + i, x = FG.x0 + i * FG.s, y = FG.y0 + j * FG.s; if (k < 0 || k >= GZ.length || (!isNaN(padZ[k]) && !padL[k])) continue;
+          const dx = Math.max(0, x0 - x, x - x1), cap = top(Math.min(yhi, Math.max(ylo, y))) - 0.35 + dx * 0.8;
+          if (GZ[k] > cap) GZ[k] = cap;
+        } } }
   }
   Q.tGrid = Math.round(performance.now() - tG0);
   const ground = (x, y) => {
@@ -1834,9 +1883,21 @@ export function buildHouse(model, opts = {}) {
   {
     // terrain mesh: 2 ft cells on the fine grid, widening steps out to the horizon
     const axis = (lo, hi, a0, a1) => { const v = []; for (let t = lo; t < a0; t += Math.max(4, Math.min(120, (a0 - t) / 3))) v.push(t); for (let t = a0; t <= a1 + 1e-6; t += 2) v.push(t); let t = a1; while (t < hi) { t += Math.max(4, Math.min(120, (t - a1) / 3)); v.push(Math.min(t, hi)); } return v; };
-    const XS = axis(-1700, 1650, FG.x0, FG.x0 + (FG.nx - 1) * FG.s), YS = axis(-1650, 1650, FG.y0, FG.y0 + (FG.ny - 1) * FG.s);
+    const XS = axis(-3100, 3100, FG.x0, FG.x0 + (FG.nx - 1) * FG.s), YS = axis(-3100, 3100, FG.y0, FG.y0 + (FG.ny - 1) * FG.s);
+    // beyond the surveyed contours the land keeps rolling (no flat plane to a hard horizon): the edge level eases to the
+    // valley's mean, gentle swales and rises grow with distance, and the far slopes climb to the Hill Country ridgelines
+    const vh = (i, j) => { let h = (i * 374761393 + j * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+    const vn = (x, y) => { const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v); return (vh(i, j) * (1 - su) + vh(i + 1, j) * su) * (1 - sv) + (vh(i, j + 1) * (1 - su) + vh(i + 1, j + 1) * su) * sv; };
+    const TX1 = TER ? TER.x0 + (TER.nx - 1) * TER.step : 330, TY1 = TER ? TER.y0 + (TER.ny - 1) * TER.step : 230, TX0 = TER ? TER.x0 : -330, TY0 = TER ? TER.y0 : -220;
+    const farZ = (x, y) => {
+      const d = Math.hypot(Math.max(TX0 - x, 0, x - TX1), Math.max(TY0 - y, 0, y - TY1)), g = ground(x, y); if (d <= 0) return g;
+      const sm = (a, b, t) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
+      const w = sm(0, 700, d), roll = (vn(x / 650, y / 650) - 0.5) * 2 + (vn(x / 260 + 7.3, y / 260 + 3.1) - 0.5) * 0.6;
+      return g * (1 - w) - 14 * w + roll * 26 * sm(0, 1400, d) + 70 * sm(1500, 3400, d);
+    };
     const pos = new Float32Array(XS.length * YS.length * 3), uvs = new Float32Array(XS.length * YS.length * 2), idx = [];
-    for (let j = 0; j < YS.length; j++) for (let i = 0; i < XS.length; i++) { const k = j * XS.length + i; pos[k * 3] = XS[i]; pos[k * 3 + 1] = ground(XS[i], YS[j]) - 0.04; pos[k * 3 + 2] = YS[j]; uvs[k * 2] = XS[i]; uvs[k * 2 + 1] = YS[j]; }
+    for (let j = 0; j < YS.length; j++) for (let i = 0; i < XS.length; i++) { const k = j * XS.length + i; pos[k * 3] = XS[i]; pos[k * 3 + 1] = farZ(XS[i], YS[j]) - 0.04; pos[k * 3 + 2] = YS[j]; uvs[k * 2] = XS[i]; uvs[k * 2 + 1] = YS[j]; }
+    G.site.userData.farZ = farZ;
     for (let j = 0; j < YS.length - 1; j++) for (let i = 0; i < XS.length - 1; i++) { const a = j * XS.length + i, b2 = a + 1, c = a + XS.length, d = c + 1; idx.push(a, c, b2, b2, c, d); }
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.BufferAttribute(uvs, 2)); g.setIndex(idx); g.computeVertexNormals();
     const m = new THREE.Mesh(g, M.grass); m.receiveShadow = true; m.name = "terrain"; G.site.add(pick(m, "Lot 232R · existing grade from the sheet 2 contours, falling to the Guadalupe River"));
@@ -1876,14 +1937,47 @@ export function buildHouse(model, opts = {}) {
     const SM = LSX.siteMaterials();
     const lctx = { P, V3, Buf, boxFaces, addMesh, pick, G, M, Q, SM, model, ground, natural, inPoly, polyArea, ringsIn, surfZ: (x, y) => { for (const pd of landPads) if (ringsIn(pd.rings, x, y)) return pd.z(x, y) + 0.05; return ground(x, y); },
       landAt: (x, y) => landPads.find((pd) => ringsIn(pd.rings, x, y)) || null,
+      landPads, farZ: G.site.userData.farZ,
       blockRects: [[-77.2, -51.7, -69.3, -36.8], [-69.3, -51.7, -67.9, -50.9], [-69.3, -37.6, -67.9, -36.8]] }; // pool-equipment pad + its 5' screen walls (site equipment below)
-    G.landscape.userData.q = { landAt: lctx.landAt, surfZ: lctx.surfZ, ground }; // site queries (QC tools)
+    G.landscape.userData.q = { landAt: lctx.landAt, surfZ: lctx.surfZ, ground, landPads }; // site queries (QC tools)
     if (LS) {
       const MAT = { drive: [M.drive, "Concrete driveway + motor court (Strata L1.0 layout)", "driveSF"], meadow: [SM.meadow, "Prairie / meadow planting · circle-drive island, hydromulch mix 1 (L5.1)", "landMeadowSF"], paving: [SM.paving, "Sawn limestone paving · entry walk + motor-court landing (L5.1, L6.0)", "landPaveSF"],
-        turf: [M.turf, "Artificial turf walking zones · rear terraces (L5.2)", "landTurfSF"], putting: [M.putting, "Putting green (L5.2)", "landPuttSF"], mulch: [M.mulch, "Planting bed · Texas native hardwood mulch with shrubs/perennials (L5.x)", "landBedSF"], lawn: [M.grass, "Zoysia lawn (L5.2)", "landLawnSF"],
+        turf: [M.turf, "Artificial turf walking zones · rear terraces (L5.2)", "landTurfSF"], putting: [M.putting, "Putting green (L5.2)", "landPuttSF"], mulch: [M.mulch, "Planting bed · Texas native hardwood mulch with shrubs/perennials (L5.x)", "landBedSF"], lawn: [M.lawn, "Zoysia lawn (L5.2)", "landLawnSF"],
         gravel: [SM.gravel, "Washed river gravel bed under the west entry pavers (L5.1)", "landGravelSF"] };
       const bufs2 = {};
       for (const pd of landPads) { const k = pd.land; if (!MAT[k]) continue; (bufs2[k] = bufs2[k] || []).push(flatR(pd, null, null, k === "drive" ? 0.02 : 0.05)); const a = polyArea(pd.rings[0]) - pd.rings.slice(1).reduce((s2, h) => s2 + polyArea(h), 0); if (MAT[k][2]) Q[MAT[k][2]] = (Q[MAT[k][2]] || 0) + a; }
+      // edge of every landscape surface down into the grade beside it, so no surface floats on a dark slit where the graded
+      // ground meets it a few inches lower: hard surfaces get their vertical slab edge (set 1" in, behind any wall face at
+      // the edge); beds, turf and lawn roll down to grade over a short bevel; raised-bed curbs need neither
+      for (const pd of landPads) {
+        const k = pd.land; if (!MAT[k] || pd.wall === "block") continue; const lift = k === "drive" ? 0.02 : 0.05, sk = new Buf(), hard = k === "drive" || k === "paving" || k === "gravel";
+        for (const rg of pd.rings) for (let e = 0, f = rg.length - 1; e < rg.length; f = e++) {
+          const [ax, ay] = rg[f], [bx, by] = rg[e], L = Math.hypot(bx - ax, by - ay); if (L < 0.02) continue;
+          const n = Math.max(1, Math.ceil(L / 2)), ux = (bx - ax) / L, uy = (by - ay) / L, mx = (ax + bx) / 2, my = (ay + by) / 2;
+          const o = ringsIn(pd.rings, mx - uy * 0.3, my + ux * 0.3) ? [uy, -ux] : [-uy, ux];
+          for (let s = 0; s < n; s++) {
+            const p0 = [ax + (bx - ax) * s / n, ay + (by - ay) * s / n], p1 = [ax + (bx - ax) * (s + 1) / n, ay + (by - ay) * (s + 1) / n], pm = [(p0[0] + p1[0]) / 2 + o[0] * 0.6, (p0[1] + p1[1]) / 2 + o[1] * 0.6];
+            const nb = landPads.find((q) => q !== pd && ringsIn(q.rings, pm[0], pm[1]));
+            const t0 = pd.z(...p0) + lift, t1 = pd.z(...p1) + lift;
+            if (nb && nb.z(...pm) + 0.04 >= Math.min(t0, t1) - 0.02) continue; // abuts a surface at the same level or higher
+            const s0 = p0[0] * ux + p0[1] * uy, s1 = p1[0] * ux + p1[1] * uy;
+            if (hard) {
+              const b0 = Math.min(ground(p0[0] + o[0] * 0.5, p0[1] + o[1] * 0.5), ground(...p0)) - 0.15, b1 = Math.min(ground(p1[0] + o[0] * 0.5, p1[1] + o[1] * 0.5), ground(...p1)) - 0.15;
+              if (t0 - b0 < 0.06 && t1 - b1 < 0.06) continue;
+              const q0 = [p0[0] - o[0] * 0.08, p0[1] - o[1] * 0.08], q1 = [p1[0] - o[0] * 0.08, p1[1] - o[1] * 0.08];
+              sk.quad(P(...q0, b0), P(...q1, b1), P(...q1, t1), P(...q0, t0), [s0, b0], [s1, b1], [s1, t1], [s0, t0], V3(o[0], 0, o[1]));
+            } else {
+              const g0 = ground(...p0), g1 = ground(...p1); if (t0 - g0 < 0.06 && t1 - g1 < 0.06) continue;
+              const w0 = Math.min(1.6, 0.35 + (t0 - g0) * 1.4), w1 = Math.min(1.6, 0.35 + (t1 - g1) * 1.4), e0 = [p0[0] + o[0] * w0, p0[1] + o[1] * w0], e1 = [p1[0] + o[0] * w1, p1[1] + o[1] * w1];
+              const b0 = ground(...e0) - 0.15, b1 = ground(...e1) - 0.15; // toe tucked under the grade: a clean line where they meet
+              sk.quad(P(...e0, b0), P(...e1, b1), P(...p1, t1), P(...p0, t0), e0, e1, p1, p0, V3(o[0] * 0.5, 0.85, o[1] * 0.5));
+            }
+          }
+        }
+        // artificial turf / putting greens stop at their edge restraint; the bank below them is planting soil, not a green wall
+        const kk = k === "turf" || k === "putting" ? "mulch" : k;
+        if (sk.p.length) (bufs2[kk] = bufs2[kk] || []).push(sk);
+      }
       for (const [k, list] of Object.entries(bufs2)) { const all = new Buf(); for (const b of list) { all.p.push(...b.p); all.n.push(...b.n); all.uv.push(...b.uv); } addMesh(G.landscape, all.geo(), MAT[k][0], MAT[k][1], { cast: false }); }
     } else {
       flat(model.site.drive, M.drive, (p) => driveZ(p[0], p[1]) + 0.02, "Concrete driveway + motor court · ≈8,600 SF (sheet 2 IC plan)", G.landscape, "driveSF");
@@ -2019,13 +2113,20 @@ export function buildHouse(model, opts = {}) {
           if (pd.wall === "boulder") { bSegs.push([a, b, za, zb, ga, gb, o]); continue; } // dry-stacked pancake boulders, built in landscape.js
           if (pd.wall === "stone") Q.plinthSF += (L / n) * Math.max(0, (za - ga + zb - gb) / 2);
           if (pd.slab) continue; // house slab: its stem wall + stone skirt follow the grade all round (built above)
+          if (buf === rw) { // cast-in-place concrete wall, 8" thick, its top a 6" curb above the drive it holds up
+            const ti = 0.67, ta = za + 0.5, tb = zb + 0.5, ia = [a[0] - o[0] * ti, a[1] - o[1] * ti], ib = [b[0] - o[0] * ti, b[1] - o[1] * ti], fa = footA(a, o, Math.min(ga, za)), fb = footA(b, o, Math.min(gb, zb));
+            rw.quad(P(a[0], a[1], fa), P(b[0], b[1], fb), P(b[0], b[1], tb), P(a[0], a[1], ta), [s0, fa], [s1, fb], [s1, tb], [s0, ta], V3(o[0], 0, o[1]));
+            rw.quad(P(a[0], a[1], ta), P(b[0], b[1], tb), P(ib[0], ib[1], tb), P(ia[0], ia[1], ta), [a[0], a[1]], [b[0], b[1]], [ib[0], ib[1]], [ia[0], ia[1]], V3(0, 1, 0));
+            rw.quad(P(ia[0], ia[1], za - 0.1), P(ib[0], ib[1], zb - 0.1), P(ib[0], ib[1], tb), P(ia[0], ia[1], ta), [s0, za], [s1, zb], [s1, tb], [s0, ta], V3(-o[0], 0, -o[1]));
+            continue;
+          }
           buf.quad(P(a[0], a[1], footA(a, o, Math.min(ga, za))), P(b[0], b[1], footA(b, o, Math.min(gb, zb))), P(b[0], b[1], zb + 0.08), P(a[0], a[1], za + 0.08), [s0, ga], [s1, gb], [s1, zb], [s0, za], null);
         }
       }
     }
     if (pl2.p.length) { const mm = new THREE.Mesh(pl2.geo(), M.stone.clone()); mm.material.side = THREE.DoubleSide; mm.castShadow = true; mm.receiveShadow = true; G.site.add(pick(mm, "Stone-faced foundation where the lot falls away toward the river (sheets 5-6)")); }
     if (bw.p.length) { const mm = new THREE.Mesh(bw.geo(), M.boulder); mm.castShadow = true; mm.receiveShadow = true; G.landscape.add(pick(mm, "Limestone boulder / block retaining wall (Strata L4.0 details 3-5)")); }
-    if (rw.p.length) { const mm = new THREE.Mesh(rw.geo(), M.conc.clone()); mm.material.side = THREE.DoubleSide; mm.castShadow = true; mm.receiveShadow = true; G.site.add(pick(mm, "Retaining wall · built-up motor court (sheets 5-7)")); }
+    if (rw.p.length) { const mm = new THREE.Mesh(rw.geo(), M.conc.clone()); mm.material.side = THREE.DoubleSide; mm.material.color.setHex(0xc9c6bf); /* cast-in-place grey, a shade off the broom-finished drive */ mm.castShadow = true; mm.receiveShadow = true; G.site.add(pick(mm, "Retaining wall · built-up motor court (sheets 5-7)")); }
     if (dkw.p.length) { const mm = new THREE.Mesh(dkw.geo(), SM.block.clone()); mm.material.side = THREE.DoubleSide; mm.castShadow = true; mm.receiveShadow = true; G.site.add(pick(mm, "Pool terrace retaining face · sawn limestone block (Strata L5.2)")); }
     if (bedw.p.length) { const mm = new THREE.Mesh(bedw.geo(), SM.block.clone()); mm.material.side = THREE.DoubleSide; mm.castShadow = true; mm.receiveShadow = true; G.landscape.add(pick(mm, "Raised planting bed curb · sawn limestone block, 18\" above the walking zone (Strata L5.2)")); }
     if (blk.p.length) { const mm = new THREE.Mesh(blk.geo(), SM.block.clone()); mm.material.side = THREE.DoubleSide; mm.castShadow = true; mm.receiveShadow = true; G.landscape.add(pick(mm, "Limestone block retaining wall · detached-garage pad, T.O.W. 987.5' (L5.1)")); }
@@ -2037,6 +2138,7 @@ export function buildHouse(model, opts = {}) {
       LSX.buildPlanting(lctx, (LS.plants || []).filter((q) => !model.hvac.condensers.some(([cx, cy]) => Math.abs(q.x - cx) < 2.4 && Math.abs(q.y - cy) < 2.4)), TX.leaves(77), TX.leaves(91, true)); // nothing planted on an A/C pad
       LSX.buildMeadow(lctx, landPads.filter((p) => p.land === "meadow"), TX.leaves(91, true));
       LSX.buildFeatures(lctx);
+      LSX.buildSurroundings(lctx, TX.leaves(77));
       Q.tLand = Math.round(performance.now() - tL0);
     }
     // site/landscape materials made here (clones, site palette) get a measured sky share (a little above the 0.13 main.js gives H.M: the site palette is tuned for it); its
