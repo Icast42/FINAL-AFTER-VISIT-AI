@@ -6,6 +6,7 @@ import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import * as TX from "./textures.js";
+import * as LSX from "./landscape.js";
 import { makeQueries, buildCasework, buildFixtures, buildBaseboards, trimOpening, swingLeaf, slideLeaf, chooseSwing, buildDevices, buildCeilingFixtures, buildStair, buildGuards, buildClosets } from "./interior.js";
 
 /* ───────────────────────── helpers ───────────────────────── */
@@ -1503,20 +1504,39 @@ export function buildHouse(model, opts = {}) {
   if (LS) {
     const R = LS.regions, reg = (k) => (R[k] || []).map((p) => [p.ext, ...(p.holes || [])]);
     const DRV = ["SPOT EL", "contour", "TOS", "BOS"], WALLS = ["TOW", "BOW", "TOS", "BOS", "SPOT EL"];
-    const driveL = (x, y) => { const z = idw(x, y, DRV, 45); if (z == null) return driveZ(x, y); const d = Math.hypot(Math.max(-70 - x, 0, x - 70), Math.max(-53 - y, 0, y - 53)); const k = Math.min(1, Math.max(0, (d - 120) / 60)); return Math.min(0, z) * (1 - k) + driveZ(x, y) * k; };
+    const idwS = (x, y) => { let n = 0, t = 0; for (const [dx, dy] of [[0, 0], [7, 0], [-7, 0], [0, 7], [0, -7]]) { const v = idw(x + dx, y + dy, DRV, 45); if (v != null) { n++; t += v; } } return n ? t / n : null; }; // spot elevations are point values: low-pass them so the slab doesn't dimple around each spot
+    const driveL = (x, y) => { const z = idwS(x, y); if (z == null) return driveZ(x, y); const d = Math.hypot(Math.max(-70 - x, 0, x - 70), Math.max(-53 - y, 0, y - 53)); const k = Math.min(1, Math.max(0, (d - 120) / 60)); return Math.min(0, z) * (1 - k) + driveZ(x, y) * k; };
     const terrace = (rings) => { // rear terraces: flat at the level its boulder walls hold (fill), stepping down to the river
       const pts = rings[0]; const zs = pts.map(([x, y]) => natural(x, y)).sort((a, b) => a - b); const p70 = zs[Math.floor(zs.length * 0.7)] ?? -10;
       const lv = Math.min(-1.0, Math.ceil((p70 + 1.0) * 2) / 2); return () => lv; };
     for (const rings of reg("drive")) landPads.push({ rings, z: driveL, wall: "conc", land: "drive" });
     for (const rings of reg("meadow")) landPads.push({ rings, z: (x, y) => driveL(x, y) + 0.35, wall: "boulder", land: "meadow" });
-    for (const rings of reg("paving")) landPads.push({ rings, z: (x, y) => Math.min(-0.1, idw(x, y, WALLS, 12) ?? -0.25), wall: "boulder", land: "paving" });
-    for (const k of ["turf", "putting", "mulch"]) for (const rings of reg(k)) {
+    // entry walk follows its TOS/BOS profile (L2.0); other paving sits at its labelled wall / spot levels
+    const WP = (LS.features && LS.features.walkProfile) || null;
+    const walkZ = (y) => { for (let i = 0; i + 1 < WP.length; i++) if (y <= WP[i + 1][0]) return lerpZ(WP[i], WP[i + 1], y); return WP[WP.length - 1][1]; };
+    const lerpZ = ([y0, z0], [y1, z1], y) => z0 + (z1 - z0) * Math.min(1, Math.max(0, (y - y0) / (y1 - y0 || 1)));
+    for (const rings of reg("paving")) landPads.push({ rings, z: (x, y) => (WP && x > 13 && x < 27 && y > 42 && y < 78.6 ? walkZ(y) : y >= 78.6 && x > 2 && x < 34 ? driveL(x, y) + 0.08 : Math.min(-0.1, idw(x, y, WALLS, 12) ?? -0.25)), wall: "boulder", land: "paving" });
+    const POOL = model.site.pool || {};
+    (R.mulch || []).forEach((r, ri) => { // planting strip at the house edge of the pool deck sits at patio level; raised garage planter T.O.W. +3.0
+      const cx = r.ext.reduce((a, p) => a + p[0], 0) / r.ext.length, cy = r.ext.reduce((a, p) => a + p[1], 0) / r.ext.length;
+      if (POOL.deck != null && cx > -25 && cx < 55 && cy > -30 && cy < -20) r.fixedZ = -0.55;
+      if (cy < -51 && cx > -145 && cx < 75 && !r.raised) r.slope = true; // planted banks: deck / west wing down to the walking zone, and the beds between the rear terraces
+    });
+    for (const k of ["turf", "putting", "mulch"]) (R[k] || []).forEach((r) => {
+      const rings = [r.ext, ...(r.holes || [])];
       const cy = rings[0].reduce((a, p) => a + p[1], 0) / rings[0].length;
       const flatAt = () => { const zs = rings[0].map(([x, y]) => idw(x, y, WALLS, 25) ?? natural(x, y) + 0.3).sort((a, b) => a - b); const lv = Math.min(-0.2, Math.round(zs[Math.floor(zs.length / 2)] * 4) / 4); return () => lv; };
-      const z = cy < -52 ? terrace(rings) : flatAt(); // beds sit flat between their walls
-      landPads.push({ rings, z, wall: "boulder", land: k });
-    }
-    for (const rings of reg("lawn")) landPads.push({ rings, z: (x, y) => { const z = idw(x, y, ["SPOT EL", "contour"], 40); return z == null ? Math.min(-0.3, natural(x, y)) : Math.min(-0.05, z); }, wall: "boulder", land: "lawn" });
+      if (r.slope) { landPads.push({ rings, z: null, wall: "none", land: k, slope: true }); return; }
+      if (k === "putting") { const host = landPads.find((q) => q.land === "turf" && ringsIn(q.rings.slice(0, 1), rings[0][0][0], rings[0][0][1])); if (host) { landPads.push({ rings, z: host.z, wall: "none", land: k }); return; } } // greens sit in their walking-zone terrace
+      const z = r.raised ? () => r.raised - 0.3 : r.fixedZ != null ? () => r.fixedZ : cy < -52 ? terrace(rings) : flatAt(); // beds sit flat between their walls
+      landPads.push({ rings, z, wall: r.raised ? "none" : "boulder", land: k });
+    });
+    for (const rings of reg("gravel")) landPads.push({ rings, z: (x, y) => Math.min(-0.1, idw(x, y, WALLS, 12) ?? -0.25), wall: "none", land: "gravel" });
+    for (const rings of reg("band")) landPads.push({ rings, z: null, wall: "none", land: "band", slope: true });
+    const lawnZ = (x, y) => { const z = idw(x, y, ["SPOT EL", "contour"], 40); return z == null ? Math.min(-0.3, natural(x, y)) : Math.min(-0.05, z); };
+    const wp = LS && LS.features && LS.features.westPath; // west side-yard path (L5.2): its lawn strip ramps down the bank, the pavers step with it
+    const lawnPathZ = (x, y) => { if (wp && x > wp.x0 - 1.5 && x < wp.x1 + 1.5 && y < -28 && y > -48) { const t = (-28 - y) / 20; return lawnZ(x, -28) * (1 - t) + lawnZ(x, -48) * t; } return lawnZ(x, y); };
+    for (const rings of reg("lawn")) landPads.push({ rings, z: lawnPathZ, wall: "boulder", land: "lawn" });
   }
   // landscape edges get a boulder / block wall only where the plan draws one (tan wall band) or gives TOW/BOW; elsewhere fill grades out
   const WB = LS ? (LS.regions.wall || []).flatMap((p) => { const r = p.ext, segs = []; for (let i = 0, j = r.length - 1; i < r.length; j = i++) segs.push([r[j], r[i]]); return segs; }) : [];
@@ -1524,12 +1544,16 @@ export function buildHouse(model, opts = {}) {
   const wallEdge = (x, y) => WB.some((sg) => segDist(x, y, sg) < 3.5) || EL.some((e) => (e.k === "TOW" || e.k === "BOW") && Math.hypot(e.x - x, e.y - y) < 10);
   const pads = [
     ...slabPolys.map((p) => ({ poly: p, z: () => -0.15, wall: "stone" })),
-    { poly: model.site.deck, z: () => -0.15, wall: "stone" },
+    { poly: model.site.deck, z: () => (model.site.pool.deck ?? -0.15), wall: "stone" },
     { poly: [[GBx[0] - 0.6, GBx[1] - 0.6], [GBx[2] + 0.6, GBx[1] - 0.6], [GBx[2] + 0.6, GBx[3] + 0.6], [GBx[0] - 0.6, GBx[3] + 0.6]], z: () => -0.05, wall: "conc" },
     ...(LS ? [] : model.site.drive.map((p) => ({ poly: p, z: driveZ, wall: "conc" }))),
     ...landPads,
   ];
   for (const pd of pads) pd.rings = pd.rings || [pd.poly];
+  // regions that span a grade change (pancake-boulder wall bands, planted banks) take a level field between their
+  // high and low neighbours; boulder bands finish a course above the upper terrace (the boulder edge / curb, L4.0)
+  { const tg = landPads.filter((p) => p.slope);
+    if (tg.length) { const fld = LSX.slopeField(tg, pads.filter((p) => !p.slope), natural); for (const p of tg) p.z = p.land === "band" ? (x, y) => fld.z(x, y) + 0.5 * fld.lip(x, y) : (x, y) => fld.z(x, y); } }
   // fine ground grid around the house (2 ft): pad levels, cut slopes, natural grade
   const tG0 = performance.now();
   const FG = { x0: -290, y0: -215, s: 2, nx: 266, ny: 216 }, CUT = 56;
@@ -1642,46 +1666,32 @@ export function buildHouse(model, opts = {}) {
       }
       return b;
     };
+    const SM = LSX.siteMaterials();
+    const lctx = { P, V3, Buf, boxFaces, addMesh, pick, G, M, Q, SM, model, ground, natural, inPoly, polyArea, ringsIn, surfZ: (x, y) => { for (const pd of landPads) if (ringsIn(pd.rings, x, y)) return pd.z(x, y) + 0.05; return ground(x, y); } };
     if (LS) {
-      const MAT = { drive: [M.drive, "Concrete driveway + motor court (Strata L1.0 layout)", "driveSF"], meadow: [M.meadow, "Prairie / meadow planting · circle-drive island (L5.1)", "landMeadowSF"], paving: [M.paver, "Sawn limestone paving · entry walk, steps, terraces (L5.x, L6.0)", "landPaveSF"],
-        turf: [M.turf, "Artificial turf walking zones · rear terraces (L5.2)", "landTurfSF"], putting: [M.putting, "Putting green (L5.2)", "landPuttSF"], mulch: [M.mulch, "Planting bed · hardwood mulch with shrubs/perennials (L5.x)", "landBedSF"], lawn: [M.grass, "Zoysia lawn (L5.2)", "landLawnSF"] };
+      const MAT = { drive: [M.drive, "Concrete driveway + motor court (Strata L1.0 layout)", "driveSF"], meadow: [SM.meadow, "Prairie / meadow planting · circle-drive island, hydromulch mix 1 (L5.1)", "landMeadowSF"], paving: [SM.paving, "Sawn limestone paving · entry walk + motor-court landing (L5.1, L6.0)", "landPaveSF"],
+        turf: [M.turf, "Artificial turf walking zones · rear terraces (L5.2)", "landTurfSF"], putting: [M.putting, "Putting green (L5.2)", "landPuttSF"], mulch: [M.mulch, "Planting bed · Texas native hardwood mulch with shrubs/perennials (L5.x)", "landBedSF"], lawn: [M.grass, "Zoysia lawn (L5.2)", "landLawnSF"],
+        gravel: [SM.gravel, "Washed river gravel bed under the west entry pavers (L5.1)", "landGravelSF"] };
       const bufs2 = {};
-      for (const pd of landPads) { const k = pd.land; (bufs2[k] = bufs2[k] || []).push(flatR(pd, null, null, k === "drive" ? 0.02 : 0.05)); const a = polyArea(pd.rings[0]) - pd.rings.slice(1).reduce((s2, h) => s2 + polyArea(h), 0); if (MAT[k][2]) Q[MAT[k][2]] = (Q[MAT[k][2]] || 0) + a; }
+      for (const pd of landPads) { const k = pd.land; if (!MAT[k]) continue; (bufs2[k] = bufs2[k] || []).push(flatR(pd, null, null, k === "drive" ? 0.02 : 0.05)); const a = polyArea(pd.rings[0]) - pd.rings.slice(1).reduce((s2, h) => s2 + polyArea(h), 0); if (MAT[k][2]) Q[MAT[k][2]] = (Q[MAT[k][2]] || 0) + a; }
       for (const [k, list] of Object.entries(bufs2)) { const all = new Buf(); for (const b of list) { all.p.push(...b.p); all.n.push(...b.n); all.uv.push(...b.uv); } addMesh(G.landscape, all.geo(), MAT[k][0], MAT[k][1], { cast: false }); }
     } else {
       flat(model.site.drive, M.drive, (p) => driveZ(p[0], p[1]) + 0.02, "Concrete driveway + motor court · ≈8,600 SF (sheet 2 IC plan)", G.landscape, "driveSF");
       flat(model.site.island, M.grass, (p) => driveZ(p[0], p[1]) + 0.1, "Circle-drive island");
     }
     const pl = model.site.pool;
-    {
-      const deck = model.site.deck, hole = pl.coping, b = new Buf();
-      const t = THREE.ShapeUtils.triangulateShape(deck.map(([x, y]) => new THREE.Vector2(x, y)), [hole.map(([x, y]) => new THREE.Vector2(x, y))]);
-      const all = [...deck, ...hole];
-      for (const [a, bb, c] of t) { const A = all[a], Bp = all[bb], C = all[c]; b.tri(P(A[0], A[1], -0.12), P(Bp[0], Bp[1], -0.12), P(C[0], C[1], -0.12), A, Bp, C, V3(0, 1, 0)); }
-      addMesh(G.landscape, b.geo(), M.conc, "Pool deck flatwork · ≈2,100 SF (sheet 2)", { cast: false });
-      Q.flatworkSF += polyArea(deck) - polyArea(hole);
-      const cb = new Buf();
-      const t2 = THREE.ShapeUtils.triangulateShape(hole.map(([x, y]) => new THREE.Vector2(x, y)), [pl.water.map(([x, y]) => new THREE.Vector2(x, y))]);
-      const all2 = [...hole, ...pl.water];
-      for (const [a, bb, c] of t2) { const A = all2[a], Bp = all2[bb], C = all2[c]; cb.tri(P(A[0], A[1], -0.05), P(Bp[0], Bp[1], -0.05), P(C[0], C[1], -0.05), A, Bp, C, V3(0, 1, 0)); }
-      addMesh(G.landscape, cb.geo(), M.counter, "Pool coping · natural stone", { cast: false });
-    }
-    const wtr = flat([pl.water], M.water, () => -0.6, "Pool · ≈480 SF water + raised spa (sheet 3)", G.landscape); if (wtr) wtr.renderOrder = 4;
-    Q.poolSF = polyArea(pl.water);
-    const pb = new Buf();
-    const wp = pl.water;
-    for (let i = 0, j = wp.length - 1; i < wp.length; j = i++) { const [x0, y0] = wp[j], [x1, y1] = wp[i]; pb.quad(P(x0, y0, -6), P(x1, y1, -6), P(x1, y1, -0.6), P(x0, y0, -0.6), [0, 0], [1, 0], [1, 1], [0, 1], null); }
-    addMesh(G.landscape, pb.geo(), M.poolTile, null, { cast: false });
+    // pool (Strata L0.0 / L5.2 governs): stepped interior, sawn-limestone deck + coping, feature wall / spillway, deck stairs, pots
+    const { DECK } = LSX.buildPool(lctx);
     const [sx0, sy0, sx1, sy1] = pl.spa.outer, [ix0, iy0, ix1, iy1] = pl.spa.inner;
     // raised spa (sheet 3): a hollow stone shell with coping, a tiled basin, a perimeter bench and water near the rim
-    const spa = new Buf(), cop = new Buf(), basin = new Buf(), RIM = 1.6, WL = 1.25, FLOOR = -2.4, BENCH = -0.6;
-    const wallBox = (x0, y0, x1, y1) => boxFaces(spa, spa, spa, spa, (x0 + x1) / 2, (y0 + y1) / 2, [1, 0], x1 - x0, y1 - y0, -0.6, RIM - 0.17, null);
+    const spa = new Buf(), cop = new Buf(), basin = new Buf(), RIM = DECK + 1.6, WL = RIM - 0.35, FLOOR = RIM - 4.0, BENCH = RIM - 2.2;
+    const wallBox = (x0, y0, x1, y1) => boxFaces(spa, spa, spa, spa, (x0 + x1) / 2, (y0 + y1) / 2, [1, 0], x1 - x0, y1 - y0, DECK - 0.45, RIM - 0.17, null);
     wallBox(sx0, sy0, sx1, iy0); wallBox(sx0, iy1, sx1, sy1); wallBox(sx0, iy0, ix0, iy1); wallBox(ix1, iy0, sx1, iy1);
-    addMesh(G.landscape, spa.geo(), M.stone, "Raised spa · stone veneer shell (sheet 3)");
+    addMesh(G.landscape, spa.geo(), M.stone, "Raised spa · stone veneer shell, SE corner of the pool (Strata L0.0 / L5.2)");
     const ov = 0.12; // coping overhangs the stone by 1½"
     const copBox = (x0, y0, x1, y1) => boxFaces(cop, cop, cop, cop, (x0 + x1) / 2, (y0 + y1) / 2, [1, 0], x1 - x0, y1 - y0, RIM - 0.17, RIM, null);
     copBox(sx0 - ov, sy0 - ov, sx1 + ov, iy0); copBox(sx0 - ov, iy1, sx1 + ov, sy1 + ov); copBox(sx0 - ov, iy0, ix0, iy1); copBox(ix1, iy0, sx1 + ov, iy1);
-    addMesh(G.landscape, cop.geo(), M.counter, "Spa coping · natural stone");
+    addMesh(G.landscape, cop.geo(), SM.coping, "Spa coping · sawn limestone");
     // basin: tiled inner walls and floor, a 1'-6" bench step around the inside
     const B4 = [[ix0, iy0], [ix1, iy0], [ix1, iy1], [ix0, iy1]];
     for (let i = 0, j = 3; i < 4; j = i++) { const [x0, y0] = B4[j], [x1, y1] = B4[i]; basin.quad(P(x0, y0, FLOOR), P(x1, y1, FLOOR), P(x1, y1, RIM - 0.17), P(x0, y0, RIM - 0.17), [0, 0], [1, 0], [1, 1], [0, 1], null); }
@@ -1689,10 +1699,14 @@ export function buildHouse(model, opts = {}) {
     const bw2 = 1.5; for (const [x0, y0, x1, y1] of [[ix0, iy0, ix1, iy0 + bw2], [ix0, iy1 - bw2, ix1, iy1], [ix0, iy0 + bw2, ix0 + bw2, iy1 - bw2], [ix1 - bw2, iy0 + bw2, ix1, iy1 - bw2]]) boxFaces(basin, basin, basin, basin, (x0 + x1) / 2, (y0 + y1) / 2, [1, 0], x1 - x0, y1 - y0, FLOOR, BENCH, null);
     addMesh(G.landscape, basin.geo(), M.poolTile, "Spa basin · tile, perimeter bench", { cast: false });
     const sw = new Buf(); sw.quad(P(ix0, iy0, WL), P(ix1, iy0, WL), P(ix1, iy1, WL), P(ix0, iy1, WL), [ix0, iy0], [ix1, iy0], [ix1, iy1], [ix0, iy1], V3(0, 1, 0));
-    const spw = addMesh(G.landscape, sw.geo(), M.water, "Spa · ≈64 SF water, raised 1'-7\" above the deck (sheet 3)", { cast: false }); if (spw) spw.renderOrder = 4;
+    // spillover: a sheet of water from the spa rim into the pool along the shared (north) wall
+    sw.quad(P(ix0 + 1, sy0 - 0.06, WL - 0.1), P(ix1 - 1, sy0 - 0.06, WL - 0.1), P(ix1 - 1, sy0 - 0.06, DECK - 0.45), P(ix0 + 1, sy0 - 0.06, DECK - 0.45), [0, 0], [1, 0], [1, 1], [0, 1], V3(0, 0, -1));
+    const spw = addMesh(G.landscape, sw.geo(), M.water, `Spa · ≈${Math.round((ix1 - ix0) * (iy1 - iy0))} SF water, raised 1'-7" above the deck, spills into the pool (Strata L0.0 / L5.2)`, { cast: false }); if (spw) spw.renderOrder = 4;
     // stone foundation (house, pool terrace) and concrete retaining walls (garage pad, built-up motor court) down to grade
     const pl2 = new Buf(), rw = new Buf(), bw = new Buf();
+    const blk = new Buf(), dkw = new Buf(), bSegs = [];
     for (const pd of pads) for (const poly of pd.rings) {
+      if (pd.wall === "none") continue;
       for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
         const [x0, y0] = poly[j], [x1, y1] = poly[i], L = Math.hypot(x1 - x0, y1 - y0); if (L < 0.05) continue;
         const n = Math.max(1, Math.ceil(L / 2)), ux = (x1 - x0) / L, uy = (y1 - y0) / L;
@@ -1705,14 +1719,17 @@ export function buildHouse(model, opts = {}) {
           const nb = pads.find((q) => q !== pd && ringsIn(q.rings, ...outside(m)));
           const za = pd.z(...a), zb = pd.z(...b);
           let ga, gb;
+          if (nb && nb.slope) continue; // boulder bands / planted banks take up the grade change themselves
           if (nb) { ga = nb.z(...outside(a)); gb = nb.z(...outside(b)); if (za - ga < 0.6 && zb - gb < 0.6) continue; } // a lower pad next door: wall down to it
           else {
             if (pd.land && !wallEdge(...m)) continue; // graded slope here, no wall on the plan
             ga = pd.land ? ground(...outside(a)) : Math.min(natural(...outside(a)), ground(...outside(a))); gb = pd.land ? ground(...outside(b)) : Math.min(natural(...outside(b)), ground(...outside(b)));
             if (za - ga < 0.7 && zb - gb < 0.7) continue;
           }
-          const buf = pd.wall === "stone" ? pl2 : pd.wall === "boulder" ? bw : rw, s0 = a[0] * ux + a[1] * uy, s1 = s0 + L / n;
+          const inDeck = m[0] > -24 && m[0] < 58.5 && m[1] > -53.5 && m[1] < -23; // pool-terrace retaining face: sawn limestone block (L5.2)
+          const buf = pd.wall === "stone" ? (inDeck ? dkw : pl2) : pd.wall === "boulder" ? bw : m[0] < -108 && m[1] > 10 && m[1] < 85 ? blk : rw, s0 = a[0] * ux + a[1] * uy, s1 = s0 + L / n; // detached-garage pad: limestone block (L5.1)
           if (pd.wall === "boulder") Q.landWallSF = (Q.landWallSF || 0) + (L / n) * Math.max(0, (za - ga + zb - gb) / 2);
+          if (pd.wall === "boulder") { bSegs.push([a, b, za, zb, ga, gb, o]); continue; } // dry-stacked pancake boulders, built in landscape.js
           buf.quad(P(a[0], a[1], Math.min(ga, za) - 0.3), P(b[0], b[1], Math.min(gb, zb) - 0.3), P(b[0], b[1], zb + 0.08), P(a[0], a[1], za + 0.08), [s0, ga], [s1, gb], [s1, zb], [s0, za], null);
           if (pd.wall === "stone") Q.plinthSF += (L / n) * Math.max(0, (za - ga + zb - gb) / 2);
         }
@@ -1720,68 +1737,23 @@ export function buildHouse(model, opts = {}) {
     }
     if (pl2.p.length) { const mm = new THREE.Mesh(pl2.geo(), M.stone.clone()); mm.material.side = THREE.DoubleSide; mm.castShadow = true; mm.receiveShadow = true; G.site.add(pick(mm, "Stone-faced foundation where the lot falls away toward the river (sheets 5-6)")); }
     if (bw.p.length) { const mm = new THREE.Mesh(bw.geo(), M.boulder); mm.castShadow = true; mm.receiveShadow = true; G.landscape.add(pick(mm, "Limestone boulder / block retaining wall (Strata L4.0 details 3-5)")); }
-    if (rw.p.length) { const mm = new THREE.Mesh(rw.geo(), M.conc.clone()); mm.material.side = THREE.DoubleSide; mm.castShadow = true; mm.receiveShadow = true; G.site.add(pick(mm, "Retaining wall · built-up motor court / garage pad (sheets 5-7)")); }
+    if (rw.p.length) { const mm = new THREE.Mesh(rw.geo(), M.conc.clone()); mm.material.side = THREE.DoubleSide; mm.castShadow = true; mm.receiveShadow = true; G.site.add(pick(mm, "Retaining wall · built-up motor court (sheets 5-7)")); }
+    if (dkw.p.length) { const mm = new THREE.Mesh(dkw.geo(), SM.block.clone()); mm.material.side = THREE.DoubleSide; mm.castShadow = true; mm.receiveShadow = true; G.site.add(pick(mm, "Pool terrace retaining face · sawn limestone block (Strata L5.2)")); }
+    if (blk.p.length) { const mm = new THREE.Mesh(blk.geo(), SM.block.clone()); mm.material.side = THREE.DoubleSide; mm.castShadow = true; mm.receiveShadow = true; G.landscape.add(pick(mm, "Limestone block retaining wall · detached-garage pad, T.O.W. 987.5' (L5.1)")); }
     Q.trees = 0;
-    // ---- planting from the landscape plan (L5.1 / L5.2): trees and shrubs at their drawn positions, beds filled ----
-    if (LS && LS.plants) {
-      const surfZ = (x, y) => { for (const pd of landPads) if (ringsIn(pd.rings, x, y)) return pd.z(x, y) + 0.05; return ground(x, y); };
-      let seed = 1234567; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-      const canopy = (cards, sq, grass) => { // leaf cards in an ellipsoid shell, normals pointing out of the crown
-        const pos = [], nrm = [], uv = [], col = [], idx = [];
-        for (let i = 0; i < cards; i++) {
-          let dx, dy, dz; do { dx = rnd() * 2 - 1; dy = rnd() * 2 - 1; dz = rnd() * 2 - 1; } while (dx * dx + dy * dy + dz * dz > 1);
-          const rr = 0.55 + 0.45 * Math.cbrt(rnd()); const L = Math.hypot(dx, dy, dz) || 1; const c = [dx / L * rr, dy / L * rr * sq, dz / L * rr];
-          const n = new THREE.Vector3(c[0], c[1] / sq, c[2]).normalize(); n.y = n.y * 0.7 + 0.3; n.normalize();
-          const sz = grass ? 0.9 : 0.42 + rnd() * 0.22, ang = rnd() * Math.PI;
-          const u = new THREE.Vector3(Math.cos(ang), grass ? 0 : (rnd() - 0.5) * 0.6, Math.sin(ang)).normalize(), v = grass ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3().crossVectors(n, u).normalize();
-          const base = pos.length / 3, shade = 0.55 + 0.45 * Math.min(1, Math.max(0, (c[1] / sq + 0.8) / 1.6)) * (0.85 + rnd() * 0.15);
-          const corners = grass ? [[-1, 0], [1, 0], [1, 2], [-1, 2]] : [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-          for (const [a2, b2] of corners) {
-            pos.push(c[0] + (u.x * a2 + v.x * b2) * sz, (grass ? 0 : c[1]) + (u.y * a2 + v.y * b2) * sz, c[2] + (u.z * a2 + v.z * b2) * sz);
-            nrm.push(n.x, n.y, n.z); uv.push((a2 + 1) / 2, grass ? b2 / 2 : (b2 + 1) / 2); col.push(shade, shade, shade);
-          }
-          idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-        }
-        const g = new THREE.BufferGeometry();
-        g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
-        g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
-        return g;
-      };
-      const leafTex = TX.leaves(77), petalTex = TX.leaves(91, true), bladeTex = TX.blades(5);
-      const SP = { // leaf tint, height:spread, trunk share, leaf cards
-        "Live oak": [0x3d5528, 0.55, 0.38, 900], "Mission olive": [0x7a8660, 0.9, 0.45, 380], "Texas redbud": [0xb4558f, 0.8, 0.42, 380],
-        "Texas mountain laurel": [0x34502c, 0.95, 0.3, 300], "Shrub / perennial": [0x4a6634, 0.7, 0, 70], "Ornamental grass": [0xb9a46e, 1.25, 0, 60],
-      };
-      const groups = {};
-      for (const p of LS.plants) (groups[p.sp] = groups[p.sp] || []).push(p);
-      // beds: fill mulch areas with low shrubs / perennials (planting mixes 1-2), about one per 28 SF, clear of drawn plants
-      const fill = [];
-      for (const pd of landPads.filter((q) => q.land === "mulch")) {
-        const [ext] = pd.rings, xs = ext.map((q) => q[0]), ys = ext.map((q) => q[1]), A = polyArea(ext), n = Math.min(160, Math.round(A / 28));
-        for (let t = 0, made = 0; t < n * 6 && made < n; t++) {
-          const x = Math.min(...xs) + rnd() * (Math.max(...xs) - Math.min(...xs)), y = Math.min(...ys) + rnd() * (Math.max(...ys) - Math.min(...ys));
-          if (!ringsIn(pd.rings, x, y) || LS.plants.some((q) => Math.hypot(q.x - x, q.y - y) < Math.max(1.5, q.d / 2))) continue;
-          fill.push({ sp: rnd() < 0.35 ? "Ornamental grass" : "Shrub / perennial", x, y, d: 1.8 + rnd() * 1.8 }); made++;
-        }
-      }
-      for (const p of fill) (groups[p.sp] = groups[p.sp] || []).push(p);
-      const barkM = new THREE.MeshStandardMaterial({ color: 0x5a4a3a, roughness: 1 });
-      const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e4 = new THREE.Euler(), v4 = new THREE.Vector3(), s4 = new THREE.Vector3();
-      for (const [sp, list] of Object.entries(groups)) {
-        const [col, sq, trunk, cards] = SP[sp] || SP["Shrub / perennial"], grass = false, blonde = sp === "Ornamental grass";
-        const geo = canopy(cards, sq, grass), mat = new THREE.MeshStandardMaterial({ color: col, vertexColors: true, roughness: 0.9, map: blonde ? bladeTex : sp === "Texas redbud" ? petalTex : leafTex, alphaTest: 0.45, side: THREE.DoubleSide });
-        const im = new THREE.InstancedMesh(geo, mat, list.length), tr = trunk ? new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.18, 1, 7), barkM, list.length) : null;
-        list.forEach((p, i) => {
-          const R = Math.max(0.6, p.d / 2) * (0.92 + rnd() * 0.16), z0 = surfZ(p.x, p.y), H = trunk ? Math.max(4, R * 1.6) * trunk + R * sq : 0;
-          q4.setFromEuler(e4.set(0, rnd() * Math.PI * 2, 0));
-          m4.compose(v4.set(p.x, z0 + (trunk ? H : grass ? 0 : R * sq * 0.75), p.y), q4, s4.set(R, R, R)); im.setMatrixAt(i, m4);
-          if (tr) { const th = Math.max(1, R * 0.12); m4.compose(v4.set(p.x, z0 + H / 2, p.y), q4, s4.set(th, H + R * 0.2, th)); tr.setMatrixAt(i, m4); }
-        });
-        im.castShadow = true; im.receiveShadow = true; G.landscape.add(pick(im, `${sp} (Strata L5.1 / L5.2 planting plan)`));
-        if (tr) { tr.castShadow = true; G.landscape.add(pick(tr, `${sp} trunk`)); }
-        if (trunk) Q.trees += list.length; else Q.shrubs = (Q.shrubs || 0) + list.length;
-      }
+    // ---- landscape plan (L5.1 / L5.2 / L2.0 / L6.0): boulder walls, planting by species, meadow, hardscape features ----
+    if (LS) {
+      const tL0 = performance.now();
+      LSX.buildBands(lctx, landPads.filter((p) => p.land === "band"), bSegs);
+      LSX.buildPlanting(lctx, LS.plants || [], TX.leaves(77), TX.leaves(91, true));
+      LSX.buildMeadow(lctx, landPads.filter((p) => p.land === "meadow"), TX.leaves(91, true));
+      LSX.buildFeatures(lctx);
+      Q.tLand = Math.round(performance.now() - tL0);
     }
+    // site/landscape materials made here (clones, site palette) get a measured sky share (a little above the 0.13 main.js gives H.M: the site palette is tuned for it); its
+    // scene pass runs before the house is added to the scene, so these would otherwise keep envMapIntensity 1 and wash out
+    const own = new Set(Object.values(M));
+    for (const g of [G.site, G.landscape]) g.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m && m.isMeshStandardMaterial && !own.has(m)) m.envMapIntensity = m.metalness > 0.3 ? 0.5 : m.transparent ? 0.45 : 0.35; });
   }
 
   mark("site");

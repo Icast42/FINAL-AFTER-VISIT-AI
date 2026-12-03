@@ -32,22 +32,26 @@ export function lineItems(Q, meta, opt) {
     add("Sitework", "Utilities · water, electric service, gas tap, trenching", 1, "ls", [25000, 40000, 65000], "", true);
     if (Q.landBedSF) add("Sitework", "Concrete driveway + motor court", Math.round(Q.driveSF), "sf", [9, 11, 15], "Strata L1.0 layout (circle drive, motor court, approach), measured on the model");
     else add("Sitework", "Concrete driveway + motor court", imp.drive || Math.round(Q.driveSF), "sf", [8, 10, 14], `sheet 2 impervious-cover table · model outline measures ${Math.round(Q.driveSF).toLocaleString()} SF`);
-    add("Sitework", "Pool deck / flatwork", imp.flatwork || Math.round(Q.flatworkSF), "sf", [12, 16, 24], "sheet 2 impervious-cover table");
+    if (Q.curbWallSF) add("Sitework", "Retaining · concrete curb walls, 30\" max incl. 6\" curb", Math.round(Q.curbWallSF), "sf face", [35, 45, 70], "2 locations on Strata L2.0, measured on the model · rate of the retaining-wall line");
+    if (Q.poolDeckSF) add("Sitework", "Pool deck · sawn limestone pavers (Strata L5.2 / L6.0)", Math.round(Q.poolDeckSF), "sf", [30, 40, 58], `measured on the model; the landscape set replaces the sheet 2 concrete flatwork (${(imp.flatwork || 0).toLocaleString()} SF) · rate of the sawn limestone paving line`);
+    else add("Sitework", "Pool deck / flatwork", imp.flatwork || Math.round(Q.flatworkSF), "sf", [12, 16, 24], "sheet 2 impervious-cover table");
     if (Q.landBedSF) { // itemized from the Strata Landscape set (L0.0-L6.0), quantities measured on the model
-      add("Landscape", "Landscape · limestone boulder / block retaining walls", Math.round(Q.landWallSF || 0), "sf face", [48, 68, 98], "terraces + entry + drive walls, L4.0 details 3-5");
-      add("Landscape", "Landscape · sawn limestone paving, pavers & stairs", Math.round(Q.landPaveSF || 0), "sf", [30, 40, 58], "entry walk, steps, terraces (L5.x, L6.0)");
-      add("Landscape", "Landscape · planting beds (soil, mulch, shrubs, perennials, grasses)", Math.round(Q.landBedSF || 0), "sf", [9, 14, 22], `${Q.shrubs || 0} shrubs/grasses placed`);
-      add("Landscape", "Landscape · trees (live oak, Mission olive, redbud, mountain laurel)", Q.trees || 0, "ea", [900, 1800, 3500], "container / box trees per L5.1-L5.2");
+      const sp = Q.plantsBySp || {}, cnt = (k) => sp[k] || 0;
+      add("Landscape", "Landscape · limestone boulder / block retaining walls", Math.round(Q.landWallSF || 0), "sf face", [48, 68, 98], `pancake-boulder terrace, entry and drive walls (L4.0 details 3-5) + ${Math.round(Q.blockWallSF || 0)} SF limestone block walls (garage planter, garage-pad L-wall, utility screen) · measured on the model`);
+      add("Landscape", "Landscape · sawn limestone paving, pavers & stairs", Math.round((Q.landPaveSF || 0) + (Q.landPaverSF || 0) + (Q.landStairSF || 0)), "sf", [30, 40, 58], `entry walk + landing ${Math.round(Q.landPaveSF || 0)} SF, pavers with block spacers ${Math.round(Q.landPaverSF || 0)} SF, stairs ${Math.round(Q.landStairSF || 0)} SF (L5.x, L6.0)`);
+      add("Landscape", "Landscape · planting beds (soil, mulch, shrubs, perennials, grasses)", Math.round(Q.landBedSF || 0), "sf", [9, 14, 22], `${Q.shrubs || 0} shrubs/perennials/grasses at their L5.1-L5.2 symbol positions`);
+      add("Landscape", "Landscape · trees (live oak, Mission olive, redbud, mountain laurel, Anacacho orchid)", Q.trees || 0, "ea", [900, 1800, 3500], `container / box trees per L5.1-L5.2: ${cnt("Live oak")} live oak, ${cnt("Mission olive")} Mission olive, ${cnt("Texas redbud")} redbud, ${cnt("Texas mountain laurel")} mountain laurel, ${cnt("Anacacho orchid")} Anacacho orchid`);
       add("Landscape", "Landscape · artificial turf walking zones", Math.round(Q.landTurfSF || 0), "sf", [11, 15, 21], "rear terraces (L5.2)");
       add("Landscape", "Landscape · putting greens", Math.round(Q.landPuttSF || 0), "sf", [18, 25, 36], "rear terraces (L5.2)");
       add("Landscape", "Landscape · zoysia sod lawn", Math.round(Q.landLawnSF || 0), "sf", [1.6, 2.2, 3.2], "");
       add("Landscape", "Landscape · prairie / meadow planting", Math.round(Q.landMeadowSF || 0), "sf", [1.5, 2.6, 4.5], "circle-drive island (L5.1)");
       add("Landscape", "Landscape · irrigation (drip + spray, sleeving per L1.x)", Math.round((Q.landBedSF || 0) + (Q.landLawnSF || 0) + (Q.landMeadowSF || 0)), "sf", [1.4, 2.1, 3.0], "");
-      add("Landscape", "Landscape · lighting, water trough, fire-pit area, boulder accents", 1, "ls", [35000, 60000, 110000], "L6.0 materials", true);
+      add("Landscape", "Landscape · ALLOWANCE: lighting, limestone trough water feature, fire pit + gravel area, decorative pots, boulder accents, chipping-pad targets", 1, "ls", [35000, 60000, 110000], `allowance, no source rate · L5.x / L6.0: ${Math.round(Q.gravelSF || 0)} SF river gravel, 14 pots, 10 boulder accents, 4 chipping pads`, true);
+      if (Q.inlets) add("Landscape", "Landscape · ALLOWANCE: drainage — catch basin + atrium inlets, culvert with headwalls, rip-rap outlets", 1, "ls", [6000, 11000, 18000], `allowance, no source rate · Strata L2.0: ${Q.inlets} inlets, 1 culvert under the drive, 2 rip-rap aprons`, true);
     } else add("Sitework", "Landscape, irrigation, lighting", 1, "ls", [60000, 110000, 200000], "", true);
   }
   if (opt.pool) {
-    add("Pool & outdoor", "Gunite pool + raised spa", 1, "ea", [120000, 165000, 250000], `${Math.round(Q.poolSF)} SF water + spa (sheet 3)`);
+    add("Pool & outdoor", "Gunite pool + raised spa", 1, "ea", [120000, 165000, 250000], Q.poolDeckSF ? `${Math.round(Q.poolSF)} SF water (≈51' × 14' with tanning ledge, entry steps, bench) + 10' × 10' raised spa + feature wall / spillway (Strata L0.0 / L5.2)` : `${Math.round(Q.poolSF)} SF water + spa (sheet 3)`);
     add("Pool & outdoor", "Outdoor kitchen + patio fireplace surround", 1, "ea", [35000, 55000, 90000], "BBQ, sink, UC ref (sheet 8)");
   }
   // 03 · Concrete
