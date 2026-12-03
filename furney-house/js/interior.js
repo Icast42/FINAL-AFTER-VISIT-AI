@@ -135,11 +135,17 @@ export function buildCasework(C, Qy) {
   const { model, M, G, Q, addMesh } = C;
   const cab = new Buf(), fr = new Buf(), van = new Buf(), vanF = new Buf(), ctr = new Buf(), pull = new Buf(), dryB = new Buf(), stn = new Buf(), shelfB = new Buf(), splash = new Buf(), hw = new Buf();
   const appS = new Buf(), appG = new Buf();
-  const frames = new Map(), mirB = new Buf(), mirF = new Buf(), porB = new Buf(), basB = new Buf();
+  const frames = new Map(), mirB = new Buf(), mirF = new Buf(), mirE = new Buf(), porB = new Buf(), basB = new Buf();
   const R = 0.012, FT = 0.06; // reveal, front thickness (ft)
   hostUnderCabinetLights(C, Qy);
   for (const c of model.casework || []) {
     const F = runFrame(C, Qy, c); frames.set(c, F);
+    if (F.against) { // a run drawn into (or through) its back wall: trim it to the finished face, or its back z-fights the drywall on the far side of the wall
+      const bz = (c.lvl === 1 ? 0 : C.ffl2At(F.x, F.y)) + (c.t === "upper" ? ((c.z0 ?? 4.5) + (c.z1 ?? 8)) / 2 : 1.5);
+      const rc = new THREE.Raycaster(new THREE.Vector3(F.x, bz, F.y), new THREE.Vector3(-F.f[0], 0, -F.f[1]), 0, F.D / 2);
+      const h = rc.intersectObjects(G.drywall.children, false).find((q) => q.face && q.face.normal.x * F.f[0] + q.face.normal.z * F.f[1] > 0.9);
+      if (h && h.distance < F.D / 2 - 0.02 && F.D / 2 - h.distance < 0.6) { const cut = F.D / 2 - h.distance; F.D -= cut; F.x += F.f[0] * cut / 2; F.y += F.f[1] * cut / 2; }
+    }
     const { x, y, a, f, L, D } = F, b = c.lvl === 1 ? 0 : C.ffl2At(x, y);
     const lb = (buf, s, t, ls, lt, z0, z1) => box(buf, x + a[0] * s + f[0] * t, y + a[1] * s + f[1] * t, a, ls, lt, z0, z1);
     const pullH = (s, t, z, len) => { lb(pull, s, t + 0.1, len, 0.035, z - 0.0175, z + 0.0175); for (const e of [-1, 1]) lb(pull, s + e * (len / 2 - 0.04), t + 0.05, 0.03, 0.1, z - 0.012, z + 0.012); };
@@ -247,15 +253,30 @@ export function buildCasework(C, Qy) {
       const zt = b + 2.8;
       baseRun(van, vanF, zt, (k, nb) => (L < 3.2 ? "door+drawer" : nb > 2 && k === Math.floor(nb / 2) && /knee/i.test(c.label || "") ? "drawers" : k % 2 ? "drawers" : "door+drawer"));
       top(zt, 0.15, 0.04); backsplash(zt + 0.15, zt + 0.5);
-      if (F.against || Qy.wallClear(x - f[0] * (D / 2 + 0.25), y - f[1] * (D / 2 + 0.25), c.lvl, false) < 0.4) {
+      const bx0 = x - f[0] * (D / 2), by0 = y - f[1] * (D / 2); // a window right behind the run counts as its back wall
+      const winBack = model.openings.some((o) => o.lvl === c.lvl && (o.kind === "window" || o.kind === "storefront") && Math.abs(o.u[0] * a[0] + o.u[1] * a[1]) > 0.9 && Math.abs((o.c[0] - bx0) * a[0] + (o.c[1] - by0) * a[1]) < (o.w + L) / 2 && Math.abs((o.c[0] - bx0) * f[0] + (o.c[1] - by0) * f[1]) < 1.0);
+      if (F.against || winBack || Qy.wallClear(x - f[0] * (D / 2 + 0.25), y - f[1] * (D / 2 + 0.25), c.lvl, false) < 0.4) {
         const lavs = model.plumbing.fixtures.filter((q) => q.t === "lav" && q.lvl === c.lvl && q.x > c.r[0] - 0.3 && q.x < c.r[2] + 0.3 && q.y > c.r[1] - 0.3 && q.y < c.r[3] + 0.3);
         const spots = lavs.length ? lavs.map((q) => [(q.x - x) * a[0] + (q.y - y) * a[1], Math.min(2.6, L / lavs.length - 0.4)]) : [[0, Math.min(L - 0.4, 4)]];
         for (const [s0, mw] of spots) {
           const mx = x + a[0] * s0 - f[0] * (D / 2), my = y + a[1] * s0 - f[1] * (D / 2), z0 = zt + 0.75, z1 = Math.min(zt + 4.1, b + 7.6);
           const win = model.openings.some((o) => o.lvl === c.lvl && (o.kind === "window" || o.kind === "storefront") && Math.abs((o.c[0] - mx) * f[1] - (o.c[1] - my) * f[0]) < o.w / 2 + mw / 2 && Math.abs((o.c[0] - mx) * f[0] + (o.c[1] - my) * f[1]) < 1.0 && b + (o.sill || 0) < z1);
-          if (win) continue;
-          lb(mirF, s0, -D / 2 + 0.02, mw + 0.1, 0.04, z0 - 0.05, z1 + 0.05);
-          lb(mirB, s0, -D / 2 + 0.045, mw, 0.02, z0, z1);
+          if (win) { // window behind the vanity (primary bath, sheet 8): FRAMELESS HUNG MIRROR on two rods from the ceiling, in front of the glass
+            const hw0 = Math.min(mw, 2.4), hz0 = zt + 1.05, hz1 = Math.min(b + 7.1, hz0 + 3.3), ht = -D / 2 + 0.42;
+            let zc = b + 11;
+            { const rc = new THREE.Raycaster(new THREE.Vector3(mx + f[0] * 0.42, hz1 + 0.1, my + f[1] * 0.42), new THREE.Vector3(0, 1, 0), 0, 12), cl = [...(C.G.interior.userData.ceilings || []), ...(C.G.interior.userData.vaults || [])], h = rc.intersectObjects(cl, false)[0]; if (h) zc = h.point.y; }
+            lb(mirB, s0, ht, hw0, 0.035, hz0, hz1);
+            lb(mirE, s0, ht - 0.025, hw0 + 0.025, 0.012, hz0 - 0.012, hz1 + 0.012); // polished edge / backer
+            for (const e of [-1, 1]) lb(hw, s0 + e * (hw0 / 2 - 0.25), ht, 0.025, 0.025, hz1, zc); // hanging rods
+            for (const e of [-1, 1]) lb(hw, s0 + e * (hw0 / 2 - 0.25), ht, 0.12, 0.12, zc - 0.03, zc); // ceiling escutcheons
+            Q.mirrors = (Q.mirrors || 0) + 1;
+            continue;
+          }
+          // hang it on the finished wall face, not the cabinet back: where the box was drawn into the board the mirror sat coplanar with the drywall and vanished
+          let wf = -D / 2;
+          { const zm = (z0 + z1) / 2, rc = new THREE.Raycaster(new THREE.Vector3(x + a[0] * s0, zm, y + a[1] * s0), new THREE.Vector3(-f[0], 0, -f[1]), 0, D / 2 + 1.2), h = rc.intersectObjects(C.G.drywall.children, false)[0]; if (h) wf = -h.distance; }
+          lb(mirF, s0, wf + 0.025, mw + 0.1, 0.04, z0 - 0.05, z1 + 0.05);
+          lb(mirB, s0, wf + 0.05, mw, 0.02, z0, z1);
           Q.mirrors = (Q.mirrors || 0) + 1;
         }
       }
@@ -368,6 +389,7 @@ export function buildCasework(C, Qy) {
   addMesh(G.fixtures, appG.geo(), M.hw, "Appliance glass door / toe grille", { cast: false });
   addMesh(G.fixtures, mirF.geo(), M.hw, "Vanity mirror · thin black metal frame", { cast: false });
   addMesh(G.fixtures, mirB.geo(), M.mirror, "Vanity mirror (sheet 8 bath elevations)", { cast: false });
+  addMesh(G.fixtures, mirE.geo(), M.steel, "Hung mirror · rods, polished edge", { cast: false });
   addMesh(G.fixtures, porB.geo(), M.porcelain, "Soaking tub · undermount in stone deck");
   addMesh(G.fixtures, basB.geo(), M.basin, null, { cast: false });
   return frames;
