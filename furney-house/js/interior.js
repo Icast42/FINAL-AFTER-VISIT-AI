@@ -177,7 +177,7 @@ export function buildCasework(C, Qy) {
       for (const k of Object.keys(sinkParts)) for (const g of o[k]) sinkParts[k].push(placed(g, hx, hy, z0, yaw));
       q._cut = { x: hx, y: hy, z: z0 + th, w, d }; // the fixture builder sets the faucet behind this opening
     }
-    const g = PR.ext(shp, th, 0.012, 20);
+    const g = PR.ext(shp, th, 0.012, 8);
     g.applyMatrix4(new THREE.Matrix4().set(a[0], 0, fz[0], cx, 0, 1, 0, z0, a[1], 0, fz[1], cy, 0, 0, 0, 1));
     ctrAdd(g); Q.counterSF += 0;
   };
@@ -824,13 +824,13 @@ function hwGeo(lw, th, zs, slide = false) {
   if (slide) { // recessed flush pulls near the leading edge
     for (const e of [-1, 1]) { const g = new THREE.BoxGeometry(0.1, 0.42, 0.01); g.translate(lw / 2 - 0.25, 3.3, e * (th / 2 + 0.004)); parts.push(g); }
   } else {
-    for (const z of [0.75, 3.9, 7.1]) { const g = new THREE.BoxGeometry(0.06, 0.29, 0.06); g.translate(0.0, z, zs * (th / 2 + 0.01)); parts.push(g); const p = new THREE.CylinderGeometry(0.03, 0.03, 0.33, 8); p.translate(0, z, zs * (th / 2 + 0.03)); parts.push(p); }
+    for (const z of [0.75, 3.9, 7.1]) { const g = new THREE.BoxGeometry(0.06, 0.29, 0.06); g.translate(0.0, z, zs * (th / 2 + 0.01)); parts.push(g); const p = new THREE.CylinderGeometry(0.03, 0.03, 0.33, 6); p.translate(0, z, zs * (th / 2 + 0.03)); parts.push(p); }
     for (const e of [-1, 1]) {
-      const rose = new THREE.CylinderGeometry(0.105, 0.105, 0.03, 20); rose.rotateX(Math.PI / 2); rose.translate(lw - 0.23, 3.0, e * (th / 2 + 0.015)); parts.push(rose);
-      const neck = new THREE.CylinderGeometry(0.035, 0.035, 0.17, 10); neck.rotateX(Math.PI / 2); neck.translate(lw - 0.23, 3.0, e * (th / 2 + 0.1)); parts.push(neck);
+      const rose = new THREE.CylinderGeometry(0.1, 0.105, 0.03, 16, 1, true); rose.rotateX(e * Math.PI / 2); rose.translate(lw - 0.23, 3.0, e * (th / 2 + 0.015)); parts.push(rose); // tapered edge stands in for the rolled rim
+      const face = new THREE.CircleGeometry(0.1, 16); if (e < 0) face.rotateY(Math.PI); face.translate(lw - 0.23, 3.0, e * (th / 2 + 0.03)); parts.push(face);
+      const neck = new THREE.CylinderGeometry(0.035, 0.035, 0.17, 8, 1, true); neck.rotateX(Math.PI / 2); neck.translate(lw - 0.23, 3.0, e * (th / 2 + 0.1)); parts.push(neck);
       const lever = PR.rbox(0.42, 0.05, 0.06, 0.028, 0.014); lever.translate(lw - 0.23 - 0.19, 3.0 - 0.025, e * (th / 2 + 0.17)); parts.push(lever); // eased rectangular lever
       const tip = PR.rbox(0.06, 0.09, 0.06, 0.028, 0.014); tip.translate(lw - 0.23 - 0.37, 3.0 - 0.09, e * (th / 2 + 0.17)); parts.push(tip); // returned tip
-      const ring = new THREE.TorusGeometry(0.1, 0.008, 6, 24); ring.translate(lw - 0.23, 3.0, e * (th / 2 + 0.03)); parts.push(ring); // rose edge
     }
   }
   const g = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)), false); geoCache.set(k, g); return g;

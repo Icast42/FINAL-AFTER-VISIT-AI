@@ -1916,8 +1916,9 @@ export function buildHouse(model, opts = {}) {
   const tG0 = performance.now();
   const FG = { x0: -290, y0: -215, s: 2, nx: 266, ny: 216 }, CUT = 56;
   const GZ = new Float32Array(FG.nx * FG.ny);
+  let PADM = null; // pad level per fine node (NaN off pads): the terrain mesh stays at 2 ft wherever a pad is near
   {
-    const N = FG.nx * FG.ny, padZ = new Float32Array(N).fill(NaN), padL = new Uint8Array(N), oLand = new Uint8Array(N), dOut = new Float32Array(N).fill(1e9), zOut = new Float32Array(N), dIn = new Float32Array(N).fill(1e9);
+    const N = FG.nx * FG.ny, padZ = (PADM = new Float32Array(N).fill(NaN)), padL = new Uint8Array(N), oLand = new Uint8Array(N), dOut = new Float32Array(N).fill(1e9), zOut = new Float32Array(N), dIn = new Float32Array(N).fill(1e9);
     const FILL = 2.0, dFill = new Float32Array(N).fill(1e9), zFill = new Float32Array(N).fill(-1e9); // 2:1 fill slopes off landscape pads
     const cx = (i) => FG.x0 + i * FG.s, cy = (j) => FG.y0 + j * FG.s;
     const segD = (px, py, ax, ay, bx, by) => { const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy; let t = L2 ? ((px - ax) * vx + (py - ay) * vy) / L2 : 0; t = Math.max(0, Math.min(1, t)); return [Math.hypot(px - ax - vx * t, py - ay - vy * t), ax + vx * t, ay + vy * t]; };
@@ -2019,9 +2020,9 @@ export function buildHouse(model, opts = {}) {
     return (GZ[j * w + i] * (1 - u) + GZ[j * w + i + 1] * u) * (1 - v) + (GZ[(j + 1) * w + i] * (1 - u) + GZ[(j + 1) * w + i + 1] * u) * v;
   };
   {
-    // terrain mesh: 2 ft cells on the fine grid, widening steps out to the horizon
-    const axis = (lo, hi, a0, a1) => { const v = []; for (let t = lo; t < a0; t += Math.max(4, Math.min(120, (a0 - t) / 3))) v.push(t); for (let t = a0; t <= a1 + 1e-6; t += 2) v.push(t); let t = a1; while (t < hi) { t += Math.max(4, Math.min(120, (t - a1) / 3)); v.push(Math.min(t, hi)); } return v; };
-    const XS = axis(-3100, 3100, FG.x0, FG.x0 + (FG.nx - 1) * FG.s), YS = axis(-3100, 3100, FG.y0, FG.y0 + (FG.ny - 1) * FG.s);
+    // terrain mesh, distance-graded (mobile budget): a quadtree of square cells, 2 ft up to 128 ft. On the fine grid a
+    // cell stays 2 ft wherever a pad is near it or wherever a coarser cell would miss the graded surface by more than
+    // ~1"; beyond it the cell size (and the tolerance) grow with distance to the horizon.
     // beyond the surveyed contours the land keeps rolling (no flat plane to a hard horizon): the edge level eases to the
     // valley's mean, gentle swales and rises grow with distance, and the far slopes climb to the Hill Country ridgelines
     const vh = (i, j) => { let h = (i * 374761393 + j * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -2033,11 +2034,44 @@ export function buildHouse(model, opts = {}) {
       const w = sm(0, 700, d), roll = (vn(x / 650, y / 650) - 0.5) * 2 + (vn(x / 260 + 7.3, y / 260 + 3.1) - 0.5) * 0.6;
       return g * (1 - w) - 14 * w + roll * 26 * sm(0, 1400, d) + 70 * sm(1500, 3400, d);
     };
-    const pos = new Float32Array(XS.length * YS.length * 3), uvs = new Float32Array(XS.length * YS.length * 2), idx = [];
-    for (let j = 0; j < YS.length; j++) for (let i = 0; i < XS.length; i++) { const k = j * XS.length + i; pos[k * 3] = XS[i]; pos[k * 3 + 1] = farZ(XS[i], YS[j]) - 0.04; pos[k * 3 + 2] = YS[j]; uvs[k * 2] = XS[i]; uvs[k * 2 + 1] = YS[j]; }
     G.site.userData.farZ = farZ;
-    for (let j = 0; j < YS.length - 1; j++) for (let i = 0; i < XS.length - 1; i++) { const a = j * XS.length + i, b2 = a + 1, c = a + XS.length, d = c + 1; idx.push(a, c, b2, b2, c, d); }
-    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.BufferAttribute(uvs, 2)); g.setIndex(idx); g.computeVertexNormals();
+    const QX0 = -4096, LIM = 3100, FX1 = FG.x0 + (FG.nx - 1) * FG.s, FY1 = FG.y0 + (FG.ny - 1) * FG.s, leaves = [];
+    const padNear = (x0, y0, sz) => {
+      const i0 = Math.max(0, Math.floor((x0 - FG.x0) / FG.s) - 1), i1 = Math.min(FG.nx - 1, Math.ceil((x0 + sz - FG.x0) / FG.s) + 1);
+      const j0 = Math.max(0, Math.floor((y0 - FG.y0) / FG.s) - 1), j1 = Math.min(FG.ny - 1, Math.ceil((y0 + sz - FG.y0) / FG.s) + 1);
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (!isNaN(PADM[j * FG.nx + i])) return true;
+      return false;
+    };
+    const coarseMiss = (x0, y0, sz, tol) => { // does bilinear over the cell's corners miss the surface anywhere (2 ft samples, at most 9 x 9)?
+      const z00 = farZ(x0, y0), z10 = farZ(x0 + sz, y0), z01 = farZ(x0, y0 + sz), z11 = farZ(x0 + sz, y0 + sz), n = Math.min(8, sz / 2);
+      for (let b = 0; b <= n; b++) for (let a = 0; a <= n; a++) {
+        const u = a / n, v = b / n, zi = (z00 * (1 - u) + z10 * u) * (1 - v) + (z01 * (1 - u) + z11 * u) * v;
+        if (Math.abs(farZ(x0 + u * sz, y0 + v * sz) - zi) > tol) return true;
+      }
+      return false;
+    };
+    const visit = (x0, y0, sz) => {
+      if (x0 >= LIM || y0 >= LIM || x0 + sz <= -LIM || y0 + sz <= -LIM) return;
+      const d = Math.hypot(Math.max(FG.x0 - (x0 + sz), 0, x0 - FX1), Math.max(FG.y0 - (y0 + sz), 0, y0 - FY1));
+      const maxS = d <= 0 ? 16 : Math.min(128, 2 ** Math.floor(Math.log2(Math.max(4, d / 4))));
+      if (sz > 2 && (sz > maxS || (d <= 0 && padNear(x0, y0, sz)) || coarseMiss(x0, y0, sz, 0.08 + d * 0.004))) { const h = sz / 2; visit(x0, y0, h); visit(x0 + h, y0, h); visit(x0, y0 + h, h); visit(x0 + h, y0 + h, h); }
+      else leaves.push([x0, y0, sz]);
+    };
+    visit(QX0, QX0, 8192);
+    // vertices shared by key; a cell with a finer neighbour is fanned from its centre through every vertex on its edges,
+    // so neighbouring cells share their edges exactly (no T-junction cracks)
+    const KEY = (x, y) => (x + 8192) * 32768 + (y + 8192), vid = new Map(), P3 = [], UV = [], idx = [];
+    const V = (x, y) => { const k = KEY(x, y); let i = vid.get(k); if (i === undefined) { i = P3.length / 3; vid.set(k, i); P3.push(x, farZ(x, y) - 0.04, y); UV.push(x, y); } return i; };
+    const corner = new Set(); for (const [x0, y0, sz] of leaves) for (const [x, y] of [[x0, y0], [x0 + sz, y0], [x0, y0 + sz], [x0 + sz, y0 + sz]]) corner.add(KEY(x, y));
+    for (const [x0, y0, sz] of leaves) {
+      const ring = []; let extra = false;
+      const edge = (xa, ya, dx, dy) => { ring.push([xa, ya]); for (let t = 2; t < sz; t += 2) { const x = xa + dx * t, y = ya + dy * t; if (corner.has(KEY(x, y))) { ring.push([x, y]); extra = true; } } };
+      edge(x0, y0, 0, 1); edge(x0, y0 + sz, 1, 0); edge(x0 + sz, y0 + sz, 0, -1); edge(x0 + sz, y0, -1, 0);
+      if (!extra) { const a = V(x0, y0), b2 = V(x0 + sz, y0), c = V(x0, y0 + sz), d = V(x0 + sz, y0 + sz); idx.push(a, c, b2, b2, c, d); continue; }
+      const c0 = V(x0 + sz / 2, y0 + sz / 2), r = ring.map(([x, y]) => V(x, y));
+      for (let i = 0; i < r.length; i++) idx.push(c0, r[i], r[(i + 1) % r.length]);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P3, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(UV, 2)); g.setIndex(idx); g.computeVertexNormals();
     const m = new THREE.Mesh(g, M.grass); m.receiveShadow = true; m.name = "terrain"; G.site.add(pick(m, "Lot 232R · existing grade from the sheet 2 contours, falling to the Guadalupe River"));
     G.site.userData.terrain = m;
     // driveway, island, pool deck
@@ -2495,11 +2529,11 @@ function buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, RT, Qy) {
   inst(["rec_ev"], new THREE.BoxGeometry(0.3, 0.42, 0.1).translate(0, 0, 0.05), M.panel, "EV charger 240V (x-ray)");
   inst(["linear"], new THREE.BoxGeometry(1, 0.3, 0.4), lamp, "Linear fixture (great room)", (d, v) => v.set(d.dir === "v" ? 0.4 : d.len || 4, 1, d.dir === "v" ? (d.len || 4) / 0.4 : 1));
   // ceiling fans and hanging fixtures
-  { const fg = PR.fanGeo(0.9);
-    for (const [x, z, y] of byType.fan || []) {
-      const f = new THREE.Group(); f.add(new THREE.Mesh(fg.metal, M.fan)); f.add(new THREE.Mesh(fg.blade, M.fan));
-      f.position.set(x, z, y); f.traverse((o) => { if (o.isMesh) pick(o, "Ceiling fan w/ light (CLG. FAN, sheets 9–10)"); });
-      G.electrical.add(f);
+  { const fg = PR.fanGeo(0.9), fans = byType.fan || []; // one instanced mesh per part: every fan is the same product
+    if (fans.length) for (const geo of [fg.metal, fg.blade]) {
+      const im = new THREE.InstancedMesh(geo, M.fan, fans.length);
+      fans.forEach(([x, z, y], i) => im.setMatrixAt(i, m4.makeTranslation(x, z, y)));
+      im.computeBoundingSphere(); G.electrical.add(pick(im, "Ceiling fan w/ light (CLG. FAN, sheets 9–10)"));
     } }
   // pendants: canopy + cord + dome shade with a lit diffuser; foyer hanging fixture: ring chandelier on a rod
   // (fixture models are selections, not specified on the plans: shown as allowance-grade placeholders of the right size/height)
