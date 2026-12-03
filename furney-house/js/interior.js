@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { Buf, box, boxFaces, slab, P, V3, inPoly, polyArea, placed, yawOf } from "./geom.js?v=20";
 import { products, deviceMaterial } from "./devices.js?v=20";
+import * as PR from "./products.js?v=20";
 
 /* ───────── shared spatial queries ───────── */
 export function makeQueries(C) {
@@ -84,6 +85,24 @@ export function makeQueries(C) {
   return { walls, posts, rectD, wallClear, inWall, nearestFace, mountFace, cwAt };
 }
 
+// materials the product builders (products.js) need beyond the shared set: inside-out bowls, appliance white, copper, door glass
+function prodMats(M) {
+  if (M._pr) return M._pr;
+  const bowl = M.basin.clone(); bowl.side = THREE.BackSide; bowl.color = new THREE.Color(0xf4f4f1); // glazed china catches the room light; the counter shadow would read it as a dark hole
+  const bowlSteel = M.steel.clone(); bowlSteel.side = THREE.BackSide; bowlSteel.roughness = 0.42; bowlSteel.metalness = 0.55; bowlSteel.color = new THREE.Color(0xa9aeb2); // brushed 16 ga, not a mirror
+  M._pr = { bowl, bowlSteel,
+    white: new THREE.MeshStandardMaterial({ color: 0xf3f3f1, roughness: 0.3, metalness: 0.0, envMapIntensity: 0.8 }),
+    copper: new THREE.MeshStandardMaterial({ color: 0xb8734a, roughness: 0.35, metalness: 0.9 }),
+    glass: new THREE.MeshStandardMaterial({ color: 0x1c2328, roughness: 0.06, metalness: 0.4, envMapIntensity: 1.2 }) };
+  return M._pr;
+}
+
+// append any three geometry (scene coordinates) to a Buf, uv from plan x / height
+function bufGeo(buf, g) {
+  const q = g.index ? g.toNonIndexed() : g, ps = q.attributes.position, ns = q.attributes.normal;
+  for (let i = 0; i < ps.count; i++) { buf.p.push(ps.getX(i), ps.getY(i), ps.getZ(i)); buf.n.push(ns.getX(i), ns.getY(i), ns.getZ(i)); buf.uv.push(ps.getZ(i), ps.getY(i)); }
+}
+
 /* ───────── casework ───────── */
 // Frame of a run: along axis a, front direction f (away from the wall it stands against), length L, depth D.
 function runFrame(C, Qy, c) {
@@ -136,6 +155,28 @@ export function buildCasework(C, Qy) {
   const cab = new Buf(), fr = new Buf(), van = new Buf(), vanF = new Buf(), ctr = new Buf(), pull = new Buf(), dryB = new Buf(), stn = new Buf(), shelfB = new Buf(), splash = new Buf(), hw = new Buf();
   const appS = new Buf(), appG = new Buf();
   const frames = new Map(), mirB = new Buf(), mirF = new Buf(), mirE = new Buf(), porB = new Buf(), basB = new Buf();
+  const sinkParts = { bowl: [], bowlSteel: [], chrome: [], dark: [] }; // undermount bowls hung under the counter cut-outs
+  const ctrAdd = (g) => { const q = g.index ? g.toNonIndexed() : g, ps = q.attributes.position, ns = q.attributes.normal; for (let i = 0; i < ps.count; i++) { ctr.p.push(ps.getX(i), ps.getY(i), ps.getZ(i)); ctr.n.push(ns.getX(i), ns.getY(i), ns.getZ(i)); ctr.uv.push(ps.getX(i), ps.getZ(i)); } };
+  // a counter slab with real openings for its undermount sinks (sheet 8): extruded top with eased edges, the bowl below
+  const counter = (c, cx, cy, a, f, Lc, Dc, z0, th, b) => {
+    const sinks = model.plumbing.fixtures.filter((q) => q.lvl === c.lvl && /^(lav|ksink|sink|usink)$/.test(q.t) && Math.abs((q.x - cx) * a[0] + (q.y - cy) * a[1]) < Lc / 2 && Math.abs((q.x - cx) * f[0] + (q.y - cy) * f[1]) < Dc / 2 + 0.3);
+    if (!sinks.length) { slab(ctr, cx, cy, a, Lc, Dc, z0, z0 + th, 0.02); return; }
+    const det = a[0] * f[1] - a[1] * f[0], fz = det < 0 ? [-f[0], -f[1]] : f, sg = det < 0 ? -1 : 1;
+    const shp = PR.rrShape(Lc, Dc, 0.02);
+    for (const q of sinks) {
+      const lav = q.t === "lav", big = q.t === "ksink", w = lav ? 1.45 : big ? 2.6 : 1.4, d = lav ? 1.0 : big ? 1.5 : 1.2, r = lav ? 0.3 : 0.08;
+      const s0 = Math.max(-Lc / 2 + w / 2 + 0.15, Math.min(Lc / 2 - w / 2 - 0.15, (q.x - cx) * a[0] + (q.y - cy) * a[1]));
+      const t0 = Math.max(-Dc / 2 + d / 2 + 0.2, Math.min(Dc / 2 - d / 2 - 0.25, (q.x - cx) * f[0] + (q.y - cy) * f[1]));
+      shp.holes.push(PR.rrShape(w, d, r, s0, t0 * sg, true));
+      const o = PR.undermountBowl(w + 0.08, d + 0.08, lav ? 0.55 : 0.78, r + 0.04, !lav), yaw = Math.atan2(f[0], f[1]);
+      const hx = cx + a[0] * s0 + f[0] * t0, hy = cy + a[1] * s0 + f[1] * t0;
+      for (const k of Object.keys(sinkParts)) for (const g of o[k]) sinkParts[k].push(placed(g, hx, hy, z0, yaw));
+      q._cut = { x: hx, y: hy, z: z0 + th, w, d }; // the fixture builder sets the faucet behind this opening
+    }
+    const g = PR.ext(shp, th, 0.012, 20);
+    g.applyMatrix4(new THREE.Matrix4().set(a[0], 0, fz[0], cx, 0, 1, 0, z0, a[1], 0, fz[1], cy, 0, 0, 0, 1));
+    ctrAdd(g); Q.counterSF += 0;
+  };
   const R = 0.012, FT = 0.06; // reveal, front thickness (ft)
   hostUnderCabinetLights(C, Qy);
   for (const c of model.casework || []) {
@@ -148,8 +189,11 @@ export function buildCasework(C, Qy) {
     }
     const { x, y, a, f, L, D } = F, b = c.lvl === 1 ? 0 : C.ffl2At(x, y);
     const lb = (buf, s, t, ls, lt, z0, z1) => box(buf, x + a[0] * s + f[0] * t, y + a[1] * s + f[1] * t, a, ls, lt, z0, z1);
-    const pullH = (s, t, z, len) => { lb(pull, s, t + 0.1, len, 0.035, z - 0.0175, z + 0.0175); for (const e of [-1, 1]) lb(pull, s + e * (len / 2 - 0.04), t + 0.05, 0.03, 0.1, z - 0.012, z + 0.012); };
-    const pullV = (s, t, z, len) => { lb(pull, s, t + 0.1, 0.035, 0.035, z - len / 2, z + len / 2); for (const e of [-1, 1]) lb(pull, s, t + 0.05, 0.025, 0.1, z + e * (len / 2 - 0.04) - 0.012, z + e * (len / 2 - 0.04) + 0.012); };
+    // matte black round bar pulls on two posts (products.js), standing off the front face at t
+    const pullG = (s, t, z, len, vert) => { const sg = t >= 0 ? 1 : -1, fd = [f[0] * sg, f[1] * sg], px = x + a[0] * s + f[0] * t, py = y + a[1] * s + f[1] * t;
+      for (const g of PR.barPull(len).dark) { const q = placed(g, px, py, z, Math.atan2(fd[0], fd[1]), 0, vert ? Math.PI / 2 : 0), ps = q.attributes.position, ns = q.attributes.normal; for (let i = 0; i < ps.count; i++) { pull.p.push(ps.getX(i), ps.getY(i), ps.getZ(i)); pull.n.push(ns.getX(i), ns.getY(i), ns.getZ(i)); pull.uv.push(0, 0); } } };
+    const pullH = (s, t, z, len) => pullG(s, t, z, len, false);
+    const pullV = (s, t, z, len) => pullG(s, t, z, len, true);
     // a row of fronts across the run, `kind(k, nb)` → "drawers" | "door" | "door+drawer"
     const fronts = (bufF, zf0, zf1, kind, upper = false, side = 1, segs = [[-L / 2, L / 2]]) => {
       for (const [sa, sb] of segs) fronts1(bufF, zf0, zf1, kind, upper, side, sa, sb);
@@ -230,13 +274,20 @@ export function buildCasework(C, Qy) {
         for (const e of [-1, 1]) lb(bufC, e * (L / 2 - 0.03), -FT / 2, 0.06, D - FT, b, zt);
       } else {
         lb(bufC, 0, two ? 0 : -0.125, L - 0.02, two ? D - 0.5 : D - 0.25, b, b + 0.33); // toe kick, recessed
-        lb(bufC, 0, two ? 0 : -FT / 2, L, two ? D - 2 * FT : D - FT, b + 0.33, zt); // carcass, finished ends
+        const tC = two ? 0 : -FT / 2, dC = two ? D - 2 * FT : D - FT;
+        const wet = model.plumbing.fixtures.some((q) => q.lvl === c.lvl && /^(lav|ksink|sink|usink)$/.test(q.t) && q.x > c.r[0] - 0.3 && q.x < c.r[2] + 0.3 && q.y > c.r[1] - 0.3 && q.y < c.r[3] + 0.3);
+        if (!wet) lb(bufC, 0, tC, L, dC, b + 0.33, zt); // carcass, finished ends
+        else { // sink base: open above bowl depth so the undermount bowl shows through the counter cut-out
+          const zo = zt - 0.95; lb(bufC, 0, tC, L, dC, b + 0.33, zo);
+          for (const e of [-1, 1]) lb(bufC, e * (L / 2 - 0.03), tC, 0.06, dC, zo, zt);
+          for (const e of [-1, 1]) lb(bufC, 0, tC + e * (dC / 2 - 0.03), L - 0.12, 0.06, zo, zt);
+        }
       }
       fronts(bufF, b + 0.33, zt, kind, false, 1, appSegs());
       for (const p of apps) appliance(p, b + 0.33, zt);
       if (two) fronts(bufF, b + 0.33, zt, kind, false, -1);
     };
-    const top = (zt, th = 0.16, oh = 0.06) => { slab(ctr, x + f[0] * (F.against ? oh / 2 : 0), y + f[1] * (F.against ? oh / 2 : 0), a, L + 0.08, D + (F.against ? oh : 2 * oh), zt, zt + th, 0.02); Q.counterSF += L * D; };
+    const top = (zt, th = 0.16, oh = 0.06) => { counter(c, x + f[0] * (F.against ? oh / 2 : 0), y + f[1] * (F.against ? oh / 2 : 0), a, f, L + 0.08, D + (F.against ? oh : 2 * oh), zt, th, b); Q.counterSF += L * D; };
     const backsplash = (z0, z1) => {
       if (!F.against) return;
       const bx = x - f[0] * (D / 2), by = y - f[1] * (D / 2); // stop under a window sill behind the run
@@ -259,7 +310,11 @@ export function buildCasework(C, Qy) {
         const lavs = model.plumbing.fixtures.filter((q) => q.t === "lav" && q.lvl === c.lvl && q.x > c.r[0] - 0.3 && q.x < c.r[2] + 0.3 && q.y > c.r[1] - 0.3 && q.y < c.r[3] + 0.3);
         const spots = lavs.length ? lavs.map((q) => [(q.x - x) * a[0] + (q.y - y) * a[1], Math.min(2.6, L / lavs.length - 0.4)]) : [[0, Math.min(L - 0.4, 4)]];
         for (const [s0, mw] of spots) {
-          const mx = x + a[0] * s0 - f[0] * (D / 2), my = y + a[1] * s0 - f[1] * (D / 2), z0 = zt + 0.75, z1 = Math.min(zt + 4.1, b + 7.6);
+          const mx = x + a[0] * s0 - f[0] * (D / 2), my = y + a[1] * s0 - f[1] * (D / 2), z0 = zt + 0.75;
+          let z1 = Math.min(zt + 4.1, b + 7.6);
+          for (const E of model.electrical || []) if (E.lvl === c.lvl && E.devices) for (const d of E.devices) // a sconce over the lav: the mirror stops below it
+            if (d.t === "sconce" && Math.abs((d.x - mx) * a[0] + (d.y - my) * a[1]) < mw / 2 + 0.6 && Math.abs((d.x - mx) * f[0] + (d.y - my) * f[1]) < 1.0) z1 = Math.min(z1, b + (d.aff ?? 6.5) - 0.42);
+          if (z1 < z0 + 1.5) z1 = z0 + 1.5;
           const win = model.openings.some((o) => o.lvl === c.lvl && (o.kind === "window" || o.kind === "storefront") && Math.abs((o.c[0] - mx) * f[1] - (o.c[1] - my) * f[0]) < o.w / 2 + mw / 2 && Math.abs((o.c[0] - mx) * f[0] + (o.c[1] - my) * f[1]) < 1.0 && b + (o.sill || 0) < z1);
           if (win) { // window behind the vanity (primary bath, sheet 8): FRAMELESS HUNG MIRROR on two rods from the ceiling, in front of the glass
             const hw0 = Math.min(mw, 2.4), hz0 = zt + 1.05, hz1 = Math.min(b + 7.1, hz0 + 3.3), ht = -D / 2 + 0.42;
@@ -312,7 +367,7 @@ export function buildCasework(C, Qy) {
       pullV(lt * (L / 2 - 0.22), D / 2, b + 0.33 + (z1 - b - 0.33) * 0.55, 3.2);
       lb(appG, 0, D / 2 - 0.1, L - 0.3, 0.02, b + 0.08, b + 0.3); // toe-kick grille
     } else if (c.t === "top") {
-      slab(ctr, x, y, a, L, D, b + 2.92, b + 3.08, 0.02); Q.counterSF += L * D;
+      counter(c, x, y, a, f, L, D, b + 2.92, 0.16, b); Q.counterSF += L * D;
     } else if (c.t === "leg") lb(cab, 0, 0, L, D, b, b + 2.92);
     else if (c.t === "hood") { // plaster hood: a straight band, then tapering back to the wall (sheet 8)
       const z0 = b + (c.z0 ?? 4.5), z1 = b + (c.z1 ?? 8.0), zb = z0 + 0.55, Dt = D * 0.45;
@@ -390,6 +445,11 @@ export function buildCasework(C, Qy) {
   addMesh(G.fixtures, mirF.geo(), M.hw, "Vanity mirror · thin black metal frame", { cast: false });
   addMesh(G.fixtures, mirB.geo(), M.mirror, "Vanity mirror (sheet 8 bath elevations)", { cast: false });
   addMesh(G.fixtures, mirE.geo(), M.steel, "Hung mirror · rods, polished edge", { cast: false });
+  const PM = prodMats(M), mgL = (list, mat, label) => { if (!list.length) return; const g = mergeGeometries(list, false); if (g) { const m = new THREE.Mesh(g, mat); m.receiveShadow = false; G.fixtures.add(C.pick(m, label)); } };
+  mgL(sinkParts.bowl, PM.bowl, "Undermount lav · vitreous china");
+  mgL(sinkParts.bowlSteel, PM.bowlSteel, "Undermount sink · 16 ga stainless");
+  mgL(sinkParts.chrome, M.chrome, "Sink drain · grid strainer");
+  mgL(sinkParts.dark, M.hw, "Sink drain · grid strainer");
   addMesh(G.fixtures, porB.geo(), M.porcelain, "Soaking tub · undermount in stone deck");
   addMesh(G.fixtures, basB.geo(), M.basin, null, { cast: false });
   return frames;
@@ -407,16 +467,11 @@ export function buildFixtures(C, Qy, frames) {
   // local → plan helper with yaw: local x = right, local z = front
   const L2P = (x, y, fdir) => { const r = [fdir[1], -fdir[0]]; return (lx, lz) => [x + r[0] * lx + fdir[0] * lz, y + r[1] * lx + fdir[1] * lz]; };
   const yawFront = (fdir) => Math.atan2(fdir[0], fdir[1]); // local +z → fdir
-  const faucet = (x, y, z, fdir, reach = 0.65, h = 1.05) => { // gooseneck: riser, arc, spout tip, lever
-    const yaw = yawFront(fdir);
-    const pl = (g, lx, ly, lz, rx = 0, rz = 0) => { const [px, py] = L2P(x, y, fdir)(lx, lz); chrome.push(placed(g, px, py, z + ly, yaw, rx, rz)); };
-    pl(cyl(0.06, 0.07, 0.08), 0, 0.04, 0);
-    pl(cyl(0.035, 0.035, h), 0, h / 2, 0);
-    const arc = new THREE.TorusGeometry(reach / 2, 0.033, 8, 16, Math.PI); arc.rotateY(Math.PI / 2);
-    pl(arc, 0, h, reach / 2);
-    pl(cyl(0.034, 0.03, 0.25), 0, h - 0.12, reach);
-    pl(cyl(0.02, 0.02, 0.32), 0.14, 0.32, 0, 0, Math.PI / 2.4);
-  };
+  const whiteL = [], glassL = [], copperL = [], bowlL = [];
+  const lists = { por, chrome, steel: steelG, dark, white: whiteL, glass: glassL, copper: copperL, bowl: bowlL };
+  // set a products.js product (local frame: +z out of the wall) at a plan point, its front toward fdir
+  const put = (o, x, y, z, fdir) => { const yaw = yawFront(fdir); for (const k in o) if (lists[k]) for (const g of o[k]) lists[k].push(placed(g, x, y, z, yaw)); };
+  const faucet = (x, y, z, fdir, reach = 0.65, h = 1.05) => put(PR.faucet(reach, h, reach > 0.7), x, y, z, fdir); // gooseneck with aerator and side lever
   const sinkTop = (x, y, z, fdir, w, d, steel) => { // undermount sink seen from above: rim, bowl floor, drain
     const yaw = yawFront(fdir), u = [fdir[1], -fdir[0]];
     box(steel ? stl : flatPor, x, y, u, w, d, z, z + 0.006);
@@ -430,18 +485,13 @@ export function buildFixtures(C, Qy, frames) {
     if (f.t === "wc") { // one-piece elongated toilet, tank against the wall
       const yaw = yawFront(fdir), back = nf ? [nf.x, nf.y] : [f.x - fdir[0] * 1.1, f.y - fdir[1] * 1.1];
       const at = (lz) => [back[0] + fdir[0] * lz, back[1] + fdir[1] * lz];
-      let p = at(0.45); por.push(placed(new THREE.BoxGeometry(1.45, 1.15, 0.6), p[0], p[1], b + 1.75, yaw)); // tank
-      p = at(0.42); por.push(placed(new THREE.BoxGeometry(1.5, 0.1, 0.66), p[0], p[1], b + 2.38, yaw)); // lid
-      p = at(1.45); por.push(placed(cyl(0.62, 0.42, 1.15, 24), p[0], p[1], b + 0.65, yaw, 0, 0, 0.85, 1, 1.25)); // bowl
-      por.push(placed(cyl(0.64, 0.64, 0.07, 24), p[0], p[1], b + 1.27, yaw, 0, 0, 0.85, 1, 1.25)); // seat
-      p = at(0.9); por.push(placed(new THREE.BoxGeometry(0.9, 1.2, 0.8), p[0], p[1], b + 0.6, yaw)); // trapway skirt
-      p = at(0.32); chrome.push(placed(new THREE.BoxGeometry(0.2, 0.05, 0.05), ...L2P(back[0] + fdir[0] * 0.32, back[1] + fdir[1] * 0.32, fdir)(-0.55, 0.3), b + 2.15, yaw));
+      void yaw; void at; put(PR.toilet(), back[0], back[1], b, fdir); // skirted one-piece, seat + lid, dual-flush, angle stop
     } else if (f.t === "lav") {
       const vc = Qy.cwAt(f.x, f.y, f.lvl, ["vanity"], 0.3), fr0 = vc && frames.get(vc);
       if (fr0) {
-        const tz = b + 2.95, fd = fr0.f;
-        sinkTop(f.x, f.y, tz, fd, 1.65, 1.2, false);
-        const fx = f.x - fd[0] * (fr0.D / 2 - 0.35) + 0 * fd[0], fy = f.y - fd[1] * (fr0.D / 2 - 0.35);
+        const tz = b + 2.95, fd = fr0.f, k = f._cut;
+        if (!k) sinkTop(f.x, f.y, tz, fd, 1.65, 1.2, false);
+        const fx = k ? k.x - fd[0] * (k.d / 2 + 0.2) : f.x - fd[0] * (fr0.D / 2 - 0.35), fy = k ? k.y - fd[1] * (k.d / 2 + 0.2) : f.y - fd[1] * (fr0.D / 2 - 0.35);
         faucet(fx, fy, tz, fd, 0.45, 0.75);
       } else { // stand-alone vanity where the plan shows a lav without a casework run
         const u = [fdir[1], -fdir[0]], back = nf ? [nf.x, nf.y] : [f.x, f.y], cx = back[0] + fdir[0] * 0.9, cy = back[1] + fdir[1] * 0.9;
@@ -457,14 +507,8 @@ export function buildFixtures(C, Qy, frames) {
       } else { // alcove tub/shower
         const u = [fdir[1], -fdir[0]], back = nf ? [nf.x, nf.y] : [f.x, f.y], cx = back[0] + fdir[0] * 1.3, cy = back[1] + fdir[1] * 1.3;
         const nn2 = [-u[1], u[0]], at2 = (s1, t1) => [cx + u[0] * s1 + nn2[0] * t1, cy + u[1] * s1 + nn2[1] * t1];
-        box(flatPor, ...at2(0, 1.2), u, 5.0, 0.2, b, b + 1.8); box(flatPor, ...at2(0, -1.2), u, 5.0, 0.2, b, b + 1.8); // apron / back rim
-        box(flatPor, ...at2(2.4, 0), u, 0.2, 2.2, b, b + 1.8); box(flatPor, ...at2(-2.4, 0), u, 0.2, 2.2, b, b + 1.8);
-        box(flatPor, cx, cy, u, 4.6, 2.2, b, b + 0.45); // floor of the shell
-        box(basin, cx, cy, u, 4.4, 2.0, b + 0.45, b + 0.46);
-        // tile surround on the three walls, shower head + valve
-        chrome.push(placed(cyl(0.2, 0.2, 0.05), back[0] + fdir[0] * 0.4, back[1] + fdir[1] * 0.4, b + 6.9, yawFront(fdir), Math.PI / 2.3));
-        chrome.push(placed(cyl(0.025, 0.025, 0.42), back[0] + fdir[0] * 0.2, back[1] + fdir[1] * 0.2, b + 6.95, yawFront(fdir), Math.PI / 2)); // shower arm to the wall
-        chrome.push(placed(cyl(0.18, 0.18, 0.03), back[0] + fdir[0] * 0.02, back[1] + fdir[1] * 0.02, b + 3.6, yawFront(fdir), Math.PI / 2));
+        void at2; put(PR.alcoveTub(5.0, 2.5, 1.75), back[0] + fdir[0] * 0.05, back[1] + fdir[1] * 0.05, b, fdir); // integral-apron soaking tub
+        { const sp = L2P(back[0], back[1], fdir)(-1.95, 0); put(PR.showerSet(6.6, 3.6, 2.1), sp[0], sp[1], b, fdir); } // rain head, valve trim, spout at the drain end
         // glass panel on the open side
         const gp = [cx + fdir[0] * 1.3 + u[0] * 0.9, cy + fdir[1] * 1.3 + u[1] * 0.9];
         box(glassP, gp[0], gp[1], u, 2.6, 0.03, b + 1.8, b + 7.0);
@@ -499,57 +543,37 @@ export function buildFixtures(C, Qy, frames) {
       { const ld = headWall || [0, -1], dx = f.x + ld[0] * (h - 0.3), dy = f.y + ld[1] * (h - 0.3); box(chromeB, dx, dy, [Math.abs(ld[1]), Math.abs(ld[0])], S - 0.6, 0.18, b + 0.04, b + 0.05); } // linear drain
       // head arm and valve come off the tiled wall face as built (tile 0.05 proud of the board), not the nominal pan edge
       const hwl = headWall || [0, -1], yaw = yawFront([-hwl[0], -hwl[1]]), wx = headFace ? headFace.x - hwl[0] * 0.05 : f.x + hwl[0] * (h - 0.05), wy = headFace ? headFace.y - hwl[1] * 0.05 : f.y + hwl[1] * (h - 0.05);
-      chrome.push(placed(cyl(0.025, 0.025, 0.6), wx - hwl[0] * 0.3, wy - hwl[1] * 0.3, b + 6.95, yaw, Math.PI / 2));
-      chrome.push(placed(cyl(0.3, 0.3, 0.04, 24), wx - hwl[0] * 0.6, wy - hwl[1] * 0.6, b + 6.9, yaw));
-      chrome.push(placed(cyl(0.2, 0.2, 0.03, 24), wx, wy, b + 3.8, yaw, Math.PI / 2));
-      chrome.push(placed(cyl(0.03, 0.03, 0.3), wx - hwl[0] * 0.1, wy - hwl[1] * 0.1, b + 3.8, yaw, 0, Math.PI / 2));
+      void yaw; put(PR.showerSet(6.9, 3.8), wx, wy, b, [-hwl[0], -hwl[1]]); // rain head on arm + flange, valve trim with lever
     } else if (f.t === "ksink" || f.t === "sink" || f.t === "usink") {
       const cw = Qy.cwAt(f.x, f.y, f.lvl, ["base", "island", "top"], 0.4), fr0 = cw && frames.get(cw);
       const fd = fr0 ? fr0.f : fdir, tz = b + 3.08, big = f.t === "ksink";
       const D = fr0 ? fr0.D : 2;
-      sinkTop(f.x, f.y, tz, fd, big ? 2.6 : 1.5, big ? 1.5 : 1.25, true);
-      faucet(f.x - fd[0] * Math.min(D / 2 - 0.2, (big ? 0.75 : 0.62) + 0.12), f.y - fd[1] * Math.min(D / 2 - 0.2, (big ? 0.75 : 0.62) + 0.12), tz, fd, big ? 0.8 : 0.5, big ? 1.35 : 0.9);
-    } else if (f.t === "range") { // 48" pro range: body, oven doors with windows, handle rail, knobs, grates
-      const yaw = yawFront(fdir), back = nf ? [nf.x, nf.y] : [f.x, f.y], at = L2P(back[0], back[1], fdir);
-      const Wd = 4.0, Dp = 2.2;
-      let p = at(0, Dp / 2); steelG.push(placed(new THREE.BoxGeometry(Wd, 3.0, Dp), p[0], p[1], b + 1.5, yaw));
-      p = at(0, Dp / 2); dark.push(placed(new THREE.BoxGeometry(Wd - 0.1, 0.06, Dp - 0.3), p[0], p[1], b + 3.03, yaw)); // grates
-      for (const [lx, w] of [[-0.75, 2.3], [1.25, 1.35]]) {
-        p = at(lx, Dp + 0.01); dark.push(placed(new THREE.BoxGeometry(w - 0.5, 0.95, 0.02), p[0], p[1], b + 1.45, yaw)); // oven windows
-        p = at(lx, Dp + 0.17); chrome.push(placed(cyl(0.035, 0.035, w - 0.3), p[0], p[1], b + 2.32, yaw, 0, Math.PI / 2)); // handle
-        for (const e of [-1, 1]) { p = at(lx + e * (w / 2 - 0.25), Dp + 0.08); chrome.push(placed(cyl(0.02, 0.02, 0.16), p[0], p[1], b + 2.32, yaw, Math.PI / 2)); }
-      }
-      for (let k = 0; k < 8; k++) { p = at(-1.75 + k * 0.5, Dp + 0.05); chrome.push(placed(cyl(0.07, 0.07, 0.1), p[0], p[1], b + 2.72, yaw, Math.PI / 2)); } // knobs
-      p = at(0, 0.15); steelG.push(placed(new THREE.BoxGeometry(Wd, 0.6, 0.25), p[0], p[1], b + 3.3, yaw)); // backguard
-    } else if (f.t === "ref") { // 48" built-in: stainless, french doors over a freezer drawer
-      const yaw = yawFront(fdir), back = nf ? [nf.x, nf.y] : [f.x, f.y], at = L2P(back[0], back[1], fdir);
-      let p = at(0, 1.1); steelG.push(placed(new THREE.BoxGeometry(3.98, 7.0, 2.2), p[0], p[1], b + 3.5, yaw));
-      p = at(0, 2.205); dark.push(placed(new THREE.BoxGeometry(3.98, 0.03, 0.02), p[0], p[1], b + 2.45, yaw)); dark.push(placed(new THREE.BoxGeometry(0.025, 4.5, 0.02), p[0], p[1], b + 4.72, yaw));
-      for (const e of [-1, 1]) { p = at(e * 0.18, 2.35); chrome.push(placed(cyl(0.035, 0.035, 3.2), p[0], p[1], b + 4.8, yaw)); }
-      p = at(0, 2.35); chrome.push(placed(cyl(0.035, 0.035, 2.8), p[0], p[1], b + 2.15, yaw, 0, Math.PI / 2));
+      const k = f._cut;
+      if (!k) sinkTop(f.x, f.y, tz, fd, big ? 2.6 : 1.5, big ? 1.5 : 1.25, true);
+      if (k) faucet(k.x - fd[0] * (k.d / 2 + 0.22), k.y - fd[1] * (k.d / 2 + 0.22), k.z, fd, big ? 0.8 : 0.5, big ? 1.35 : 0.9);
+      else faucet(f.x - fd[0] * Math.min(D / 2 - 0.2, (big ? 0.75 : 0.62) + 0.12), f.y - fd[1] * Math.min(D / 2 - 0.2, (big ? 0.75 : 0.62) + 0.12), tz, fd, big ? 0.8 : 0.5, big ? 1.35 : 0.9);
+    } else if (f.t === "range") { // 48" pro range: grates, burner caps, knobs, two ovens with glass and standoff handles
+      const back = nf ? [nf.x, nf.y] : [f.x, f.y]; put(PR.range48(), back[0], back[1], b, fdir);
+    } else if (f.t === "ref") { // 48" built-in: stainless, french doors over a freezer drawer, top grille, tube handles
+      const back = nf ? [nf.x, nf.y] : [f.x, f.y]; put(PR.ref48(), back[0], back[1], b, fdir);
     } else if (f.t === "wd" && !f.stack && (() => { const cw = Qy.cwAt(f.x, f.y, f.lvl, ["base"], 0.3), fr0 = cw && frames.get(cw); return fr0 && fr0.wd && fr0.wd.length; })()) {
       // front-load pair in the open bays under the counter, doors facing the run's front (into the room)
       const fr0 = frames.get(Qy.cwAt(f.x, f.y, f.lvl, ["base"], 0.3)), fd = fr0.f, yaw = yawFront(fd), Dd = 2.25, tf = fr0.D / 2 - 0.3;
       for (const p of fr0.wd) {
         const at = (dt) => [fr0.x + fr0.a[0] * p.s + fd[0] * dt, fr0.y + fr0.a[1] * p.s + fd[1] * dt];
-        let q = at(tf - Dd / 2); por.push(placed(new THREE.BoxGeometry(p.w - 0.06, 2.8, Dd), q[0], q[1], b + 1.4, yaw));
-        q = at(tf + 0.005); dark.push(placed(new THREE.BoxGeometry(p.w - 0.3, 0.2, 0.02), q[0], q[1], b + 2.6, yaw)); // control panel
-        q = at(tf + 0.02); dark.push(placed(cyl(0.55, 0.55, 0.04, 28), q[0], q[1], b + 1.3, yaw, Math.PI / 2)); // door glass
-        q = at(tf + 0.04); chrome.push(placed(new THREE.TorusGeometry(0.58, 0.05, 8, 28), q[0], q[1], b + 1.3, yaw));
+        void yaw; const q = at(tf - Dd); put(PR.laundry(fr0.wd.indexOf(p) ? "dryer" : "washer", p.w - 0.08, 2.8, Dd), q[0], q[1], b, fd);
       }
     } else if (f.t === "wd") {
       const yaw = yawFront(fdir), u = [fdir[1], -fdir[0]], back = nf ? [nf.x, nf.y] : [f.x, f.y];
       const units = f.stack ? [[0, 0], [0, 3.2]] : [[-1.4, 0], [1.4, 0]];
       for (const [lx, lz] of units) {
         const cx = back[0] + fdir[0] * 1.25 + u[0] * lx, cy = back[1] + fdir[1] * 1.25 + u[1] * lx;
-        por.push(placed(new THREE.BoxGeometry(2.3, 3.1, 2.3), cx, cy, b + lz + 1.55, yaw));
-        dark.push(placed(cyl(0.62, 0.62, 0.05, 28), cx + fdir[0] * 1.16, cy + fdir[1] * 1.16, b + lz + 1.4, yaw, Math.PI / 2));
-        chrome.push(placed(new THREE.TorusGeometry(0.64, 0.05, 8, 28), cx + fdir[0] * 1.18, cy + fdir[1] * 1.18, b + lz + 1.4, yaw));
+        void yaw; put(PR.laundry(lz || lx > 0 ? "dryer" : "washer"), cx - fdir[0] * 1.15, cy - fdir[1] * 1.15, b + lz, fdir);
       }
     } else if (f.t === "wh") { // tankless heater: hung on the nearest wall face (not left in the air at the plan tag)
       const nw = Qy.mountFace(f.x, f.y, f.lvl, 4.0, 6.2, 12);
-      if (nw) box(stl, nw.x + nw.n[0] * 0.41, nw.y + nw.n[1] * 0.41, [-nw.n[1], nw.n[0]], 1.4, 0.8, b + 4.0, b + 6.2);
-      else box(stl, f.x, f.y, [1, 0], 1.4, 0.8, b + 4.0, b + 6.2);
+      if (nw) put(PR.tankless(), nw.x, nw.y, b + 4.0, nw.n);
+      else put(PR.tankless(), f.x, f.y, b + 4.0, fdir);
     }
     else if (f.t === "ws") box(flatPor, f.x, f.y, [1, 0], 1.2, 1.2, b, b + 4.0);
     else if (f.t === "grill") box(stl, f.x, f.y, [1, 0], 1.8, 3.2, b + 2.9, b + 3.6);
@@ -562,6 +586,11 @@ export function buildFixtures(C, Qy, frames) {
   mg(chrome, M.chrome, "Plumbing fittings · faucets, shower trim, appliance handles");
   mg(steelG, M.steel, "Appliance · stainless (48\" range, 48\" ref)");
   mg(dark, M.hw, "Appliance glass / grates / gaskets");
+  const PM = prodMats(M);
+  mg(whiteL, PM.white, "Appliance · white enamel / toilet seat");
+  mg(glassL, PM.glass, "Appliance door glass");
+  mg(copperL, PM.copper, "Water heater piping · copper, ball valves");
+  mg(bowlL, PM.bowl, "Tub basin");
   addMesh(G.fixtures, flatPor.geo(), M.porcelain, "Plumbing fixture · vitreous china / cast tub");
   addMesh(G.fixtures, basin.geo(), M.basin, null, { cast: false });
   addMesh(G.fixtures, stl.geo(), M.steel, "Sink / appliance · stainless");
@@ -712,7 +741,7 @@ export function buildBaseboards(C, Qy) {
       if (w.stoneFace) { const outerIsStone = w.stoneBoth || w.stoneFace[0] * nrm[0] + w.stoneFace[1] * nrm[1] > 0; if (w.stoneBoth || (s > 0 ? outerIsStone : !outerIsStone)) continue; }
       const off = T / 2 + TB / 2, step = 0.5, N = Math.max(1, Math.ceil(L / step));
       let run = null;
-      const flush = (t1) => { if (run && t1 - run[0] > 0.25) { const tm = (run[0] + t1) / 2, len = t1 - run[0]; box(bb, cx + ux * tm + n[0] * off, cy + uy * tm + n[1] * off, [ux, uy], len, TB, run[1], run[1] + HB); lf += len; } run = null; };
+      const flush = (t1) => { if (run && t1 - run[0] > 0.25) { const tm = (run[0] + t1) / 2, len = t1 - run[0]; slab(bb, cx + ux * tm + n[0] * off, cy + uy * tm + n[1] * off, [ux, uy], len, TB, run[1], run[1] + HB, 0.014); lf += len; } run = null; };
       for (let i = 0; i < N; i++) {
         const t0 = -L / 2 + (i / N) * L, t1 = -L / 2 + ((i + 1) / N) * L, tm = (t0 + t1) / 2;
         const px = cx + ux * tm + n[0] * (T / 2 + 0.6), py = cy + uy * tm + n[1] * (T / 2 + 0.6);
@@ -733,7 +762,7 @@ export function buildBaseboards(C, Qy) {
       const n = [nr[0] * s, nr[1] * s];
       if (o.ext && w.n && n[0] * w.n[0] + n[1] * w.n[1] > 0) continue;
       if (!C.roomAt(o.c[0] + n[0] * 1, o.c[1] + n[1] * 1, o.lvl)) continue;
-      box(bb, o.c[0] + n[0] * (T / 2 + TB / 2), o.c[1] + n[1] * (T / 2 + TB / 2), o.u, o.w, TB, base + 0.03, base + 0.03 + HB); lf += o.w;
+      slab(bb, o.c[0] + n[0] * (T / 2 + TB / 2), o.c[1] + n[1] * (T / 2 + TB / 2), o.u, o.w, TB, base + 0.03, base + 0.03 + HB, 0.014); lf += o.w;
     }
   }
   addMesh(G.drywall, bb.geo(), M.trim, "Baseboard · 5\" paint-grade MDF, eased top", { cast: false });
@@ -795,7 +824,9 @@ function hwGeo(lw, th, zs, slide = false) {
     for (const e of [-1, 1]) {
       const rose = new THREE.CylinderGeometry(0.105, 0.105, 0.03, 20); rose.rotateX(Math.PI / 2); rose.translate(lw - 0.23, 3.0, e * (th / 2 + 0.015)); parts.push(rose);
       const neck = new THREE.CylinderGeometry(0.035, 0.035, 0.17, 10); neck.rotateX(Math.PI / 2); neck.translate(lw - 0.23, 3.0, e * (th / 2 + 0.1)); parts.push(neck);
-      const lever = new THREE.BoxGeometry(0.42, 0.055, 0.055); lever.translate(lw - 0.23 - 0.19, 3.0, e * (th / 2 + 0.17)); parts.push(lever);
+      const lever = PR.rbox(0.42, 0.05, 0.06, 0.028, 0.014); lever.translate(lw - 0.23 - 0.19, 3.0 - 0.025, e * (th / 2 + 0.17)); parts.push(lever); // eased rectangular lever
+      const tip = PR.rbox(0.06, 0.09, 0.06, 0.028, 0.014); tip.translate(lw - 0.23 - 0.37, 3.0 - 0.09, e * (th / 2 + 0.17)); parts.push(tip); // returned tip
+      const ring = new THREE.TorusGeometry(0.1, 0.008, 6, 24); ring.translate(lw - 0.23, 3.0, e * (th / 2 + 0.03)); parts.push(ring); // rose edge
     }
   }
   const g = mergeGeometries(parts.map((p) => p.toNonIndexed()), false); geoCache.set(k, g); return g;
@@ -945,9 +976,9 @@ export function buildCeilingFixtures(C, regs, sideRegs) { // (cans, pendants, fa
     G.fixtures.add(pick(im, label)); return im;
   };
   // supply registers as finished louvered grilles (the HVAC layer shows the duct boots)
-  inst(regs, new THREE.BoxGeometry(1.05, 0.02, 0.5), M.grille, "Supply register · 10×4 louvered, white (designed)", ([x, z, y], p) => { p.set(x, z - 0.02, y); q.identity(); });
+  inst(regs, PR.registerGeo(1.05, 0.5), M.register, "Supply register · 10×4 louvered", ([x, z, y], p) => { p.set(x, z, y); q.identity(); });
   const Y = new THREE.Vector3(0, 1, 0);
-  inst(sideRegs, new THREE.BoxGeometry(1.05, 0.5, 0.02), M.grille, "High sidewall supply register (designed)", ([x, z, y, ry], p) => { p.set(x, z, y); q.setFromAxisAngle(Y, ry || 0); });
+  inst(sideRegs, PR.registerGeo(1.05, 0.5, true), M.register, "High sidewall supply register", ([x, z, y, ry], p) => { p.set(x, z, y); q.setFromAxisAngle(Y, ry || 0); });
 }
 
 /* ───────── stair (sheet 3): oak treads with nosings, painted risers, closed stringer / 1-hr enclosure, guard ───────── */
@@ -992,8 +1023,18 @@ export function buildStair(C, Qy, S) {
     ri.quad(P(x - 0.21, ya, za + 0.1), P(x + 0.21, ya, za + 0.1), P(x + 0.21, yb, zb + 0.1), P(x - 0.21, yb, zb + 0.1), [0, ya], [1, ya], [1, yb], [0, yb], V3(0, 1, 0));
     for (const off of [-0.21, 0.21]) ri.quad(P(x + off, ya, za - 0.25), P(x + off, yb, zb - 0.25), P(x + off, yb, zb + 0.1), P(x + off, ya, za + 0.1), [ya, za], [yb, zb], [yb, zb + 0.35], [ya, za + 0.35], V3(Math.sign(off), 0, 0));
   }
-  for (let k = 0; k < 4; k++) { const y = yL0 - 1 - k * ((yL0 - yTopR - 2) / 3); box(steel, x0 + 0.14, y, [1, 0], 0.2, 0.04, zAt(y) + 2.6, zAt(y) + 2.68); }
-  railRun(rail, x0 + 0.26, yL0 - 0.3, yTopR + 0.3, (y) => zAt(y) + 2.83, 0.1);
+  // wall rail: 1⅝" round white oak on black rosette brackets, returned to the wall at both ends
+  { const xr = x0 + 0.27, zr = (y) => zAt(y) + 2.83, ya = yL0 - 0.3, yb = yTopR + 0.3, pts = [];
+    pts.push(new THREE.Vector3(x0 + 0.02, zr(ya), ya + 0.25), new THREE.Vector3(xr, zr(ya), ya));
+    for (let k = 1; k < 12; k++) { const y = ya + (k / 12) * (yb - ya); pts.push(new THREE.Vector3(xr, zr(y), y)); }
+    pts.push(new THREE.Vector3(xr, zr(yb), yb), new THREE.Vector3(x0 + 0.02, zr(yb), yb - 0.25));
+    bufGeo(rail, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, "catmullrom", 0.1), 80, 0.068, 12, false));
+    for (let k = 0; k < 4; k++) { const y = yL0 - 1 - k * ((yL0 - yTopR - 2) / 3), z = zr(y) - 0.15;
+      const ro = new THREE.LatheGeometry([[0, 0], [0.11, 0], [0.11, 0.015], [0.05, 0.04], [0, 0.04]].map(([a, b]) => new THREE.Vector2(Math.max(a, 1e-4), b)), 20); ro.rotateZ(-Math.PI / 2);
+      bufGeo(steel, ro.translate(x0 + 0.005, z, y));
+      bufGeo(steel, new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(x0 + 0.04, z, y), new THREE.Vector3(xr - 0.08, z, y), new THREE.Vector3(xr, z + 0.06, y)]), 8, 0.022, 8, false));
+      bufGeo(steel, new THREE.CylinderGeometry(0.05, 0.05, 0.02, 14).translate(xr, z + 0.075, y)); } // saddle under the rail
+  }
   // open east side: 34" guard rail — horizontal black steel bars ≤4" apart following the rake (Section C), steel posts,
   // oak cap, newel at the landing
   const xg = x1 + 0.2;

@@ -8,6 +8,7 @@ import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import * as TX from "./textures.js?v=20";
 import * as LSX from "./landscape.js?v=20";
 import { finishDeviceProducts } from "./devices.js?v=20";
+import * as PR from "./products.js?v=20";
 import { makeQueries, buildCasework, buildFixtures, buildBaseboards, trimOpening, swingLeaf, slideLeaf, chooseSwing, buildDevices, buildCeilingFixtures, buildStair, buildGuards, buildClosets, hvacZone } from "./interior.js?v=20";
 
 /* ───────────────────────── helpers ───────────────────────── */
@@ -2276,7 +2277,7 @@ function buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, RT, Qy) {
   inst(["rec_floor"], new THREE.BoxGeometry(0.45, 0.06, 0.45), M.device, "Floor box (x-ray)");
   inst(["tv_data"], hx(0.25, 0.395, 0.034), new THREE.MeshStandardMaterial({ color: 0xb79bff, emissive: 0x3a2466, emissiveIntensity: 0.6 }), "TV / data (x-ray)");
   inst(["switch", "switch3", "switch4", "switch5", "pb"], hx(0.15, 0.395, 0.036), M.switch, "Switch · 3-way · 4-way (x-ray)");
-  inst(["sconce", "ext_light"], new THREE.BoxGeometry(0.42, 0.75, 0.34), lamp, "Wall sconce / exterior wall light (sheets 9–10)");
+  { const sg = PR.sconceGeo(); inst(["sconce", "ext_light"], sg.metal, shadeMat, "Wall sconce · black, frosted cylinder"); inst(["sconce", "ext_light"], sg.glass, lamp, "Wall sconce / exterior wall light (sheets 9–10)"); }
   inst(["flood"], new THREE.BoxGeometry(0.9, 0.5, 0.6), lamp, LABEL.flood);
   inst(["lantern_box"], new THREE.BoxGeometry(0.42, 0.42, 0.12), M.panel, "Exterior light box (x-ray)");
   inst(["ucl", "toekick"], new THREE.BoxGeometry(1, 0.06, 0.12), lamp, "Under-cabinet / toe-kick LED strip (sheets 9–10)", (d, v) => { const len = d.len || 1; if (d.dir === "v") v.set(0.12, 1, len / 0.12); else v.set(len, 1, 1); });
@@ -2284,15 +2285,12 @@ function buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, RT, Qy) {
   inst(["rec_ev"], new THREE.BoxGeometry(0.3, 0.42, 0.1).translate(0, 0, 0.05), M.panel, "EV charger 240V (x-ray)");
   inst(["linear"], new THREE.BoxGeometry(1, 0.3, 0.4), lamp, "Linear fixture (great room)", (d, v) => v.set(d.dir === "v" ? 0.4 : d.len || 4, 1, d.dir === "v" ? (d.len || 4) / 0.4 : 1));
   // ceiling fans and hanging fixtures
-  for (const [x, z, y] of byType.fan || []) {
-    const f = new THREE.Group();
-    f.add(new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.35, 12), M.fan));
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 8), M.fan); rod.position.y = 0.45; f.add(rod); // downrod to the ceiling
-    const cnp = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.12, 14), M.fan); cnp.position.y = 0.84; f.add(cnp); // canopy
-    for (let k = 0; k < 5; k++) { const bl = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.04, 0.45), M.fan); bl.position.set(Math.cos((k / 5) * Math.PI * 2) * 1.3, 0, Math.sin((k / 5) * Math.PI * 2) * 1.3); bl.rotation.y = -(k / 5) * Math.PI * 2; f.add(bl); }
-    f.position.set(x, z - 0.9, y); f.traverse((o) => { if (o.isMesh) pick(o, "Ceiling fan w/ light (CLG. FAN, sheets 9–10)"); });
-    G.electrical.add(f);
-  }
+  { const fg = PR.fanGeo(0.9);
+    for (const [x, z, y] of byType.fan || []) {
+      const f = new THREE.Group(); f.add(new THREE.Mesh(fg.metal, M.fan)); f.add(new THREE.Mesh(fg.blade, M.fan));
+      f.position.set(x, z, y); f.traverse((o) => { if (o.isMesh) pick(o, "Ceiling fan w/ light (CLG. FAN, sheets 9–10)"); });
+      G.electrical.add(f);
+    } }
   // pendants: canopy + cord + dome shade with a lit diffuser; foyer hanging fixture: ring chandelier on a rod
   // (fixture models are selections, not specified on the plans: shown as allowance-grade placeholders of the right size/height)
   for (const [x, z, y, , d] of [...(byType.pendant || []), ...(byType.chandelier || [])]) {
