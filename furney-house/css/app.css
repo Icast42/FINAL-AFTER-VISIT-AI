@@ -293,3 +293,9 @@ body.droning #c{cursor:default}
 .walk-stick.on{cursor:grabbing}
 .walking #c,.walk-hud{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 @media (max-width:980px){.walk-stick{bottom:calc(var(--walkhud,104px) + 22px);left:16px;width:124px;height:124px}}
+
+/* every pop-up card: a clear close button in its top-right corner (44px tap area) */
+#info .rc-h,.room-card .rc-h{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding-right:38px;margin-bottom:6px}
+#info .x,.room-card .x{position:absolute;top:8px;right:8px;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;padding:0;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);color:#fff;font-size:15px;line-height:1;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#info .x::after,.room-card .x::after{content:"";position:absolute;inset:-7px}
+#info .x:active,.room-card .x:active{background:rgba(255,255,255,.25)}

@@ -400,6 +400,12 @@ canvas.addEventListener("pointerup", (e) => {
   const hit = pref || hits[0];
   const card = $("#info");
   if (!hit) { card.hidden = true; return; }
+  // walk-through: tapping a door leaf opens or closes it (swing and pocket doors)
+  if (walk.on && H.doors) {
+    let door = null; for (let o = hit.object; o && !door; o = o.parent) door = H.doors.find((d) => d.pivot === o) || null;
+    if (!door && hit.distance < 9) door = H.doors.find((d) => d.lvl === walk.lvl && Math.hypot(d.c[0] - hit.point.x, d.c[1] - hit.point.z) < Math.max(1.6, d.w / 2 + 0.3) && hit.point.y - (walk.lvl === 2 ? H.FFL2 : 0) < 8.5 && /door/i.test(hit.object.userData.info || ""));
+    if (door) { const open = (door._t || 0) > 0.5; door._pin = open ? 0 : 1; needsRender = true; card.hidden = true; return; }
+  }
   let info = hit.object.userData.info || "";
   if (/frames|Exterior wood door|Interior doors/.test(info)) {
     let best = null; for (const o of H.opInfo) { const d = Math.hypot(o.c[0] - hit.point.x, o.c[1] - hit.point.z, (o.z - hit.point.y) * 0.3); if (!best || d < best[0]) best = [d, o]; }
@@ -418,6 +424,7 @@ canvas.addEventListener("pointerup", (e) => {
     ${lines.length ? `<div class="lines"><div class="muted small">Estimate · whole house</div>${lines.slice(0, 2).map((it) => `<div><span>${esc(it.name)}</span><b>${money(it.qty * it.rate[t])}</b></div>`).join("")}${more ? `<div class="muted small">+${more} more line${more > 1 ? "s" : ""}</div>` : ""}</div>` : ""}
     <details class="more"><summary>Details</summary>${detail}</details>
     <div class="act">${keys.length ? `<button type="button" class="chip sm" id="infoShow">Light up all of it</button>` : ""}${room && room.name ? `<button type="button" class="chip sm" id="infoRoom">Room details</button>` : ""}</div>`;
+  if (walk.on) card.innerHTML = `<div class="rc-h"><b>${esc(sl.title)}</b><button type="button" class="x" id="infoX" aria-label="Close">✕</button></div>${sl.sub ? `<div class="small">${esc(sl.sub)}</div>` : ""}<span class="muted small">${esc(lvl)}${room && room.name ? " · " + esc(room.name) : ""}</span>`;
   card.hidden = false;
   $("#infoX").addEventListener("click", () => { card.hidden = true; });
   const sh = $("#infoShow"); if (sh) sh.addEventListener("click", () => highlight(new Set(keys), lines[0] ? lines[0].name : info));
@@ -1069,7 +1076,7 @@ function setPose([x, y, lvl, yaw, pitch, eye]) {
   walk.lvl = lvl; walk.z = lvl === 2 ? H.FFL2 : 0; walk.eye = eye || 5.6; walk.tour = null;
   camera.position.set(x, 0, y); walk.yaw = yaw; walk.pitch = pitch;
   $$("[data-wl]").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.wl === lvl)));
-  setFloor(lvl === 2 ? "2" : "all"); if (lvl === 1) { S.cut = null; applyCut(); }
+  setFloor("all"); // a walk-through is the whole house: no cutaway, so the stair and the floor below stay real
   walk.where = ""; walkApply();
 }
 function playMoment(id) {
@@ -1125,7 +1132,7 @@ function walkTo(lvl) {
   if (!inPoly(c[0], c[1], r.poly)) c = r.poly.reduce((a, p) => [a[0] + p[0] / r.poly.length, a[1] + p[1] / r.poly.length], [0, 0]);
   camera.position.set(c[0], walkEye(), c[1]);
   $$("[data-wl]").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.wl === lvl)));
-  setFloor(lvl === 2 ? "2" : "all"); if (lvl === 1) { S.cut = null; applyCut(); }
+  setFloor("all"); // a walk-through is the whole house: no cutaway, so the stair and the floor below stay real
   walkApply();
 }
 function walkStart() {
@@ -1138,8 +1145,8 @@ function walkStart() {
   if (xrMode !== "off") xrPreset("off");
   camera.fov = 62; camera.near = 0.15; camera.updateProjectionMatrix();
   walk.yaw = 0; walk.pitch = -0.04; // face up the sheet, from the foyer toward the great room
-  document.body.classList.add("walking"); $("#walkHud").hidden = false; requestAnimationFrame(() => document.documentElement.style.setProperty("--walkhud", $("#walkHud").offsetHeight + "px")); // stick sits above the walk bar on phones $("#walkBtn").setAttribute("aria-pressed", "true");
-  walkTo(1); toast(mobile ? "Walk mode · drag to look, hold the arrows to move" : "Walk mode · drag to look, W A S D to move");
+  document.body.classList.add("walking"); $("#walkHud").hidden = false; requestAnimationFrame(() => document.documentElement.style.setProperty("--walkhud", $("#walkHud").offsetHeight + "px")); $("#walkBtn").setAttribute("aria-pressed", "true"); // the stick sits above the walk bar on phones
+  walkTo(1); toast(mobile ? "Walk mode · drag to look, use the stick to move, tap a door to open it" : "Walk mode · drag to look, W A S D or the stick to move, click a door to open it");
 }
 function walkStop() {
   if (!walk.on) return;
@@ -1154,8 +1161,9 @@ function tickWalk(now) {
   if (H && H.doors) {
     const cx = camera.position.x, cz = camera.position.z, lvl = walk.on ? walk.lvl : 0; let moving = false;
     for (const d of H.doors) {
-      const near = walk.on && d.lvl === lvl && Math.hypot(d.c[0] - cx, d.c[1] - cz) < 6;
-      const goal = near ? 1 : 0, t = d._t || 0;
+      const dist = Math.hypot(d.c[0] - cx, d.c[1] - cz), near = walk.on && d.lvl === lvl && dist < 6;
+      if (d._pin != null && (!walk.on || dist > 14)) d._pin = null; // a tapped door goes back to automatic once you leave it
+      const goal = d._pin != null ? d._pin : near ? 1 : 0, t = d._t || 0;
       if (Math.abs(goal - t) > 1e-3) { d._t = t + Math.sign(goal - t) * Math.min(Math.abs(goal - t), dt * 1.6); d.set(d._t); moving = true; }
     }
     if (moving) needsRender = true;
@@ -1169,7 +1177,7 @@ function tickWalk(now) {
   if (walk.tour) { tickTour(now); }
   if (turn) { walk.yaw += turn * 1.6 * dt; walkApply(); }
   // camera stabilization: ease velocity toward the input instead of jumping
-  const spd = k.has("ShiftLeft") || k.has("ShiftRight") ? 10 : 4.6;
+  const spd = k.has("ShiftLeft") || k.has("ShiftRight") ? 13 : 7.2; // brisk walk; Shift jogs
   const fx = Math.sin(walk.yaw), fz = -Math.cos(walk.yaw);
   const tx = (fx * f - fz * sd) * spd, tz = (fz * f + fx * sd) * spd, a = 1 - Math.exp(-dt * 7);
   walk.vx += (tx - walk.vx) * a; walk.vz += (tz - walk.vz) * a;
@@ -1190,7 +1198,7 @@ function tickWalk(now) {
     const lv = sz > H.FFL2 / 2 ? 2 : 1;
     if (lv !== walk.lvl) { walk.lvl = lv; $$("[data-wl]").forEach((bt) => bt.setAttribute("aria-pressed", String(+bt.dataset.wl === lv))); }
     if (floorMode !== "all") setFloor("all");
-  } else if (walk.lvl === 2 && floorMode !== "2") setFloor("2");
+  } else if (floorMode !== "all") setFloor("all");
   // where am I + automatic exposure (eyes adjust between a bright terrace and an interior room)
   const sp = xp ? xp.spaceAt(px, py, walk.lvl) : null, indoor = !!(sp && !sp.outdoor);
   const where = sp ? `${sp.name} · Level ${walk.lvl}` : sz != null ? "Stair" : H.roomAt(px, py, walk.lvl) ? `Level ${walk.lvl}` : "Outdoors";
