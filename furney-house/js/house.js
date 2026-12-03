@@ -1900,6 +1900,18 @@ export function buildHouse(model, opts = {}) {
   const WB = LS ? (LS.regions.wall || []).flatMap((p) => { const r = p.ext, segs = []; for (let i = 0, j = r.length - 1; i < r.length; j = i++) segs.push([r[j], r[i]]); return segs; }) : [];
   const segDist = (px, py, [a, b]) => { const vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy; let t = L2 ? ((px - a[0]) * vx + (py - a[1]) * vy) / L2 : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(px - a[0] - vx * t, py - a[1] - vy * t); };
   const wallEdge = (x, y) => WB.some((sg) => segDist(x, y, sg) < 3.5) || EL.some((e) => (e.k === "TOW" || e.k === "BOW") && Math.hypot(e.x - x, e.y - y) < 10);
+  // artificial-turf terraces end at a boulder edge (L6.0 "artificial turf walking zones and boulder edge condition"): where a
+  // turf edge with no surface beside it stands > 8" over the graded ground 1.2' out (a narrow graded gap down to the next
+  // terrace), boulders are set along it rather than leaving a bare soil bevel
+  const bandPads = landPads.filter((p) => p.land === "band");
+  const bandBeyond = (pd, ax, ay, bx, by) => { const mx = (ax + bx) / 2, my = (ay + by) / 2, L = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / L, ny = (bx - ax) / L;
+    for (const sg of [1, -1]) { const px = mx + nx * sg * 1.2, py = my + ny * sg * 1.2; if (!ringsIn(pd.rings, px, py) && bandPads.some((q) => ringsIn(q.rings, px, py))) return true; } return false; };
+  const turfDrop = (pd, a, b, o) => { if (pd.land !== "turf") return false; for (const p of [a, b, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]]) if (pd.z(...p) - ground(p[0] + o[0] * 1.2, p[1] + o[1] * 1.2) > 0.7) return true; return false; };
+  // the same test the wall pass below makes for a turf edge: does it get a pancake-boulder edge? (its skirt is then left out)
+  const turfBoulders = (pd, a, b, o) => {
+    const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], out = (p) => [p[0] + o[0] * 1.2, p[1] + o[1] * 1.2], nb = pads.find((q) => q !== pd && ringsIn(q.rings, ...out(m)));
+    if (nb) return pd.z(...a) - nb.z(...out(a)) >= (nb.slope ? 0.7 : 0.6) || pd.z(...b) - nb.z(...out(b)) >= (nb.slope ? 0.7 : 0.6);
+    return (wallEdge(...m) || turfDrop(pd, a, b, o)) && (pd.z(...a) - ground(...out(a)) >= 0.7 || pd.z(...b) - ground(...out(b)) >= 0.7); };
   const pads = [
     ...slabPolys.map((p) => ({ poly: p, z: () => -0.15, wall: "stone", slab: true })),
     { poly: model.site.deck, z: () => (model.site.pool.deck ?? -0.15), wall: "stone" },
@@ -1911,14 +1923,14 @@ export function buildHouse(model, opts = {}) {
   // regions that span a grade change (pancake-boulder wall bands, planted banks) take a level field between their
   // high and low neighbours; boulder bands finish a course above the upper terrace (the boulder edge / curb, L4.0)
   { const tg = landPads.filter((p) => p.slope);
-    if (tg.length) { const fld = LSX.slopeField(tg, pads.filter((p) => !p.slope), natural); for (const p of tg) p.z = p.land === "band" ? (x, y) => fld.z(x, y) + 0.5 * fld.lip(x, y) : (x, y) => fld.z(x, y); } }
+    if (tg.length) { const fld = LSX.slopeField(tg, pads.filter((p) => !p.slope), natural); for (const p of tg) { p.zg = (x, y) => fld.z(x, y); p.z = p.land === "band" ? (x, y) => fld.z(x, y) + 0.5 * fld.lip(x, y) : p.zg; } } }
   // fine ground grid around the house (2 ft): pad levels, cut slopes, natural grade
   const tG0 = performance.now();
   const FG = { x0: -290, y0: -215, s: 2, nx: 266, ny: 216 }, CUT = 56;
   const GZ = new Float32Array(FG.nx * FG.ny);
   let PADM = null; // pad level per fine node (NaN off pads): the terrain mesh stays at 2 ft wherever a pad is near
   {
-    const N = FG.nx * FG.ny, padZ = (PADM = new Float32Array(N).fill(NaN)), padL = new Uint8Array(N), oLand = new Uint8Array(N), dOut = new Float32Array(N).fill(1e9), zOut = new Float32Array(N), dIn = new Float32Array(N).fill(1e9);
+    const N = FG.nx * FG.ny, padZ = (PADM = new Float32Array(N).fill(NaN)), padL = new Uint8Array(N), padB = new Float32Array(N).fill(NaN), oLand = new Uint8Array(N), dOut = new Float32Array(N).fill(1e9), zOut = new Float32Array(N), dIn = new Float32Array(N).fill(1e9);
     const FILL = 2.0, dFill = new Float32Array(N).fill(1e9), zFill = new Float32Array(N).fill(-1e9); // 2:1 fill slopes off landscape pads
     const cx = (i) => FG.x0 + i * FG.s, cy = (j) => FG.y0 + j * FG.s;
     const segD = (px, py, ax, ay, bx, by) => { const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy; let t = L2 ? ((px - ax) * vx + (py - ay) * vy) / L2 : 0; t = Math.max(0, Math.min(1, t)); return [Math.hypot(px - ax - vx * t, py - ay - vy * t), ax + vx * t, ay + vy * t]; };
@@ -1933,7 +1945,7 @@ export function buildHouse(model, opts = {}) {
         X.sort((p, q) => p - q);
         for (let t = 0; t + 1 < X.length; t += 2) {
           const i0 = Math.max(0, Math.ceil((X[t] - FG.x0) / FG.s)), i1 = Math.min(FG.nx - 1, Math.floor((X[t + 1] - FG.x0) / FG.s));
-          for (let i = i0; i <= i1; i++) { const k = j * FG.nx + i; inside[k] = 1; const z = pd.z(cx(i), y); if (isNaN(padZ[k]) || z < padZ[k]) { padZ[k] = z; padL[k] = pd.land ? 1 : 0; } }
+          for (let i = i0; i <= i1; i++) { const k = j * FG.nx + i; inside[k] = 1; const z = pd.z(cx(i), y); if (isNaN(padZ[k]) || z < padZ[k]) { padZ[k] = z; padL[k] = pd.land ? 1 : 0; padB[k] = pd.land === "band" ? pd.zg(cx(i), y) : pd.slope ? -1e9 : NaN; } }
         }
       }
       for (const rg of pd.rings) for (let e = 0, f = rg.length - 1; e < rg.length; f = e++) { // edge-centric distances within CUT
@@ -1941,7 +1953,9 @@ export function buildHouse(model, opts = {}) {
         const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - CUT - FG.x0) / FG.s)), i1 = Math.min(FG.nx - 1, Math.ceil((Math.max(ax, bx) + CUT - FG.x0) / FG.s));
         const j0b = Math.max(0, Math.floor((Math.min(ay, by) - CUT - FG.y0) / FG.s)), j1b = Math.min(FG.ny - 1, Math.ceil((Math.max(ay, by) + CUT - FG.y0) / FG.s));
         let zEdge = null;
-        const slopeEdge = pd.land && pd.wall !== "block" && !wallEdge((ax + bx) / 2, (ay + by) / 2);
+        // no 2:1 fill off a boulder band or across one: the band is the retaining wall, and the grade beyond it stays at
+        // the existing ground its bottom-of-wall callouts give (L4.0 detail 3: the last wall steps down to existing grade)
+        const slopeEdge = pd.land && pd.wall !== "block" && pd.land !== "band" && !wallEdge((ax + bx) / 2, (ay + by) / 2) && !bandBeyond(pd, ax, ay, bx, by);
         for (let j = j0b; j <= j1b; j++) for (let i = i0; i <= i1; i++) {
           const k = j * FG.nx + i, [d, qx, qy] = segD(cx(i), cy(j), ax, ay, bx, by);
           if (d > CUT) continue;
@@ -1957,7 +1971,7 @@ export function buildHouse(model, opts = {}) {
       const k = j * FG.nx + i, nat = natural(cx(i), cy(j));
       // landscape pads are graded to their level (fill brought up / cut down under the finish), so the rough grade is clean
       // on its own (Foundation stage, landscape hidden); under a slab / deck the fill drops inside the edge (stem walls)
-      if (!isNaN(padZ[k])) { const pz = padZ[k] - 0.3; GZ[k] = padL[k] ? pz : nat < pz && dIn[k] < 3.0 ? nat : Math.min(nat, pz); continue; }
+      if (!isNaN(padZ[k])) { const pz = padZ[k] - 0.3; if (padB[k] > -1e8) { GZ[k] = padB[k] - 0.1; continue; } /* boulder band: the graded bank its stones sit in is the ground you see */ GZ[k] = padL[k] ? pz : nat < pz && dIn[k] < 3.0 ? nat : Math.min(nat, pz); continue; }
       const cOff = oLand[k] ? 0.06 : 0.25; // a landscape surface meets its cut slope at its own level (no ditch along the edge)
       if (dOut[k] < 16 && nat > zOut[k] - cOff) { const t = dOut[k] / 16, sm = t * t * (3 - 2 * t); GZ[k] = zOut[k] - cOff + (nat - zOut[k] + cOff) * sm; continue; }
       GZ[k] = Math.max(nat, zFill[k]);
@@ -1986,12 +2000,27 @@ export function buildHouse(model, opts = {}) {
         // only a true gap (pads on opposite sides); beside a single pad's open edge the graded shoulder stays at its level
         const hit = (di, dj) => !isNaN(padZ[k + dj * FG.nx + di]) || !isNaN(padZ[k + 2 * (dj * FG.nx + di)]);
         if (!(hit(1, 0) && hit(-1, 0)) && !(hit(0, 1) && hit(0, -1)) && !(hit(1, 1) && hit(-1, -1)) && !(hit(1, -1) && hit(-1, 1))) continue;
+        // a gap between two landscape surfaces at different levels (terrace to terrace / bed) is graded as a bank from
+        // one edge to the other along its shortest crossing, not dug down to the lower one (no raw soil face at the upper edge)
+        let bank = null, span = 1e9;
+        for (const [di, dj] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
+          let sa = 0, sb = 0, ka = -1, kb = -1;
+          for (let s = 1; s <= 4 && ka < 0; s++) { const kk = k + (dj * FG.nx + di) * s; if (!isNaN(padZ[kk])) { ka = kk; sa = s; } }
+          for (let s = 1; s <= 4 && kb < 0; s++) { const kk = k - (dj * FG.nx + di) * s; if (!isNaN(padZ[kk])) { kb = kk; sb = s; } }
+          if (ka < 0 || kb < 0 || !padL[ka] || !padL[kb]) continue;
+          const L = (sa + sb) * Math.hypot(di, dj); if (L >= span) continue;
+          span = L; bank = padZ[kb] + (padZ[ka] - padZ[kb]) * (sb / (sa + sb));
+        }
+        if (bank != null && Math.abs(bank - mn) > 0.3) { GZ[k] = bank - 0.12; continue; }
         if (mn < Infinity) GZ[k] = Math.min(G1[k], mn - 0.3);
       } }
     // under a pad the ground tucks below the lowest neighbouring level, so it never pokes up at a step between pads
     const G0 = GZ.slice();
     for (let j = 1; j < FG.ny - 1; j++) for (let i = 1; i < FG.nx - 1; i++) {
       const k = j * FG.nx + i; if (isNaN(padZ[k])) continue;
+      if (!isNaN(padB[k])) { // graded banks / boulder bands already meet the surfaces beside them; a band's face still runs down to open ground below it
+        if (padB[k] > -1e8) for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const kk = k + dj * FG.nx + di; if (isNaN(padZ[kk]) && G0[kk] < GZ[k]) GZ[k] = G0[kk]; }
+        continue; }
       let mn = G0[k]; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) mn = Math.min(mn, G0[k + dj * FG.nx + di]);
       GZ[k] = mn;
     }
@@ -2111,7 +2140,7 @@ export function buildHouse(model, opts = {}) {
       landAt: (x, y) => landPads.find((pd) => ringsIn(pd.rings, x, y)) || null,
       landPads, farZ: G.site.userData.farZ,
       blockRects: [[-77.2, -51.7, -69.3, -36.8], [-69.3, -51.7, -67.9, -50.9], [-69.3, -37.6, -67.9, -36.8]] }; // pool-equipment pad + its 5' screen walls (site equipment below)
-    G.landscape.userData.q = { landAt: lctx.landAt, surfZ: lctx.surfZ, ground, landPads }; // site queries (QC tools)
+    G.landscape.userData.q = { landAt: lctx.landAt, surfZ: lctx.surfZ, ground, natural, landPads }; // site queries (QC tools)
     if (LS) {
       const MAT = { drive: [M.drive, "Concrete driveway + motor court (Strata L1.0 layout)", "driveSF"], meadow: [SM.meadow, "Prairie / meadow planting · circle-drive island, hydromulch mix 1 (L5.1)", "landMeadowSF"], paving: [SM.paving, "Sawn limestone paving · entry walk + motor-court landing (L5.1, L6.0)", "landPaveSF"],
         turf: [M.turf, "Artificial turf walking zones · rear terraces (L5.2)", "landTurfSF"], putting: [M.putting, "Putting green (L5.2)", "landPuttSF"], mulch: [M.mulch, "Planting bed · Texas native hardwood mulch with shrubs/perennials (L5.x)", "landBedSF"], lawn: [M.lawn, "Zoysia lawn (L5.2)", "landLawnSF"],
@@ -2121,6 +2150,7 @@ export function buildHouse(model, opts = {}) {
       // edge of every landscape surface down into the grade beside it, so no surface floats on a dark slit where the graded
       // ground meets it a few inches lower: hard surfaces get their vertical slab edge (set 1" in, behind any wall face at
       // the edge); beds, turf and lawn roll down to grade over a short bevel; raised-bed curbs need neither
+      // (a turf terrace edge over a drop into open grade gets the plan's boulder edge instead, built with the walls below)
       for (const pd of landPads) {
         const k = pd.land; if (!MAT[k] || pd.wall === "block") continue; const lift = k === "drive" ? 0.02 : 0.05, sk = new Buf(), hard = k === "drive" || k === "paving" || k === "gravel";
         for (const rg of pd.rings) for (let e = 0, f = rg.length - 1; e < rg.length; f = e++) {
@@ -2132,6 +2162,7 @@ export function buildHouse(model, opts = {}) {
             const nb = landPads.find((q) => q !== pd && ringsIn(q.rings, pm[0], pm[1]));
             const t0 = pd.z(...p0) + lift, t1 = pd.z(...p1) + lift;
             if (nb && nb.z(...pm) + 0.04 >= Math.min(t0, t1) - 0.02) continue; // abuts a surface at the same level or higher
+            if (k === "turf" && turfBoulders(pd, p0, p1, o)) continue; // boulder edge here (built with the walls below)
             const s0 = p0[0] * ux + p0[1] * uy, s1 = p1[0] * ux + p1[1] * uy;
             if (hard) {
               const b0 = Math.min(ground(p0[0] + o[0] * 0.5, p0[1] + o[1] * 0.5), ground(...p0)) - 0.15, b1 = Math.min(ground(p1[0] + o[0] * 0.5, p1[1] + o[1] * 0.5), ground(...p1)) - 0.15;
@@ -2140,7 +2171,7 @@ export function buildHouse(model, opts = {}) {
               sk.quad(P(...q0, b0), P(...q1, b1), P(...q1, t1), P(...q0, t0), [s0, b0], [s1, b1], [s1, t1], [s0, t0], V3(o[0], 0, o[1]));
             } else {
               const g0 = ground(...p0), g1 = ground(...p1); if (t0 - g0 < 0.06 && t1 - g1 < 0.06) continue;
-              const w0 = Math.min(1.6, 0.35 + (t0 - g0) * 1.4), w1 = Math.min(1.6, 0.35 + (t1 - g1) * 1.4), e0 = [p0[0] + o[0] * w0, p0[1] + o[1] * w0], e1 = [p1[0] + o[0] * w1, p1[1] + o[1] * w1];
+              const w0 = Math.min(2.4, 0.45 + (t0 - g0) * 2), w1 = Math.min(2.4, 0.45 + (t1 - g1) * 2), /* a 2:1 roll-off, not a raw face */ e0 = [p0[0] + o[0] * w0, p0[1] + o[1] * w0], e1 = [p1[0] + o[0] * w1, p1[1] + o[1] * w1];
               const b0 = ground(...e0) - 0.15, b1 = ground(...e1) - 0.15; // toe tucked under the grade: a clean line where they meet
               sk.quad(P(...e0, b0), P(...e1, b1), P(...p1, t1), P(...p0, t0), e0, e1, p1, p0, V3(o[0] * 0.5, 0.85, o[1] * 0.5));
             }
@@ -2264,10 +2295,11 @@ export function buildHouse(model, opts = {}) {
           const za = pd.z(...a), zb = pd.z(...b);
           let ga, gb;
           const curb = pd.wall === "block"; // a raised-bed curb runs all round, even where the next pad is only a little lower
-          if (nb && nb.slope && !curb) continue; // boulder bands / planted banks take up the grade change themselves
+          if (nb && nb.slope && !curb && !(pd.land === "turf" && turfBoulders(pd, a, b, o))) continue; // boulder bands / planted banks take up the grade change themselves (unless a turf edge still stands over them)
+          if (nb && nb.slope && !curb) { ga = nb.z(...outside(a)); gb = nb.z(...outside(b)); } else
           if (nb && !(nb.slope && curb)) { ga = nb.z(...outside(a)); gb = nb.z(...outside(b)); if (curb ? ga > za + 0.3 || gb > zb + 0.3 : za - ga < 0.6 && zb - gb < 0.6) continue; } // a lower pad next door: wall down to it
           else {
-            if (pd.land && pd.wall !== "block" && !wallEdge(...m)) continue; // graded slope here, no wall on the plan
+            if (pd.land && pd.wall !== "block" && !wallEdge(...m) && !turfDrop(pd, a, b, o)) continue; // graded slope here, no wall on the plan
             ga = pd.land ? ground(...outside(a)) : Math.min(natural(...outside(a)), ground(...outside(a))); gb = pd.land ? ground(...outside(b)) : Math.min(natural(...outside(b)), ground(...outside(b)));
             if (za - ga < (pd.wall === "block" ? -0.2 : 0.7) && zb - gb < (pd.wall === "block" ? -0.2 : 0.7)) continue;
           }
@@ -2276,12 +2308,12 @@ export function buildHouse(model, opts = {}) {
             bedw.quad(P(a[0], a[1], footA(a, o, Math.min(ga, za))), P(b[0], b[1], footA(b, o, Math.min(gb, zb))), P(b[0], b[1], zb2), P(a[0], a[1], za2), [s0, ga], [s1, gb], [s1, zb2], [s0, za2], V3(o[0], 0, o[1]));
             bedw.quad(P(a[0], a[1], za2), P(b[0], b[1], zb2), P(ib[0], ib[1], zb2), P(ia[0], ia[1], za2), [a[0], a[1]], [b[0], b[1]], [ib[0], ib[1]], [ia[0], ia[1]], V3(0, 1, 0));
             bedw.quad(P(ia[0], ia[1], za - 0.1), P(ib[0], ib[1], zb - 0.1), P(ib[0], ib[1], zb2), P(ia[0], ia[1], za2), [s0, za], [s1, zb], [s1, zb2], [s0, za2], V3(-o[0], 0, -o[1]));
-            Q.landWallSF = (Q.landWallSF || 0) + (L / n) * Math.max(0, (za - ga + zb - gb) / 2 + 0.25);
+            Q.landWallSF = (Q.landWallSF || 0) + (L / n) * Math.max(0, (za - ga + zb - gb) / 2 + 0.25); Q.bedCurbSF = (Q.bedCurbSF || 0) + (L / n) * Math.max(0, (za - ga + zb - gb) / 2 + 0.25);
             continue;
           }
           const inDeck = m[0] > -24 && m[0] < 58.5 && m[1] > -53.5 && m[1] < -23; // pool-terrace retaining face: sawn limestone block (L5.2)
           const buf = pd.wall === "stone" ? (inDeck ? dkw : pl2) : pd.wall === "boulder" ? bw : m[0] < -108 && m[1] > 10 && m[1] < 85 ? blk : rw, s0 = a[0] * ux + a[1] * uy, s1 = s0 + L / n; // detached-garage pad: limestone block (L5.1)
-          if (pd.wall === "boulder") Q.landWallSF = (Q.landWallSF || 0) + (L / n) * Math.max(0, (za - ga + zb - gb) / 2);
+          if (pd.wall === "boulder") { const f = (L / n) * Math.max(0, (za - ga + zb - gb) / 2); Q.landWallSF = (Q.landWallSF || 0) + f; Q.edgeWallSF = (Q.edgeWallSF || 0) + f; }
           if (pd.wall === "boulder") { bSegs.push([a, b, za, zb, ga, gb, o]); continue; } // dry-stacked pancake boulders, built in landscape.js
           if (pd.wall === "stone") Q.plinthSF += (L / n) * Math.max(0, (za - ga + zb - gb) / 2);
           if (pd.slab) continue; // house slab: its stem wall + stone skirt follow the grade all round (built above)

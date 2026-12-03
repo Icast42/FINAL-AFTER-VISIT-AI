@@ -263,12 +263,27 @@ export function slopeField(targets, others, natural, cellFt = 2) {
     // distances to the cell beside each side, so the field reaches each side's level at its edge (no step down at the toe)
     const da = Math.max(0, dHi - cellFt), db = Math.max(0, dLo - cellFt), t = da + db > 1e-6 ? da / (da + db) : 0.5; F[k] = zHi + (zLo - zHi) * Math.pow(t, 1.3); lip[k] = 1 - t;
   }
-  // light smoothing inside the regions
-  const G = F.slice();
-  for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) { const k = j * nx + i; if (own[k] < 0) continue; let s = 0, n = 0; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const kk = k + dj * nx + di; if (own[kk] >= 0 && !isNaN(F[kk])) { s += F[kk]; n++; } } G[k] = s / n; }
+  // the graded surface itself: a membrane (Laplace) solve held at the level of every surface it meets, so a bank always
+  // starts at the terrace / green / bed edge above it and lands on the one below (no raw step at either edge), and a bed
+  // that lies inside one terrace is simply level with it. Along open edges (nothing built beside it) the surface runs
+  // out level and the site fill grades away from it (2:1 after the shoulder, house.js). The old distance blend is the
+  // starting guess; the membrane spreads each drop across the whole width of the bank instead of piling it at one edge.
+  const G = F.slice(), fix = new Float32Array(N).fill(NaN);
+  for (let k = 0; k < N; k++) if (own[k] < 0 && !isNaN(oz[k])) { fix[k] = oz[k]; G[k] = oz[k]; }
+  const nb4 = [1, -1, nx, -nx];
+  for (let it = 0; it < 600; it++) {
+    let dmax = 0;
+    for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
+      const k = j * nx + i; if (own[k] < 0) continue;
+      let s = 0, n = 0; for (const o of nb4) { const kk = k + o; if (own[kk] >= 0) { s += G[kk]; n++; } else if (!isNaN(fix[kk])) { s += fix[kk]; n++; } }
+      if (!n) continue; const nv = G[k] + 1.85 * (s / n - G[k]); dmax = Math.max(dmax, Math.abs(nv - G[k])); G[k] = nv;
+    }
+    if (dmax < 0.002) break;
+  }
   const at = (arr, x, y) => {
     const fx = (x - x0) / cellFt, fy = (y - y0) / cellFt, i = Math.max(0, Math.min(nx - 2, Math.floor(fx))), j = Math.max(0, Math.min(ny - 2, Math.floor(fy))), u = fx - i, v = fy - j;
-    let s = 0, w = 0; for (const [di, dj, ww] of [[0, 0, (1 - u) * (1 - v)], [1, 0, u * (1 - v)], [0, 1, (1 - u) * v], [1, 1, u * v]]) { const kk = (j + dj) * nx + i + di; if (own[kk] >= 0 && !isNaN(arr[kk])) { s += arr[kk] * ww; w += ww; } }
+    const ok = arr === G ? (kk) => own[kk] >= 0 || !isNaN(fix[kk]) : (kk) => own[kk] >= 0; // the field reaches its neighbours' level at the shared edge
+    let s = 0, w = 0; for (const [di, dj, ww] of [[0, 0, (1 - u) * (1 - v)], [1, 0, u * (1 - v)], [0, 1, (1 - u) * v], [1, 1, u * v]]) { const kk = (j + dj) * nx + i + di; if (ok(kk) && !isNaN(arr[kk])) { s += arr[kk] * ww; w += ww; } }
     if (w > 0) return s / w;
     let best = null, bd = 1e9; for (let dj = -2; dj <= 3; dj++) for (let di = -2; di <= 3; di++) { const kk = (j + dj) * nx + i + di; if (kk < 0 || kk >= N || own[kk] < 0) continue; const d = (di - u) ** 2 + (dj - v) ** 2; if (d < bd) { bd = d; best = arr[kk]; } }
     return best ?? natural(x, y);
@@ -436,14 +451,27 @@ export function buildBands(ctx, bandPads, segs = []) {
       const jx = x + (rnd() - 0.5) * 0.7, jy = y + (rnd() - 0.5) * 0.7;
       if (!inBand(pd, jx, jy)) continue;
       const h = pd.z(jx, jy);
-      let lo = h; for (const [dx, dy] of [[S, 0], [-S, 0], [0, S], [0, -S], [S, S], [-S, -S], [S, -S], [-S, S]]) { const xx = jx + dx, yy = jy + dy; lo = Math.min(lo, inBand(pd, xx, yy) ? pd.z(xx, yy) : ground(xx, yy)); }
-      const base = Math.min(lo, ground(jx, jy)) - 0.5; face += Math.max(0, h - lo) * S;
+      let lo = h; for (const [dx, dy] of [[S, 0], [-S, 0], [0, S], [0, -S], [S, S], [-S, -S], [S, -S], [-S, S]]) { const xx = jx + dx, yy = jy + dy; lo = Math.min(lo, inBand(pd, xx, yy) ? pd.z(xx, yy) : Math.max(ground(xx, yy), h - 1.2)); } // a taller drop at the band's open edge is its battered outer face (below)
+      const base = Math.max(Math.min(lo, ground(jx, jy)), h - 1.7) - 0.5; face += Math.max(0, h - lo) * S;
       let c = h; // stack from the top down: big flat stones, smaller toward the top course
       for (let n = 0; c > base && n < 30; n++) {
         const t = 0.7 + rnd() * 0.5, w = (1.25 + rnd() * 0.75) * (n === 0 ? 0.9 : 1.05);
         lists[Math.floor(rnd() * 3)].push([jx + (rnd() - 0.5) * 0.5, c - t * 0.45, jy + (rnd() - 0.5) * 0.5, w, t, w * (0.75 + rnd() * 0.3), rnd() * Math.PI * 2, (rnd() - 0.5) * 0.12]);
         c -= t * 0.82;
       }
+    }
+  }
+  // a band's edge over open, lower ground (the last wall of a flight, L4.0 detail 3 / 4: down to existing grade) is a
+  // continuous battered face along the edge, like the terrace edges below, not a row of separate stacks
+  for (const pd of bandPads) for (const rg of pd.rings) for (let e = 0, f = rg.length - 1; e < rg.length; f = e++) {
+    const [ax, ay] = rg[f], [bx, by] = rg[e], L = Math.hypot(bx - ax, by - ay); if (L < 0.05) continue;
+    const n = Math.max(1, Math.ceil(L / 2)), ux = (bx - ax) / L, uy = (by - ay) / L;
+    for (let k = 0; k < n; k++) {
+      const a = [ax + (bx - ax) * k / n, ay + (by - ay) * k / n], b = [ax + (bx - ax) * (k + 1) / n, ay + (by - ay) * (k + 1) / n], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const o = inBand(pd, m[0] - uy * 0.4, m[1] + ux * 0.4) ? [uy, -ux] : [-uy, ux], out = (p) => [p[0] + o[0] * 1.2, p[1] + o[1] * 1.2];
+      if (ctx.landAt && ctx.landAt(...out(m))) continue; // another surface beside it: the band only spans between the two
+      const za = pd.z(...a), zb = pd.z(...b), ga = ground(...out(a)), gb = ground(...out(b)); if (za - ga < 1.2 && zb - gb < 1.2) continue;
+      segs.push([a, b, za, zb, ga, gb, o]); face += (L / n) * Math.max(0, (za - ga + zb - gb) / 2 - 1.2);
     }
   }
   // retaining edges of terraces / beds that face lower grade: a battered stack, big stones at the base tapering up
@@ -469,7 +497,7 @@ export function buildBands(ctx, bandPads, segs = []) {
     im.castShadow = true; im.receiveShadow = true;
     G.landscape.add(ctx.pick(im, "Limestone pancake boulder retaining wall · dry-stacked, stepping down between terraces (Strata L4.0 details 3-5, L6.0)"));
   });
-  Q.landWallSF = (Q.landWallSF || 0) + face;
+  Q.landWallSF = (Q.landWallSF || 0) + face; Q.bandWallSF = face; // breakdown (QC): pancake-boulder bands
   Q.boulders = lists.reduce((a, l) => a + l.length, 0);
 }
 
