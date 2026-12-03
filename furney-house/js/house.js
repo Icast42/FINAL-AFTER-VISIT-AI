@@ -1215,6 +1215,13 @@ export function buildHouse(model, opts = {}) {
           }
         }
       }
+      // skirt: the floor runs ~7" on under the walls, so gaps between the extracted room outline and the wall line
+      // never show the slab (a 0.005' drop keeps the room's own floor on top where skirts overlap a neighbour)
+      for (const sk of r.skirt || []) {
+        const tt = THREE.ShapeUtils.triangulateShape(sk.ext.map(([x, y]) => new THREE.Vector2(x, y)), sk.holes.map((h) => h.map(([x, y]) => new THREE.Vector2(x, y))));
+        const pts = [...sk.ext, ...sk.holes.flat()];
+        for (const [i0, i1, i2] of tt) for (const [A2, B2_, C2] of r.lvl === 2 ? outsideHoles(pts[i0], pts[i1], pts[i2]) : [[pts[i0], pts[i1], pts[i2]]]) buf.tri(P(A2[0], A2[1], base + 0.025), P(B2_[0], B2_[1], base + 0.025), P(C2[0], C2[1], base + 0.025), A2, B2_, C2, V3(0, 1, 0));
+      }
       const a = polyArea(r.poly);
       if (r.finish === "wood") Q.woodFloorSF += a; else if (r.finish === "tile") Q.tileFloorSF += a; else Q.concFloorSF += a;
       if (!r.vaulted) { Q.ceilingSF += a; if (r.woodClg) Q.woodCeilSF += a; }
