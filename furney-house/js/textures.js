@@ -631,15 +631,15 @@ export function macro(mat, { scale = 18, amt = 0.12, tint = [0, 0, 0], scale2 = 
 }
 // Glass: reflections add opacity (a reflection on glass is not see-through), so the sky and surroundings show on the
 // panes at grazing angles while the glass stays clear looking straight through. `boost` scales the reflected light.
-export function glassify(mat, { boost = 2.4, k = 1.4 } = {}) {
+export function glassify(mat, { boost = 2.4, k = 1.4, cap = 1.0 } = {}) {
   const uB = { value: boost }, uA = { value: k };
   mat.userData.refl = { uB, uA, boost, k }; // X-ray fades the reflections with the glass
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uReflBoost = uB; sh.uniforms.uReflAlpha = uA;
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uReflBoost;\nuniform float uReflAlpha;")
-      .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.indirectSpecular *= uReflBoost;")
+      .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.indirectSpecular = min(reflectedLight.indirectSpecular * uReflBoost, vec3(" + cap.toFixed(3) + "));")
       .replace("#include <opaque_fragment>", "diffuseColor.a = clamp(diffuseColor.a + dot(reflectedLight.indirectSpecular + reflectedLight.directSpecular, vec3(0.299, 0.587, 0.114)) * uReflAlpha, 0.0, 0.97);\n#include <opaque_fragment>");
   };
-  mat.customProgramCacheKey = () => "glassify";
+  mat.customProgramCacheKey = () => "glassify" + cap;
   return mat;
 }

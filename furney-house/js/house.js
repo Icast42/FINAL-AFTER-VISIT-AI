@@ -150,7 +150,7 @@ function makeMaterials() {
     lantern: std({ color: 0x1a1b1d, roughness: 0.5, metalness: 0.6 }),
     lanternGlass: std({ color: 0xfff1d0, emissive: 0xffc870, emissiveIntensity: 0.9, roughness: 0.3 }),
     // clear low-iron glass: nearly transparent head-on, reflective (sky, trees, house) at grazing angles
-    glass: TX.glassify(new THREE.MeshPhysicalMaterial({ color: 0xe3ecee, roughness: 0.02, metalness: 0.0, reflectivity: 0.6, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false }), { boost: 2.6, k: 1.6 }),
+    glass: TX.glassify(new THREE.MeshPhysicalMaterial({ color: 0x3a4a50, roughness: 0.02, metalness: 0.0, reflectivity: 0.5, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }), { boost: 1.0, k: 0.7, cap: 0.55 }),
     frost: std({ color: 0xc9d3d9, roughness: 0.35, metalness: 0.2, transparent: true, opacity: 0.75 }),
     door: pbr(TX.doorWoodSet(), {}, 0.7),
     doorPaint: std({ color: 0xf1eee8, roughness: 0.5 }),
