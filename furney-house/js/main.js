@@ -1228,8 +1228,8 @@ async function boot() {
   const reflOf = (m) => { for (const [k, v] of Object.entries(REFL)) if (H.M[k] === m) return v; return null; };
   const envK = (m) => reflOf(m) ?? (m.metalness > 0.3 ? 0.5 : m.transparent ? 0.45 : 0.13);
   for (const m of Object.values(H.M)) if (m.isMeshStandardMaterial) m.envMapIntensity = envK(m);
-  scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m && m.isMeshStandardMaterial && !Object.values(H.M).includes(m)) m.envMapIntensity = envK(m); });
-  scene.add(H.root);
+  scene.add(H.root); // add first, so the traverse below reaches every material built outside H.M (landscape, fixtures)
+  scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m && m.isMeshStandardMaterial && !Object.values(H.M).includes(m) && m.userData.envK == null) m.envMapIntensity = envK(m); });
   // clipping on everything except terrain & trees
   const skip = new Set([H.M.grass, H.M.leaf, H.M.trunk]);
   H.root.traverse((o) => {

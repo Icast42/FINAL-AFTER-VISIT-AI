@@ -1753,7 +1753,7 @@ export function buildHouse(model, opts = {}) {
     // site/landscape materials made here (clones, site palette) get a measured sky share (a little above the 0.13 main.js gives H.M: the site palette is tuned for it); its
     // scene pass runs before the house is added to the scene, so these would otherwise keep envMapIntensity 1 and wash out
     const own = new Set(Object.values(M));
-    for (const g of [G.site, G.landscape]) g.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m && m.isMeshStandardMaterial && !own.has(m)) m.envMapIntensity = m.metalness > 0.3 ? 0.5 : m.transparent ? 0.45 : 0.35; });
+    for (const g of [G.site, G.landscape]) g.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m && m.isMeshStandardMaterial && !own.has(m)) { m.envMapIntensity = m.metalness > 0.3 ? 0.5 : m.transparent ? 0.45 : 0.35; m.userData.envK = m.envMapIntensity; } });
   }
 
   mark("site");
@@ -1768,12 +1768,12 @@ export function buildHouse(model, opts = {}) {
       boxFaces(scr, scr, scr, scr, cx, cy, u, L, 0.67, zlo - 0.4, zsum + h, null, true, scr);
       Q.screenWallLF = (Q.screenWallLF || 0) + L;
     };
-    const pad = (x, y, w, d, t = 0.33) => { let z = -1e9; for (const [i, j] of [[0, 0], [-1, -1], [-1, 1], [1, -1], [1, 1]]) z = Math.max(z, eqZ(x + i * w / 2, y + j * d / 2)); boxFaces(padB, padB, padB, padB, x, y, [1, 0], w, d, z - 0.25, z + t, null, true, padB); return z + t; };
+    const pad = (x, y, w, d, t = 0.33) => { let z = -1e9, lo = 1e9; for (const [i, j] of [[0, 0], [-1, -1], [-1, 1], [1, -1], [1, 1]]) { const g = eqZ(x + i * w / 2, y + j * d / 2); z = Math.max(z, g); lo = Math.min(lo, g); } boxFaces(padB, padB, padB, padB, x, y, [1, 0], w, d, lo - 0.4, z + t, null, true, padB); return z + t; }; // a pad on a slope stands on a formed concrete base down to grade
     const dark = new THREE.MeshStandardMaterial({ color: 0x2b2e31, roughness: 0.7, metalness: 0.4 });
     const add = (geo, mat, x, z, y, label, ry = 0) => { const mm = new THREE.Mesh(geo, mat); mm.position.set(x, z, y); mm.rotation.y = ry; mm.castShadow = true; mm.receiveShadow = true; G.exterior.add(pick(mm, label)); return mm; };
     // condensers: louvered coil box, corner posts, top with fan guard
     model.hvac.condensers.forEach(([x, y], i) => {
-      const z = pad(x, y, 4.0, 4.0), lab = `A/C condenser ${i + 1} · heat pump on 4" concrete pad (sheet 3; unit size assumed)`;
+      const z = pad(x, y, 3.6, 3.6), lab = `A/C condenser ${i + 1} · heat pump on 4" concrete pad (sheet 3; unit size assumed)`;
       add(new THREE.BoxGeometry(2.8, 2.9, 2.8), dark, x, z + 1.6, y, lab);
       for (const [dx, dy] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) add(new THREE.BoxGeometry(0.22, 3.0, 0.22), M.unit, x + dx * 1.42, z + 1.6, y + dy * 1.42, lab);
       add(new THREE.BoxGeometry(3.06, 0.22, 3.06), M.unit, x, z + 3.18, y, lab);
@@ -1781,7 +1781,7 @@ export function buildHouse(model, opts = {}) {
       add(new THREE.CylinderGeometry(1.15, 1.15, 0.08, 28), dark, x, z + 3.3, y, lab);
       add(new THREE.CylinderGeometry(0.35, 0.35, 0.16, 16), M.unit, x, z + 3.36, y, lab);
     });
-    screenWall(-74.6, 4.5, -68.9, 4.5, 4, "west A/C"); screenWall(-74.6, 21.9, -68.9, 21.9, 4, "west A/C");
+    // west A/C: the freestanding limestone utility screen wall is built with the landscape (L5.1), not here
     screenWall(64.4, 27.6, 70.8, 27.6, 4, "east A/C");
     // pool equipment pad (sheet 3: x -76.6..-69.5) between two 5' stone screen walls; equipment by the pool contractor
     {
@@ -1813,10 +1813,10 @@ export function buildHouse(model, opts = {}) {
       add(new THREE.BoxGeometry(2.2, 0.33, 2.2), M.conc, -170.1, gw + 0.1, 88.3, "Water well · wellhead on pad (sheet 2)");
       add(new THREE.CylinderGeometry(0.28, 0.28, 1.6, 16), M.unit, -170.1, gw + 1.0, 88.3, "Water well · wellhead on pad (sheet 2)");
       add(new THREE.CylinderGeometry(0.36, 0.36, 0.22, 16), dark, -170.1, gw + 1.85, 88.3, "Water well · wellhead on pad (sheet 2)");
-      const gc = eqZ(-189.3, 105.5), cl = "Rainwater cistern · ≈11' dia. (sheet 2; capacity not given)";
-      add(new THREE.CylinderGeometry(5.4, 5.4, 9.0, 40, 1, false), new THREE.MeshStandardMaterial({ color: 0x9aa09c, roughness: 0.35, metalness: 0.6 }), -189.3, gc + 4.5, 105.5, cl);
-      add(new THREE.ConeGeometry(5.6, 1.4, 40), new THREE.MeshStandardMaterial({ color: 0x8e9490, roughness: 0.35, metalness: 0.6 }), -189.3, gc + 9.7, 105.5, cl);
-      add(new THREE.CylinderGeometry(6.0, 6.0, 0.4, 40), M.conc, -189.3, gc + 0.1, 105.5, cl);
+      const gc = eqZ(-200.0, 103.0), cl = "Rainwater cistern · ≈11' dia. (sheet 2; located per landscape L1.0/L2.0; capacity not given)";
+      add(new THREE.CylinderGeometry(5.4, 5.4, 9.0, 40, 1, false), new THREE.MeshStandardMaterial({ color: 0x9aa09c, roughness: 0.35, metalness: 0.6 }), -200.0, gc + 4.5, 103.0, cl);
+      add(new THREE.ConeGeometry(5.6, 1.4, 40), new THREE.MeshStandardMaterial({ color: 0x8e9490, roughness: 0.35, metalness: 0.6 }), -200.0, gc + 9.7, 103.0, cl);
+      add(new THREE.CylinderGeometry(6.0, 6.0, 0.4, 40), M.conc, -200.0, gc + 0.1, 103.0, cl);
     }
     addMesh(G.exterior, scr.geo(), M.stone, "Stone screen wall · 4' at A/C, 5' at pool equipment (sheet 3)");
     addMesh(G.exterior, padB.geo(), M.conc, "Concrete equipment pad · 4\" (sheet 3)");
