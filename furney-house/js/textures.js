@@ -1,191 +1,536 @@
-// Procedural material textures drawn on canvas (no image downloads).
+// Procedural PBR material textures drawn on canvas (no image downloads).
 // Every texture is tiled in WORLD FEET: geometry UVs are written in feet and each texture
 // declares how many feet one tile covers (tex.userData.ft).
+// The surface sets (stone, wood, tile, ...) return { map, normalMap, roughnessMap, aoMap }: a colour map in sRGB and a
+// height-derived tangent-space normal map plus a packed AO (R) / roughness (G) map, so mortar joints, board seams,
+// grout and tile butts catch the light. `macro()` adds a world-space low-frequency tone variation in the shader so a
+// tiled texture does not read as a repeating pattern across a whole facade or lawn.
 import * as THREE from "three";
 
+const MOBILE = typeof matchMedia !== "undefined" && (matchMedia("(max-width: 980px)").matches || /iPhone|Android/i.test(navigator.userAgent || ""));
+const RES = (n) => (MOBILE ? Math.max(128, n >> 1) : n);
+
 function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
-function canvas(w, h) { const c = document.createElement("canvas"); c.width = w; c.height = h; return [c, c.getContext("2d")]; }
+function canvas(w, h) { const c = document.createElement("canvas"); c.width = w; c.height = h; return [c, c.getContext("2d", { willReadFrequently: true })]; }
 const shade = (hex, f) => {
   const n = parseInt(hex.slice(1), 16); let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
   r = Math.max(0, Math.min(255, Math.round(r * f))); g = Math.max(0, Math.min(255, Math.round(g * f))); b = Math.max(0, Math.min(255, Math.round(b * f)));
   return `rgb(${r},${g},${b})`;
 };
-function noise(ctx, w, h, amt, rnd, alpha = 0.08) {
-  const img = ctx.getImageData(0, 0, w, h), d = img.data;
-  for (let i = 0; i < d.length; i += 4) { const n = (rnd() - 0.5) * amt; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
-  ctx.putImageData(img, 0, 0);
+const hex3 = (hex) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const smooth = (t) => t * t * (3 - 2 * t);
+
+/* ───────── tileable value-noise fields ───────── */
+const FIELDS = new Map();
+// fbm value noise on an N×N torus, values ~[0,1]
+function field(seed, N = 256, oct = 6, base = 4) {
+  const key = `${seed}:${N}:${oct}:${base}`;
+  if (FIELDS.has(key)) return FIELDS.get(key);
+  const r = rng(seed * 7919 + 13), F = new Float32Array(N * N);
+  let amp = 1, tot = 0;
+  for (let o = 0; o < oct; o++) {
+    const p = base << o; if (p > N) break;
+    const L = new Float32Array(p * p); for (let i = 0; i < L.length; i++) L[i] = r();
+    const cs = N / p;
+    for (let y = 0; y < N; y++) {
+      const fy = y / cs, j = Math.floor(fy), ty = smooth(fy - j), j0 = (j % p) * p, j1 = ((j + 1) % p) * p;
+      for (let x = 0; x < N; x++) {
+        const fx = x / cs, i = Math.floor(fx), tx = smooth(fx - i), i0 = i % p, i1 = (i + 1) % p;
+        const a = L[j0 + i0] + (L[j0 + i1] - L[j0 + i0]) * tx, b = L[j1 + i0] + (L[j1 + i1] - L[j1 + i0]) * tx;
+        F[y * N + x] += amp * (a + (b - a) * ty);
+      }
+    }
+    tot += amp; amp *= 0.55;
+  }
+  let mn = 1e9, mx = -1e9; for (let i = 0; i < F.length; i++) { if (F[i] < mn) mn = F[i]; if (F[i] > mx) mx = F[i]; }
+  for (let i = 0; i < F.length; i++) F[i] = (F[i] - mn) / (mx - mn || 1);
+  const f = { F, N }; FIELDS.set(key, f); return f;
 }
-function finish(c, ft, aniso = 8) {
+// bilinear, wrapping; u, v in field pixels
+function samp(f, u, v) {
+  const N = f.N, F = f.F;
+  u %= N; if (u < 0) u += N; v %= N; if (v < 0) v += N;
+  const i = u | 0, j = v | 0, tx = u - i, ty = v - j, i1 = (i + 1) % N, j1 = (j + 1) % N;
+  const a = F[j * N + i] + (F[j * N + i1] - F[j * N + i]) * tx, b = F[j1 * N + i] + (F[j1 * N + i1] - F[j1 * N + i]) * tx;
+  return a + (b - a) * ty;
+}
+
+/* ───────── texture packaging ───────── */
+function tex(c, ft, srgb, aniso = 8) {
   const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso;
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   t.userData.ft = ft; t.repeat.set(1 / ft[0], 1 / ft[1]);
   return t;
 }
+// legacy single-map finish (kept for callers that only want a colour map)
+function finish(c, ft, aniso = 8) { return tex(c, ft, true, aniso); }
 
-// Chopped Texas limestone, random ashlar with soft cream mortar (≈ the renderings).
-export function stone() {
-  const W = 1024, H = 1024, ft = [8, 8], ppf = W / ft[0], rnd = rng(7);
-  const [c, x] = canvas(W, H);
-  x.fillStyle = "#cfc6b4"; x.fillRect(0, 0, W, H); // mortar
-  const tones = ["#e4dccb", "#ddd4c1", "#d6ccb8", "#e9e2d3", "#d1c6b0", "#ded6c6", "#cbbfa8"];
+// height (Float32, w×h, wrapping) → tangent-space normal map canvas. Canvas rows run down = −v.
+function normalCanvas(H, w, h, k) {
+  const [c, x] = canvas(w, h), img = x.createImageData(w, h), d = img.data;
+  for (let r = 0; r < h; r++) {
+    const ru = ((r - 1 + h) % h) * w, rd = ((r + 1) % h) * w, rr = r * w;
+    for (let q = 0; q < w; q++) {
+      const ql = (q - 1 + w) % w, qr = (q + 1) % w;
+      let nx = -(H[rr + qr] - H[rr + ql]) * k, ny = (H[rd + q] - H[ru + q]) * k;
+      const il = 1 / Math.sqrt(nx * nx + ny * ny + 1);
+      const o = (rr + q) * 4;
+      d[o] = (nx * il * 0.5 + 0.5) * 255; d[o + 1] = (ny * il * 0.5 + 0.5) * 255; d[o + 2] = (il * 0.5 + 0.5) * 255; d[o + 3] = 255;
+    }
+  }
+  x.putImageData(img, 0, 0); return c;
+}
+// AO (R) + roughness (G) packed, for aoMap + roughnessMap
+function ormCanvas(AO, R, w, h) {
+  const [c, x] = canvas(w, h), img = x.createImageData(w, h), d = img.data;
+  for (let i = 0, o = 0; i < w * h; i++, o += 4) { d[o] = clamp01(AO[i]) * 255; d[o + 1] = clamp01(R[i]) * 255; d[o + 2] = 0; d[o + 3] = 255; }
+  x.putImageData(img, 0, 0); return c;
+}
+function pack(color, Hgt, AO, R, w, h, ft, nk) {
+  const map = tex(color, ft, true), normalMap = tex(normalCanvas(Hgt, w, h, nk), ft, false), orm = tex(ormCanvas(AO, R, w, h), ft, false);
+  return { map, normalMap, roughnessMap: orm, aoMap: orm };
+}
+// read one channel of a canvas as Float32 0..1
+function readF(ctx, w, h, ch = 0) { const d = ctx.getImageData(0, 0, w, h).data, F = new Float32Array(w * h); for (let i = 0; i < F.length; i++) F[i] = d[i * 4 + ch] / 255; return F; }
+// draw a closed path at the 9 wrap positions so shapes crossing a tile edge continue on the other side
+function wrap9(W, H, fn) { for (const dy of [-H, 0, H]) for (const dx of [-W, 0, W]) fn(dx, dy); }
+
+/* ───────── masonry: chopped limestone (mortared) and dry-stacked wall stone ───────── */
+// Random ashlar: 3½"–11" courses, 9"–34" stones, some stones running two courses tall, chopped (jittered) edges,
+// pillowed faces with chopped facets, recessed mortar. One tile is `ft` feet square.
+function masonry({ seed = 7, ft = 10, res = 2048, hres = 1024, courses = [3.5, 5, 5, 7, 7, 9, 11], len = [9, 34], tall = 0.12,
+  tones = ["#e2d8c4", "#dcd1bb", "#d5c8ae", "#e8e0cf", "#cfc1a5", "#ddd3c0", "#c9bb9f", "#d9d2c6", "#c4b89f", "#e5dccb"],
+  mortar = "#c8bea9", joint = 0.42, gapDark = 0, nk = 3.2, rough = 0.9 } = {}) {
+  const W = RES(res), HW = RES(hres), rnd = rng(seed);
+  // layout in inches on an (ft*12)² torus
+  const S = ft * 12, rows = [];
   let y = 0;
-  while (y < H) {
-    const ch = Math.round((0.33 + rnd() * 0.5) * ppf); // 4"–10" course
-    let xx = -Math.round(rnd() * ppf);
-    while (xx < W) {
-      const len = Math.round((0.9 + rnd() * 1.8) * ppf);
-      const sub = rnd() < 0.22 ? 2 : 1;
-      for (let k = 0; k < sub; k++) {
-        const hh = sub === 2 ? Math.floor(ch / 2) : ch, yy = y + k * hh;
-        const g = 3;
-        const base = tones[Math.floor(rnd() * tones.length)];
-        x.fillStyle = base;
-        x.beginPath();
-        const r = 4 + rnd() * 6;
-        x.roundRect(xx + g, yy + g, len - 2 * g, hh - 2 * g, r);
-        x.fill();
-        // chopped face: darker lower edge, highlights, pits
-        const grd = x.createLinearGradient(0, yy, 0, yy + hh);
-        grd.addColorStop(0, "rgba(255,255,255,0.10)"); grd.addColorStop(0.7, "rgba(0,0,0,0)"); grd.addColorStop(1, "rgba(60,45,25,0.16)");
-        x.fillStyle = grd; x.fillRect(xx + g, yy + g, len - 2 * g, hh - 2 * g);
-        for (let p = 0; p < 18; p++) {
-          x.fillStyle = `rgba(${rnd() < 0.5 ? "90,75,50" : "255,250,240"},${0.05 + rnd() * 0.08})`;
-          x.beginPath(); x.arc(xx + g + rnd() * (len - 2 * g), yy + g + rnd() * (hh - 2 * g), 1 + rnd() * 5, 0, Math.PI * 2); x.fill();
-        }
-      }
-      xx += len;
+  while (y < S - 2.5) { let h = courses[Math.floor(rnd() * courses.length)]; if (S - (y + h) < 3) h = S - y; rows.push([y, h]); y += h; }
+  if (y < S) rows[rows.length - 1][1] += S - y;
+  const stones = [], taken = rows.map(() => []);
+  const occ = (k, a, b) => taken[k].some(([p, q]) => a < q && b > p);
+  rows.forEach(([ry, rh], k) => {
+    let x0 = rnd() * S, x = 0;
+    while (x < S - 0.5) {
+      // skip intervals already used by a two-course stone from the row above
+      const blk = taken[k].find(([p, q]) => x0 + x >= p - 0.01 && x0 + x < q - 0.01);
+      if (blk) { x = blk[1] - x0; continue; }
+      let l = len[0] + Math.pow(rnd(), 1.3) * (len[1] - len[0]);
+      const nextBlk = taken[k].filter(([p]) => p > x0 + x).sort((a, b) => a[0] - b[0])[0];
+      if (nextBlk && x0 + x + l > nextBlk[0] - 4) l = nextBlk[0] - (x0 + x);
+      if (x + l > S - 5) l = S - x;
+      if (l < 3) { x += l; continue; }
+      let h = rh;
+      if (k + 1 < rows.length && rnd() < tall && l < 22 && !occ(k + 1, x0 + x, x0 + x + l)) { h = rh + rows[k + 1][1]; taken[k + 1].push([x0 + x, x0 + x + l]); }
+      stones.push({ x: x0 + x, y: ry, w: l, h, tone: tones[Math.floor(rnd() * tones.length)], v: 0.9 + rnd() * 0.17, seed: Math.floor(rnd() * 1e9) });
+      x += l;
     }
-    y += ch;
-  }
-  noise(x, W, H, 22, rnd);
-  return finish(c, ft);
-}
-
-// Vertical cedar-tone siding: 1x8 boards with reveal grooves.
-export function siding() {
-  const W = 512, H = 1024, ft = [4, 8], ppf = W / ft[0], rnd = rng(11);
-  const [c, x] = canvas(W, H);
-  const bw = Math.round(ppf * 8 / 12);
-  for (let b = 0; b * bw < W; b++) {
-    const tone = ["#a98a66", "#b39271", "#a2835f", "#ad8e69", "#9f7f5c"][Math.floor(rnd() * 5)];
-    x.fillStyle = tone; x.fillRect(b * bw, 0, bw, H);
-    for (let g = 0; g < 40; g++) { // grain
-      x.strokeStyle = `rgba(${rnd() < 0.5 ? "70,50,30" : "230,210,180"},${0.06 + rnd() * 0.08})`;
-      x.lineWidth = 1 + rnd() * 1.5;
-      const gx = b * bw + rnd() * bw;
-      x.beginPath(); x.moveTo(gx, 0);
-      for (let yy = 0; yy <= H; yy += 64) x.lineTo(gx + Math.sin(yy * 0.01 + g) * 2.5, yy);
-      x.stroke();
+  });
+  // stone outline: chopped edges (jitter inward), joints of `joint` inches
+  const outline = (s, ppi) => {
+    const r2 = rng(s.seed), j = (joint / 2) * ppi, pts = [];
+    const x0 = s.x * ppi + j, y0 = s.y * ppi + j, x1 = (s.x + s.w) * ppi - j, y1 = (s.y + s.h) * ppi - j;
+    const seg = (ax, ay, bx, by, nx, ny) => {
+      const L = Math.hypot(bx - ax, by - ay), n = Math.max(2, Math.round(L / (2.2 * ppi)));
+      for (let i = 0; i < n; i++) { const t = i / n, a = r2() * joint * 0.9 * ppi; pts.push([ax + (bx - ax) * t + nx * a, ay + (by - ay) * t + ny * a]); }
+    };
+    seg(x0, y0, x1, y0, 0, 1); seg(x1, y0, x1, y1, -1, 0); seg(x1, y1, x0, y1, 0, -1); seg(x0, y1, x0, y0, 1, 0);
+    return pts;
+  };
+  const path = (x, pts, dx, dy) => { x.beginPath(); pts.forEach(([px, py], i) => (i ? x.lineTo(px + dx, py + dy) : x.moveTo(px + dx, py + dy))); x.closePath(); };
+  const facets = (x, s, ppi, dx, dy, colour) => { // chopped planes inside a stone
+    const r2 = rng(s.seed ^ 0x5bd1e995), n = 2 + Math.floor(r2() * 4);
+    for (let i = 0; i < n; i++) {
+      const cx = (s.x + r2() * s.w) * ppi + dx, cy = (s.y + r2() * s.h) * ppi + dy, R = (2 + r2() * Math.min(s.w, s.h) * 0.7) * ppi;
+      x.beginPath(); const k = 3 + Math.floor(r2() * 3), a0 = r2() * 6.28;
+      for (let q = 0; q < k; q++) { const a = a0 + (q / k) * 6.28 + r2() * 0.6, rr = R * (0.6 + r2() * 0.5); q ? x.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * 0.6) : x.moveTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * 0.6); }
+      x.closePath();
+      const v = r2();
+      x.fillStyle = colour ? (v < 0.5 ? `rgba(70,55,35,${0.03 + r2() * 0.05})` : `rgba(255,252,240,${0.04 + r2() * 0.07})`) : (v < 0.5 ? `rgba(0,0,0,${0.08 + r2() * 0.1})` : `rgba(255,255,255,${0.08 + r2() * 0.1})`);
+      x.fill();
     }
-    x.fillStyle = "rgba(35,25,15,0.85)"; x.fillRect(b * bw, 0, 3, H); // groove
-    x.fillStyle = "rgba(255,240,220,0.16)"; x.fillRect(b * bw + 3, 0, 2, H);
+  };
+  // colour
+  const ppiC = W / S, [cc, cx] = canvas(W, W);
+  cx.fillStyle = mortar; cx.fillRect(0, 0, W, W);
+  for (const s of stones) {
+    const pts = outline(s, ppiC);
+    wrap9(W, W, (dx, dy) => {
+      const bx = s.x * ppiC + dx, by = s.y * ppiC + dy;
+      if (bx > W || by > W || bx + s.w * ppiC < 0 || by + s.h * ppiC < 0) return;
+      cx.save(); path(cx, pts, dx, dy); cx.clip();
+      cx.fillStyle = shade(s.tone, s.v); cx.fillRect(bx, by, s.w * ppiC, s.h * ppiC);
+      // weathering: slightly darker lower edge and a light top arris
+      const g = cx.createLinearGradient(0, by, 0, by + s.h * ppiC);
+      g.addColorStop(0, "rgba(255,250,238,0.10)"); g.addColorStop(0.25, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(80,62,38,0.10)");
+      cx.fillStyle = g; cx.fillRect(bx, by, s.w * ppiC, s.h * ppiC);
+      facets(cx, s, ppiC, dx, dy, true);
+      cx.restore();
+    });
   }
-  noise(x, W, H, 14, rnd);
-  return finish(c, ft);
-}
-
-// Flat concrete roof tile, charcoal, 13" exposure courses with staggered joints.
-export function tile() {
-  const W = 512, H = 512, ft = [5, 5], ppf = W / ft[0], rnd = rng(5);
-  const [c, x] = canvas(W, H);
-  x.fillStyle = "#34363a"; x.fillRect(0, 0, W, H);
-  const ch = Math.round(ppf * 13 / 12), tw = Math.round(ppf * 13 / 12);
-  for (let r = 0; r * ch < H + ch; r++) {
-    const off = (r % 2) * tw / 2;
-    for (let k = -1; k * tw < W + tw; k++) {
-      const v = 0.86 + rnd() * 0.22;
-      x.fillStyle = shade("#3b3d42", v); x.fillRect(k * tw + off + 1, r * ch + 1, tw - 2, ch - 2);
-      const grd = x.createLinearGradient(0, r * ch, 0, r * ch + ch);
-      grd.addColorStop(0, "rgba(0,0,0,0.35)"); grd.addColorStop(0.18, "rgba(0,0,0,0)"); grd.addColorStop(1, "rgba(255,255,255,0.05)");
-      x.fillStyle = grd; x.fillRect(k * tw + off + 1, r * ch + 1, tw - 2, ch - 2);
+  // height + mask at the normal-map resolution
+  const ppiH = HW / S, [hc, hx] = canvas(HW, HW), [mc, mx] = canvas(HW, HW);
+  hx.fillStyle = "#000"; hx.fillRect(0, 0, HW, HW); mx.fillStyle = "#000"; mx.fillRect(0, 0, HW, HW);
+  for (const s of stones) {
+    const pts = outline(s, ppiH);
+    wrap9(HW, HW, (dx, dy) => {
+      const bx = s.x * ppiH + dx, by = s.y * ppiH + dy;
+      if (bx > HW || by > HW || bx + s.w * ppiH < 0 || by + s.h * ppiH < 0) return;
+      path(mx, pts, dx, dy); mx.fillStyle = "#fff"; mx.fill();
+      hx.save(); path(hx, pts, dx, dy); hx.clip();
+      hx.fillStyle = "#9a9a9a"; hx.fillRect(bx, by, s.w * ppiH, s.h * ppiH);
+      facets(hx, s, ppiH, dx, dy, false);
+      hx.restore();
+    });
+  }
+  // pillow the faces: blur the height so the arrises roll off into the joint
+  const [bc, bx2] = canvas(HW, HW); bx2.filter = `blur(${Math.max(1, ppiH * 0.45).toFixed(1)}px)`;
+  for (const dy of [-HW, 0, HW]) for (const dx of [-HW, 0, HW]) bx2.drawImage(hc, dx, dy);
+  const Hb = readF(bx2, HW, HW), Hs = readF(hx, HW, HW), Mk = readF(mx, HW, HW);
+  const n1 = field(seed + 1, 256, 6, 4), n2 = field(seed + 2, 256, 6, 8);
+  const Hgt = new Float32Array(HW * HW), AO = new Float32Array(HW * HW), Rg = new Float32Array(HW * HW);
+  const kf = 256 / HW;
+  for (let r = 0; r < HW; r++) for (let q = 0; q < HW; q++) {
+    const i = r * HW + q, m = Mk[i];
+    const rn = samp(n2, q * kf * 4, r * kf * 4), mid = samp(n1, q * kf * 2, r * kf * 2);
+    const hh = m > 0.5 ? 0.35 + Math.min(Hb[i], Hs[i]) * 0.55 + (rn - 0.5) * 0.22 + (mid - 0.5) * 0.12 : 0.08 + (rn - 0.5) * 0.06;
+    Hgt[i] = hh;
+    AO[i] = m > 0.5 ? 0.78 + 0.22 * clamp01((Hb[i] - 0.25) * 2.2) : 0.45 + gapDark * -0.2;
+    Rg[i] = m > 0.5 ? 0.86 + (mid - 0.5) * 0.1 + (rn - 0.5) * 0.06 : 0.97;
+  }
+  // colour detail pass: speckle, mid-scale mottling, joint shading (scaled from the height grid)
+  const img = cx.getImageData(0, 0, W, W), d = img.data, n3 = field(seed + 3, 256, 6, 16), kc = 256 / W, kh = HW / W;
+  for (let r = 0; r < W; r++) {
+    const rh = Math.min(HW - 1, (r * kh) | 0);
+    for (let q = 0; q < W; q++) {
+      const o = (r * W + q) * 4, ih = rh * HW + Math.min(HW - 1, (q * kh) | 0);
+      const sp = samp(n3, q * kc * 8, r * kc * 8), mo = samp(n1, q * kc * 2, r * kc * 2);
+      const stone = Mk[ih] > 0.5;
+      let f = stone ? 0.9 + (sp - 0.5) * 0.16 + (mo - 0.5) * 0.14 : 0.97 + (sp - 0.5) * 0.12;
+      if (stone) f *= 0.86 + 0.14 * clamp01((Hb[ih] - 0.2) * 2.5); // edges roll into shadow
+      else f *= 0.92 - gapDark;
+      d[o] = d[o] * f; d[o + 1] = d[o + 1] * f; d[o + 2] = d[o + 2] * f * (stone ? 0.985 : 1);
+      if (stone && sp > 0.82) { d[o] *= 0.86; d[o + 1] *= 0.86; d[o + 2] *= 0.84; } // pits
     }
-    x.fillStyle = "rgba(0,0,0,0.6)"; x.fillRect(0, r * ch, W, 2);
   }
-  noise(x, W, H, 18, rnd);
-  return finish(c, ft);
+  cx.putImageData(img, 0, 0);
+  for (let i = 0; i < Rg.length; i++) Rg[i] *= rough / 0.9;
+  return pack(cc, Hgt, AO, Rg, HW, HW, [ft, ft], nk);
 }
 
-// Standing-seam metal, dark bronze/charcoal, 16" pans.
-export function metal() {
-  const W = 256, H = 256, ft = [4, 4], ppf = W / ft[0], rnd = rng(3);
-  const [c, x] = canvas(W, H);
-  x.fillStyle = "#2b2d31"; x.fillRect(0, 0, W, H);
-  const pw = Math.round(ppf * 16 / 12);
-  for (let k = 0; k * pw < W; k++) {
-    const grd = x.createLinearGradient(k * pw, 0, k * pw + pw, 0);
-    grd.addColorStop(0, "#26282b"); grd.addColorStop(0.5, "#303236"); grd.addColorStop(1, "#27292c");
-    x.fillStyle = grd; x.fillRect(k * pw, 0, pw, H);
-    x.fillStyle = "#4a4d53"; x.fillRect(k * pw, 0, 2, H); x.fillStyle = "#151618"; x.fillRect(k * pw + 2, 0, 2, H);
-  }
-  noise(x, W, H, 8, rnd);
-  return finish(c, ft);
+// Chopped Texas limestone veneer, random ashlar with soft cream mortar (house walls, chimneys, interior accent walls).
+export function stoneSet() { return masonry({}); }
+// Dry-stacked limestone blocks for site retaining walls: larger flat-bedded blocks, dark open joints, more tone range.
+export function wallStoneSet() {
+  return masonry({ seed: 23, ft: 12, res: 1024, hres: 512, courses: [6, 8, 8, 10, 12, 14], len: [16, 42], tall: 0.06, joint: 0.8, mortar: "#5d5649", gapDark: 0.25,
+    tones: ["#d8ccb2", "#cbbd9f", "#c2b293", "#ddd2bc", "#b9a888", "#d1c4a8", "#c6b89d", "#a99a7f"], nk: 3.6, rough: 0.95 });
 }
+export function stone() { return stoneSet().map; }
 
-// Planks: wood floors / tongue & groove ceilings.
-export function planks({ base = "#c6a77f", board = 7, len = 6, seed = 9, ft = [6, 6], dark = 0.16 } = {}) {
-  const W = 1024, H = 1024, ppf = W / ft[0], rnd = rng(seed);
-  const [c, x] = canvas(W, H);
-  const bw = Math.round(ppf * board / 12);
-  for (let r = 0; r * bw < H; r++) {
-    let xx = -Math.round(rnd() * ppf * len);
-    while (xx < W) {
-      const l = Math.round(ppf * (len * (0.5 + rnd())));
-      x.fillStyle = shade(base, 0.86 + rnd() * 0.24); x.fillRect(xx, r * bw, l, bw);
-      for (let g = 0; g < 10; g++) {
-        x.strokeStyle = `rgba(80,55,30,${0.05 + rnd() * 0.07})`; x.lineWidth = 1;
-        const gy = r * bw + rnd() * bw; x.beginPath(); x.moveTo(xx, gy); x.bezierCurveTo(xx + l / 3, gy + 3, xx + (2 * l) / 3, gy - 3, xx + l, gy); x.stroke();
-      }
-      x.fillStyle = `rgba(40,25,10,${dark})`; x.fillRect(xx, r * bw, 2, bw);
-      xx += l;
+/* ───────── wood ───────── */
+// Planks: each board has its own tone, figure (rift / flat-sawn cathedral) and grain phase; ends staggered at least 8"
+// between neighbouring rows; eased edges in the normal map. Boards run along u (plan x / along the wall).
+// board, len in inches/feet; tile = rows*board inches across by `run` feet along.
+function plankSet({ base = "#c8a77c", board = 7.5, rows = 12, run = 16, len = [2, 8], seed = 9, res = 2048, nk = 2.4,
+  vary = 0.08, grain = 0.22, rift = 0.45, knots = 0.02, gloss = 0.42, bevel = 1, warm = 0, vertical = false } = {}) {
+  const across = (rows * board) / 12; // ft
+  const ppf = RES(res) / run, W = Math.round(run * ppf), H = Math.round(across * ppf), bw = H / rows, rnd = rng(seed);
+  const [cr, cg, cb] = hex3(base);
+  // layout
+  const B = []; let prevEnds = [];
+  for (let r = 0; r < rows; r++) {
+    let tries = 0, ends;
+    do {
+      ends = []; let x = 0; const off = rnd() * run;
+      const ls = []; while (x < run) { let l = len[0] + rnd() * (len[1] - len[0]); if (run - (x + l) < len[0] * 0.6) l = run - x; ls.push(l); x += l; }
+      x = off; for (const l of ls) { ends.push(x % run); x += l; }
+      tries++;
+    } while (tries < 30 && ends.some((e) => prevEnds.some((p) => { const dd = Math.abs(e - p); return Math.min(dd, run - dd) < 0.67; })));
+    let x = ends[0]; const ls2 = [];
+    const sorted = ends.slice(); // ends[0] is the row offset; walk the lengths again from it
+    for (let k = 0; k < sorted.length; k++) { const nx = k + 1 < sorted.length ? sorted[k + 1] : sorted[0] + run; let l = nx - sorted[k]; if (l <= 0) l += run; ls2.push([sorted[k], l]); }
+    for (const [x0, l] of ls2) {
+      const rf = rnd() < rift, side = rnd() < 0.5 ? -1 : 1;
+      B.push({ r, x0, l, tone: 1 + (rnd() - 0.5) * 2 * vary, hue: (rnd() - 0.5) * 0.05 + warm, rift: rf, ph: rnd() * 100, knot: rnd() < knots ? [rnd(), rnd()] : null,
+        tp: rf ? bw * (0.5 + side * (2.5 + rnd() * 4)) : bw * (0.2 + rnd() * 0.6), dep: rf ? bw * rnd() * 0.5 : bw * (0.15 + rnd() * 0.6),
+        inc: (rnd() - 0.5) * (rf ? 0.01 : 0.05), s0: rnd() * l * ppf, sp: bw * (rf ? 0.045 + rnd() * 0.03 : 0.06 + rnd() * 0.05) });
     }
-    x.fillStyle = `rgba(40,25,10,${dark + 0.1})`; x.fillRect(0, r * bw, W, 2);
+    void x;
+    prevEnds = ends;
   }
-  noise(x, W, H, 10, rnd);
-  return finish(c, ft);
-}
-
-export function floorTile() {
-  const W = 512, H = 512, ft = [4, 4], ppf = W / ft[0], rnd = rng(21);
-  const [c, x] = canvas(W, H);
-  x.fillStyle = "#cfccc5"; x.fillRect(0, 0, W, H);
-  const s = ppf * 2;
-  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
-    x.fillStyle = shade("#dcd9d2", 0.95 + rnd() * 0.08); x.fillRect(i * s + 2, j * s + 2, s - 4, s - 4);
-    for (let v = 0; v < 6; v++) { x.strokeStyle = `rgba(150,145,135,${0.08 + rnd() * 0.08})`; x.beginPath(); x.moveTo(i * s + rnd() * s, j * s); x.bezierCurveTo(i * s + rnd() * s, j * s + s / 3, i * s + rnd() * s, j * s + (2 * s) / 3, i * s + rnd() * s, j * s + s); x.stroke(); }
+  // per-row lookup of the board covering x
+  const rowsB = Array.from({ length: rows }, (_, r) => B.filter((b) => b.r === r));
+  const boardAt = (r, xft) => { for (const b of rowsB[r]) { let dx = xft - b.x0; dx = ((dx % run) + run) % run; if (dx < b.l) return [b, dx]; } return [rowsB[r][0], 0]; };
+  const n1 = field(seed + 11, 256, 6, 4), n2 = field(seed + 12, 256, 5, 8), n3 = field(seed + 13, 256, 4, 32);
+  const [c, x] = canvas(W, H), img = x.createImageData(W, H), d = img.data;
+  const Hgt = new Float32Array(W * H), AO = new Float32Array(W * H), Rg = new Float32Array(W * H);
+  const ku = 256 / W, kv = 256 / H, edge = Math.max(1.2, ppf * 0.06) * bevel; // ~3/4" eased edge falloff
+  for (let r = 0; r < H; r++) {
+    const row = Math.min(rows - 1, Math.floor(r / bw)), t = r - row * bw; // across-board px
+    const eAcross = Math.min(t, bw - 1 - t);
+    for (let q = 0; q < W; q++) {
+      const xft = q / ppf, [b, dx] = boardAt(row, xft), s = dx * ppf; // along-board px
+      const eEnd = Math.min(s, b.l * ppf - s);
+      // growth rings: concentric about the log's pith, which runs (slightly inclined) beside or under the board.
+      // Rift boards: pith far to one side -> near-parallel lines; flat-sawn: pith under the board -> cathedral arches.
+      const wob = (samp(n1, q * ku * 0.35 + b.ph * 7, r * kv * 0.15 + b.ph) - 0.5) * 2.2 + (samp(n2, q * ku * 1.2 + b.ph, r * kv * 0.5) - 0.5) * 0.5;
+      const dep = b.dep + (s - b.s0) * b.inc, dt = t - b.tp;
+      const phase = Math.sqrt(dt * dt + dep * dep) / b.sp + wob + b.ph;
+      const fr = phase - Math.floor(phase);
+      const late = smooth(clamp01((fr - 0.5) / 0.28)) * (1 - smooth(clamp01((fr - 0.86) / 0.14))); // latewood band
+      const pore = samp(n3, q * ku * 0.25 + b.ph * 3, r * kv * 22 + b.ph * 5); // open pores streak along the board
+      const fine = samp(n3, q * ku * 2 + b.ph * 3, r * kv * 8);
+      const mott = samp(n1, q * ku * 0.7 + b.ph * 13, r * kv * 0.7);
+      let f = b.tone * (1 - grain * late) * (0.95 + (mott - 0.5) * 0.1) * (1 - Math.max(0, pore - 0.62) * 0.35) * (0.985 + (fine - 0.5) * 0.04);
+      if (b.rift && pore < 0.25 && late < 0.3) f *= 1.03; // medullary ray fleck
+      let k = b.knot ? Math.hypot((s / (b.l * ppf) - b.knot[0]) * b.l * ppf * 0.6, (t / bw - b.knot[1]) * bw * 2.2) : 1e9;
+      const kn = k < bw * 0.35 ? (1 - k / (bw * 0.35)) : 0;
+      f *= 1 - kn * 0.45;
+      const ea = Math.min(eAcross, eEnd);
+      const bev = ea < edge ? ea / edge : 1;
+      f *= 0.8 + 0.2 * Math.sqrt(bev);
+      const o = (r * W + q) * 4;
+      d[o] = Math.min(255, cr * f * (1 + b.hue)); d[o + 1] = Math.min(255, cg * f); d[o + 2] = Math.min(255, cb * f * (1 - b.hue * 1.5)); d[o + 3] = 255;
+      const i = r * W + q;
+      Hgt[i] = 0.6 * Math.sqrt(bev) - late * 0.05 + (fine - 0.5) * 0.04 - kn * 0.05;
+      AO[i] = 0.72 + 0.28 * bev;
+      Rg[i] = gloss + late * 0.07 + (1 - bev) * 0.25 + (mott - 0.5) * 0.06;
+    }
   }
-  noise(x, W, H, 8, rnd);
-  return finish(c, ft);
+  x.putImageData(img, 0, 0);
+  let set = pack(c, Hgt, AO, Rg, W, H, [run, across], nk);
+  if (vertical) set = rotateSet(set);
+  return set;
+}
+// rotate a set's canvases 90° (boards running along v instead of u)
+function rotateSet(set) {
+  const out = {};
+  const done = new Map();
+  for (const [k, t] of Object.entries(set)) {
+    if (done.has(t)) { out[k] = done.get(t); continue; }
+    const src = t.image, [c, x] = canvas(src.height, src.width);
+    x.translate(c.width, 0); x.rotate(Math.PI / 2); x.drawImage(src, 0, 0);
+    let img = c;
+    if (k === "normalMap") { // rotate the vectors too: (nx, ny) → (−ny, nx)... in canvas terms swap channels
+      const id = x.getImageData(0, 0, c.width, c.height), d = id.data;
+      for (let i = 0; i < d.length; i += 4) { const nx = d[i], ny = d[i + 1]; d[i] = 255 - ny; d[i + 1] = 255 - nx; }
+      x.setTransform(1, 0, 0, 1, 0, 0); x.putImageData(id, 0, 0); img = c;
+    }
+    const ft = t.userData.ft, nt = tex(img, [ft[1], ft[0]], t.colorSpace === THREE.SRGBColorSpace);
+    done.set(t, nt); out[k] = nt;
+  }
+  return out;
 }
 
-export function concrete(base = "#c4c1ba", ft = [10, 10], seed = 31, joints = true) {
-  const W = 512, H = 512, rnd = rng(seed);
-  const [c, x] = canvas(W, H);
-  x.fillStyle = base; x.fillRect(0, 0, W, H);
-  for (let i = 0; i < 400; i++) { x.fillStyle = `rgba(${rnd() < 0.5 ? "0,0,0" : "255,255,255"},${0.02 + rnd() * 0.04})`; x.beginPath(); x.arc(rnd() * W, rnd() * H, 2 + rnd() * 18, 0, 7); x.fill(); }
-  if (joints) { x.fillStyle = "rgba(0,0,0,0.25)"; x.fillRect(0, 0, W, 2); x.fillRect(0, 0, 2, H); }
-  noise(x, W, H, 14, rnd);
-  return finish(c, ft);
+// Wide-plank white oak floor: 7½" boards, 2'–8' random lengths, natural matte-satin finish.
+export function oakFloorSet() { return plankSet({ base: "#bf9e77", board: 7.5, rows: 12, run: 16, len: [2.5, 8], seed: 9, vary: 0.075, grain: 0.2, rift: 0.4, knots: 0.03, gloss: 0.4 }); }
+// Tongue & groove ceiling boards (warm, 5½" face) and wood soffits.
+export function tgCeilSet(seed = 6, base = "#b88a5c") { return plankSet({ base, board: 5.5, rows: 16, run: 12, len: [6, 12], seed, vary: 0.09, grain: 0.25, rift: 0.25, knots: 0.06, gloss: 0.55, res: 1536, nk: 2.6 }); }
+// Hand-hewn / wire-brushed timber for exposed beams.
+export function timberSet() { return plankSet({ base: "#8a6442", board: 12, rows: 6, run: 16, len: [16, 16], seed: 13, vary: 0.06, grain: 0.32, rift: 0.0, knots: 0.15, gloss: 0.7, res: 1024, nk: 4, bevel: 0.5 }); }
+// Rift-sawn white oak veneer for cabinetry: tight straight vertical grain, veneer leaves 5"–7" (grain along v).
+export function riftOakSet(base = "#c7a77f", seed = 41) { return plankSet({ base, board: 8, rows: 6, run: 4, len: [4, 4], seed, vary: 0.012, grain: 0.08, rift: 1, knots: 0, gloss: 0.5, res: 1024, nk: 0.6, bevel: 0.0, vertical: true }); }
+// Exterior wood door: vertical planks.
+export function doorWoodSet() { return plankSet({ base: "#9c7049", board: 6, rows: 8, run: 8, len: [8, 8], seed: 17, vary: 0.06, grain: 0.25, rift: 0.6, knots: 0.02, gloss: 0.5, res: 1024, nk: 1.6, vertical: true }); }
+// Vertical cedar-tone siding: 1x8 boards (7¼" face) with ½" reveal grooves, occasional butt joints.
+export function sidingSet() {
+  const s = plankSet({ base: "#a67f57", board: 7.75, rows: 8, run: 12, len: [5, 12], seed: 11, vary: 0.1, grain: 0.28, rift: 0.5, knots: 0.05, gloss: 0.72, res: 1536, nk: 3.5, bevel: 0.9, vertical: true });
+  // deepen the reveal: draw a dark groove along each board edge in the colour map
+  const img = s.map.image, x = img.getContext("2d"), bw = img.width / 8;
+  for (let k = 0; k < 8; k++) { x.fillStyle = "rgba(30,20,12,0.75)"; x.fillRect(Math.round(k * bw) - 2, 0, 4, img.height); }
+  s.map.needsUpdate = true;
+  return s;
 }
 
-export function grass() {
-  const W = 512, H = 512, ft = [24, 24], rnd = rng(41);
-  const [c, x] = canvas(W, H);
-  x.fillStyle = "#6f8a4a"; x.fillRect(0, 0, W, H);
+// legacy API (single colour map)
+export function planks({ base = "#c6a77f", board = 7, len = 6, seed = 9, ft = [6, 6] } = {}) {
+  return plankSet({ base, board, rows: Math.max(4, Math.round((ft[1] * 12) / board)), run: ft[0], len: [len * 0.5, len * 1.5], seed, res: 1024 }).map;
+}
+export function siding() { return sidingSet().map; }
+
+/* ───────── stone & tile surfaces ───────── */
+// Quartzite-look slab: warm white with soft grey veining (fbm-warped vein lines) and faint crystalline sparkle.
+export function quartziteSet(seed = 61, ft = 8) {
+  const W = RES(1024), rnd = rng(seed), n1 = field(seed, 256, 6, 4), n2 = field(seed + 1, 256, 6, 8), k = 256 / W;
+  const [c, x] = canvas(W, W), img = x.createImageData(W, W), d = img.data;
+  const Hgt = new Float32Array(W * W), AO = new Float32Array(W * W).fill(1), Rg = new Float32Array(W * W);
+  const a1 = rnd() * 3, a2 = rnd() * 3;
+  for (let r = 0; r < W; r++) for (let q = 0; q < W; q++) {
+    const w1 = samp(n1, q * k, r * k), w2 = samp(n2, q * k * 2, r * k * 2);
+    // two vein families running diagonally, warped by the fbm (periodic in the tile: integer cycles)
+    const p1 = (q / W) * 3 + (r / W) * 2 + w1 * 2.6 + a1, p2 = (q / W) * -2 + (r / W) * 5 + w2 * 1.8 + a2;
+    const v1 = Math.pow(1 - Math.abs(Math.sin(p1 * Math.PI)), 26), v2 = Math.pow(1 - Math.abs(Math.sin(p2 * Math.PI)), 60);
+    const cloud = samp(n2, q * k * 0.5 + 40, r * k * 0.5);
+    const g = 238 - cloud * 14 - v1 * 70 - v2 * 38, warm = 3 - v1 * 4;
+    const o = (r * W + q) * 4; d[o] = g + warm; d[o + 1] = g + warm * 0.4; d[o + 2] = g - 2; d[o + 3] = 255;
+    const i = r * W + q; Hgt[i] = w2 * 0.02; Rg[i] = 0.16 + v1 * 0.06 + cloud * 0.05;
+  }
+  x.putImageData(img, 0, 0);
+  return pack(c, Hgt, AO, Rg, W, W, [ft, ft], 1);
+}
+// Porcelain / limestone-look floor tile: 24"×24" with 3/16" grout, per-tile tone and soft cloud.
+export function floorTileSet({ size = 24, ft = 8, base = "#ddd6c9", grout = "#a9a193", seed = 21, gloss = 0.42 } = {}) {
+  const W = RES(1024), ppi = W / (ft * 12), n = Math.round((ft * 12) / size), sz = W / n, rnd = rng(seed);
+  const n1 = field(seed, 256, 6, 4), n2 = field(seed + 1, 256, 5, 16), k = 256 / W, gw = Math.max(1.5, ppi * 0.19);
+  const tones = Array.from({ length: n * n }, () => [0.95 + rnd() * 0.08, rnd() * 100, rnd() * 100]);
+  const [br, bg, bb] = hex3(base), [gr, gg, gb] = hex3(grout);
+  const [c, x] = canvas(W, W), img = x.createImageData(W, W), d = img.data;
+  const Hgt = new Float32Array(W * W), AO = new Float32Array(W * W), Rg = new Float32Array(W * W);
+  for (let r = 0; r < W; r++) for (let q = 0; q < W; q++) {
+    const ti = Math.floor(q / sz), tj = Math.floor(r / sz), lq = q - ti * sz, lr = r - tj * sz;
+    const e = Math.min(lq, lr, sz - 1 - lq, sz - 1 - lr), [tf, ox, oy] = tones[tj * n + ti];
+    const o = (r * W + q) * 4, i = r * W + q;
+    if (e < gw / 2) { const g = 0.92 + samp(n2, q * k * 4, r * k * 4) * 0.12; d[o] = gr * g; d[o + 1] = gg * g; d[o + 2] = gb * g; Hgt[i] = 0; AO[i] = 0.6; Rg[i] = 0.9; }
+    else {
+      const cl = samp(n1, q * k + ox, r * k + oy), sp = samp(n2, q * k * 2 + ox, r * k * 2 + oy);
+      const f = tf * (0.95 + (cl - 0.5) * 0.12 + (sp - 0.5) * 0.05), ee = clamp01((e - gw / 2) / (ppi * 0.12));
+      d[o] = br * f; d[o + 1] = bg * f; d[o + 2] = bb * f; Hgt[i] = 0.5 * Math.sqrt(ee); AO[i] = 0.85 + 0.15 * ee; Rg[i] = gloss + (cl - 0.5) * 0.08;
+    }
+    d[o + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+  return pack(c, Hgt, AO, Rg, W, W, [ft, ft], 3);
+}
+export function floorTile() { return floorTileSet().map; }
+
+// Sawn limestone paving: random rectangular (12/18/24/36" modules) with ⅜" sand joints.
+export function paverSet(seed = 71) {
+  const ft = 12, W = RES(1024), ppi = W / (ft * 12), rnd = rng(seed), cells = 12 * ft / 6; // 6" grid
+  const id = new Int32Array(cells * cells).fill(-1), units = [];
+  const sizes = [[4, 2], [4, 4], [6, 4], [3, 2], [2, 2], [6, 3], [3, 3], [4, 3]];
+  for (let j = 0; j < cells; j++) for (let i = 0; i < cells; i++) {
+    if (id[j * cells + i] >= 0) continue;
+    let placed = false;
+    for (let t = 0; t < 12 && !placed; t++) {
+      let [a, b] = sizes[Math.floor(rnd() * sizes.length)]; if (rnd() < 0.5) [a, b] = [b, a];
+      let ok = true; for (let y = 0; y < b && ok; y++) for (let xx = 0; xx < a && ok; xx++) if (id[((j + y) % cells) * cells + ((i + xx) % cells)] >= 0) ok = false;
+      if (!ok) continue;
+      for (let y = 0; y < b; y++) for (let xx = 0; xx < a; xx++) id[((j + y) % cells) * cells + ((i + xx) % cells)] = units.length;
+      units.push({ i, j, a, b, f: 0.9 + rnd() * 0.16, ox: rnd() * 100 }); placed = true;
+    }
+    if (!placed) { id[j * cells + i] = units.length; units.push({ i, j, a: 1, b: 1, f: 0.9 + rnd() * 0.16, ox: rnd() * 100 }); }
+  }
+  const n1 = field(seed, 256, 6, 4), n2 = field(seed + 1, 256, 5, 16), k = 256 / W, cpx = W / cells, gw = Math.max(1.5, ppi * 0.38);
+  const [c, x] = canvas(W, W), img = x.createImageData(W, W), d = img.data;
+  const Hgt = new Float32Array(W * W), AO = new Float32Array(W * W), Rg = new Float32Array(W * W);
+  const base = hex3("#d8ccb3");
+  for (let r = 0; r < W; r++) for (let q = 0; q < W; q++) {
+    const ci = Math.floor(q / cpx), cj = Math.floor(r / cpx), u = units[id[cj * cells + ci]];
+    // distance to the unit's edge (wrapping)
+    const lx = ((q - u.i * cpx) % W + W) % W, ly = ((r - u.j * cpx) % W + W) % W;
+    const e = Math.min(lx, ly, u.a * cpx - 1 - lx, u.b * cpx - 1 - ly);
+    const o = (r * W + q) * 4, i = r * W + q;
+    if (e < gw / 2) { const g = 0.62 + samp(n2, q * k * 4, r * k * 4) * 0.1; d[o] = base[0] * g; d[o + 1] = base[1] * g; d[o + 2] = base[2] * g * 0.95; Hgt[i] = 0; AO[i] = 0.55; Rg[i] = 0.95; }
+    else {
+      const cl = samp(n1, q * k + u.ox, r * k), sp = samp(n2, q * k * 3 + u.ox, r * k * 3), f = u.f * (0.94 + (cl - 0.5) * 0.14 + (sp - 0.5) * 0.08);
+      d[o] = base[0] * f; d[o + 1] = base[1] * f; d[o + 2] = base[2] * f; const ee = clamp01((e - gw / 2) / (ppi * 0.3)); Hgt[i] = 0.5 * Math.sqrt(ee) + (sp - 0.5) * 0.05; AO[i] = 0.8 + 0.2 * ee; Rg[i] = 0.82 + (sp - 0.5) * 0.1;
+    }
+    d[o + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+  return pack(c, Hgt, AO, Rg, W, W, [ft, ft], 2.5);
+}
+
+// Concrete: trowelled / broom finish, cloudy tone, saw-cut control joints.
+export function concreteSet({ base = "#c4c1ba", ft = 10, seed = 31, joints = true, broom = false } = {}) {
+  const W = RES(1024), n1 = field(seed, 256, 6, 4), n2 = field(seed + 1, 256, 6, 16), n3 = field(seed + 2, 256, 4, 64), k = 256 / W;
+  const [br, bg, bb] = hex3(base), [c, x] = canvas(W, W), img = x.createImageData(W, W), d = img.data;
+  const Hgt = new Float32Array(W * W), AO = new Float32Array(W * W), Rg = new Float32Array(W * W), jw = Math.max(1.5, W / (ft * 12) * 0.25);
+  for (let r = 0; r < W; r++) for (let q = 0; q < W; q++) {
+    const cl = samp(n1, q * k, r * k), sp = samp(n2, q * k * 2, r * k * 2), gr = samp(n3, q * k * 4, r * k * (broom ? 0.6 : 4));
+    let f = 0.93 + (cl - 0.5) * 0.16 + (sp - 0.5) * 0.06 + (gr - 0.5) * 0.05;
+    const jt = joints && (q < jw || r < jw);
+    if (jt) f *= 0.55;
+    const o = (r * W + q) * 4, i = r * W + q;
+    d[o] = br * f; d[o + 1] = bg * f; d[o + 2] = bb * f; d[o + 3] = 255;
+    Hgt[i] = jt ? 0 : 0.5 + (gr - 0.5) * (broom ? 0.12 : 0.04) + (sp - 0.5) * 0.03; AO[i] = jt ? 0.6 : 1; Rg[i] = 0.78 + (cl - 0.5) * 0.2;
+  }
+  x.putImageData(img, 0, 0);
+  return pack(c, Hgt, AO, Rg, W, W, [ft, ft], 2);
+}
+export function concrete(base = "#c4c1ba", ft = [10, 10], seed = 31, joints = true) { return concreteSet({ base, ft: ft[0], seed, joints }).map; }
+
+/* ───────── roofing ───────── */
+// Flat concrete roof tile, charcoal: 13" exposure, 13" wide, staggered; each butt casts a shadow line.
+export function roofTileSet() {
+  const ft = 6.5, W = RES(1024), ppi = W / (ft * 12), ch = 13 * ppi, tw = 13 * ppi, rnd = rng(5), rows = Math.round(W / ch);
+  const n1 = field(5, 256, 6, 4), n2 = field(6, 256, 5, 32), k = 256 / W;
+  const tones = Array.from({ length: rows * 8 }, () => 0.86 + rnd() * 0.24);
+  const [c, x] = canvas(W, W), img = x.createImageData(W, W), d = img.data;
+  const Hgt = new Float32Array(W * W), AO = new Float32Array(W * W), Rg = new Float32Array(W * W);
+  for (let r = 0; r < W; r++) {
+    const row = Math.floor(r / ch) % rows, lr = r - Math.floor(r / ch) * ch; // lr: 0 = butt (downslope edge at canvas top → v high = up-slope?)
+    for (let q = 0; q < W; q++) {
+      const off = (row % 2) * tw / 2, tq = Math.floor((q + off) / tw), lq = q + off - tq * tw, t = tones[row * 8 + (tq % 8)];
+      const sp = samp(n2, q * k * 2, r * k * 2), cl = samp(n1, q * k, r * k);
+      const side = Math.min(lq, tw - lq) < 1.2 ? 0.55 : 1;
+      const slope = lr / ch; // thickness ramps toward the butt
+      let f = t * (0.9 + (sp - 0.5) * 0.18 + (cl - 0.5) * 0.1) * side * (0.75 + 0.25 * Math.min(1, slope * 6));
+      const o = (r * W + q) * 4, i = r * W + q; const g = 58 * f;
+      d[o] = g; d[o + 1] = g * 1.02; d[o + 2] = g * 1.08; d[o + 3] = 255;
+      Hgt[i] = (1 - slope) * 0.5 + (side < 1 ? -0.1 : 0) + (sp - 0.5) * 0.03; AO[i] = 0.55 + 0.45 * Math.min(1, slope * 5); Rg[i] = 0.8 + (sp - 0.5) * 0.15;
+    }
+  }
+  x.putImageData(img, 0, 0);
+  return pack(c, Hgt, AO, Rg, W, W, [ft, ft], 3);
+}
+export function tile() { return roofTileSet().map; }
+// Standing-seam metal, dark bronze/charcoal, 16" pans with 1" seams and faint oil-canning.
+export function metalSet() {
+  const ft = 8, W = RES(512), ppi = W / (ft * 12), pw = 16 * ppi, n1 = field(3, 256, 6, 4), k = 256 / W;
+  const [c, x] = canvas(W, W), img = x.createImageData(W, W), d = img.data;
+  const Hgt = new Float32Array(W * W), AO = new Float32Array(W * W), Rg = new Float32Array(W * W);
+  for (let r = 0; r < W; r++) for (let q = 0; q < W; q++) {
+    const lq = q % pw, ds = Math.min(lq, pw - lq), seam = ds < ppi * 0.6, cl = samp(n1, q * k * 0.5, r * k * 2);
+    const f = (seam ? 1.25 : 1) * (0.94 + (cl - 0.5) * 0.12), o = (r * W + q) * 4, i = r * W + q;
+    d[o] = 46 * f; d[o + 1] = 48 * f; d[o + 2] = 52 * f; d[o + 3] = 255;
+    Hgt[i] = seam ? 1 - ds / (ppi * 0.6) * 0.5 : 0.2 + (cl - 0.5) * 0.04; AO[i] = seam ? 1 : 0.92 + 0.08 * Math.min(1, ds / (ppi * 2)); Rg[i] = 0.42 + (cl - 0.5) * 0.12;
+  }
+  x.putImageData(img, 0, 0);
+  return pack(c, Hgt, AO, Rg, W, W, [ft, ft], 5);
+}
+export function metal() { return metalSet().map; }
+
+/* ───────── site ───────── */
+// Lawn: multi-scale tonal variation (patches, mowing, dry spots) and a fine blade texture in the normal map.
+export function grassSet({ seed = 41, base = "#5f7a3d", ft = 16 } = {}) {
+  const W = RES(1024), n1 = field(seed, 256, 6, 4), n2 = field(seed + 1, 256, 6, 16), n3 = field(seed + 2, 256, 3, 128), k = 256 / W;
+  const [br, bg, bb] = hex3(base), [c, x] = canvas(W, W), img = x.createImageData(W, W), d = img.data;
+  const Hgt = new Float32Array(W * W), AO = new Float32Array(W * W), Rg = new Float32Array(W * W);
+  for (let r = 0; r < W; r++) for (let q = 0; q < W; q++) {
+    const p = samp(n1, q * k, r * k), m = samp(n2, q * k * 2, r * k * 2), b = samp(n3, q * k * 8, r * k * 8), b2 = samp(n3, q * k * 8 + 61, r * k * 8 + 17);
+    const dry = clamp01((p - 0.62) * 3);
+    const f = 0.82 + (m - 0.5) * 0.25 + (b - 0.5) * 0.35;
+    const o = (r * W + q) * 4, i = r * W + q;
+    d[o] = (br * (1 - dry) + 150 * dry * 0.62) * f; d[o + 1] = (bg * (1 - dry) + 138 * dry * 0.62 + (b2 - 0.5) * 12) * f; d[o + 2] = (bb * (1 - dry) + 80 * dry * 0.62) * f; d[o + 3] = 255;
+    Hgt[i] = b * 0.6 + m * 0.2; AO[i] = 0.7 + 0.3 * b; Rg[i] = 0.92;
+  }
+  x.putImageData(img, 0, 0);
+  return pack(c, Hgt, AO, Rg, W, W, [ft, ft], 1.8);
+}
+export function grass() { return grassSet().map; }
+// Hardwood mulch: shredded bark chips.
+export function mulchSet() {
+  const ft = 6, W = RES(512), rnd = rng(81), n1 = field(81, 256, 6, 8), k = 256 / W;
+  const [c, x] = canvas(W, W); x.fillStyle = "#3e2c1f"; x.fillRect(0, 0, W, W);
   for (let i = 0; i < 2600; i++) {
-    x.fillStyle = ["#7d9a55", "#647d41", "#86a35c", "#5c733b", "#8aa865"][Math.floor(rnd() * 5)];
-    x.globalAlpha = 0.35 + rnd() * 0.4;
-    x.beginPath(); x.arc(rnd() * W, rnd() * H, 1 + rnd() * 7, 0, 7); x.fill();
+    const l = 4 + rnd() * 14, a = rnd() * Math.PI, px = rnd() * W, py = rnd() * W, v = 0.6 + rnd() * 0.7;
+    x.strokeStyle = shade("#5a4030", v); x.lineWidth = 1.5 + rnd() * 2.5;
+    wrap9(W, W, (dx, dy) => { if (Math.abs(px + dx - W / 2) > W / 2 + 20 || Math.abs(py + dy - W / 2) > W / 2 + 20) return; x.beginPath(); x.moveTo(px + dx, py + dy); x.lineTo(px + dx + Math.cos(a) * l, py + dy + Math.sin(a) * l); x.stroke(); });
   }
-  x.globalAlpha = 1; noise(x, W, H, 16, rnd);
-  return finish(c, ft);
+  const L = readF(x, W, W, 0), Hgt = new Float32Array(W * W), AO = new Float32Array(W * W), Rg = new Float32Array(W * W).fill(0.95);
+  for (let i = 0; i < L.length; i++) { const q = i % W, r = (i / W) | 0; Hgt[i] = L[i] * 2 + samp(n1, q * k, r * k) * 0.2; AO[i] = 0.6 + L[i] * 1.2; }
+  return pack(c, Hgt, AO, Rg, W, W, [ft, ft], 2.5);
 }
 
 export function water() {
   const W = 256, H = 256, ft = [12, 12], rnd = rng(51);
   const [c, x] = canvas(W, H);
-  const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, "#3fb6d6"); g.addColorStop(1, "#1f8db5");
+  const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, "#3fa9c6"); g.addColorStop(1, "#1f7fa5");
   x.fillStyle = g; x.fillRect(0, 0, W, H);
-  for (let i = 0; i < 60; i++) { x.strokeStyle = `rgba(255,255,255,${0.08 + rnd() * 0.12})`; x.lineWidth = 1 + rnd() * 2; x.beginPath(); const yy = rnd() * H; x.moveTo(0, yy); x.bezierCurveTo(W / 3, yy + 8, (2 * W) / 3, yy - 8, W, yy); x.stroke(); }
+  for (let i = 0; i < 60; i++) { x.strokeStyle = `rgba(255,255,255,${0.06 + rnd() * 0.1})`; x.lineWidth = 1 + rnd() * 2; x.beginPath(); const yy = rnd() * H; x.moveTo(0, yy); x.bezierCurveTo(W / 3, yy + 8, (2 * W) / 3, yy - 8, W, yy); x.stroke(); }
   return finish(c, ft);
 }
 
@@ -198,16 +543,27 @@ export function sky() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
-// Leaf cluster card (alpha): many small leaves in light/dark greys, tinted per species by vertex colour.
-export function leaves(seed = 77, petals = false) {
+// Leaf cluster card (alpha): a sprig of small leaves in light/dark greys, tinted per species by vertex colour.
+// kind: "oak" (small oval live-oak leaves), "elm" (serrated ovate), "olive" (narrow), "petal" (round)
+export function leaves(seed = 77, petals = false, kind = petals ? "petal" : "oak") {
   const W = 256, rnd = rng(seed);
   const [c, x] = canvas(W, W);
   x.clearRect(0, 0, W, W);
-  for (let i = 0; i < 420; i++) {
-    const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * W * 0.46, px = W / 2 + Math.cos(a) * r, py = W / 2 + Math.sin(a) * r;
-    const l = 150 + Math.floor(rnd() * 105); x.fillStyle = `rgb(${l},${l},${l})`;
+  // twigs
+  x.strokeStyle = "rgb(70,60,50)"; x.lineWidth = 2;
+  const tw = [];
+  for (let i = 0; i < 7; i++) { const a = rnd() * Math.PI * 2, r = W * (0.25 + rnd() * 0.2); tw.push([W / 2 + Math.cos(a) * r, W / 2 + Math.sin(a) * r]); x.beginPath(); x.moveTo(W / 2, W / 2); x.lineTo(W / 2 + Math.cos(a) * r, W / 2 + Math.sin(a) * r); x.stroke(); }
+  const n = kind === "olive" ? 360 : kind === "petal" ? 380 : 520;
+  for (let i = 0; i < n; i++) {
+    const [tx, ty] = tw[i % tw.length], t = rnd();
+    const px = W / 2 + (tx - W / 2) * t + (rnd() - 0.5) * 70 * (1 - t * 0.3), py = W / 2 + (ty - W / 2) * t + (rnd() - 0.5) * 70 * (1 - t * 0.3);
+    if (Math.hypot(px - W / 2, py - W / 2) > W * 0.48) continue;
+    const l = 110 + Math.floor(rnd() * 145); x.fillStyle = `rgb(${l},${l},${l})`;
     x.save(); x.translate(px, py); x.rotate(rnd() * Math.PI); x.beginPath();
-    if (petals) x.arc(0, 0, 3 + rnd() * 3, 0, Math.PI * 2); else x.ellipse(0, 0, 7 + rnd() * 6, 2.5 + rnd() * 2, 0, 0, Math.PI * 2);
+    if (kind === "petal") x.arc(0, 0, 2.5 + rnd() * 2.5, 0, Math.PI * 2);
+    else if (kind === "olive") x.ellipse(0, 0, 8 + rnd() * 5, 1.6 + rnd() * 0.8, 0, 0, Math.PI * 2);
+    else if (kind === "elm") { const a = 6 + rnd() * 4; x.moveTo(-a, 0); x.quadraticCurveTo(0, -a * 0.55, a, 0); x.quadraticCurveTo(0, a * 0.55, -a, 0); }
+    else x.ellipse(0, 0, 4.5 + rnd() * 3, 2.4 + rnd() * 1.4, 0, 0, Math.PI * 2);
     x.fill(); x.restore();
   }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
@@ -221,4 +577,67 @@ export function blades(seed = 5) {
     x.strokeStyle = `rgb(${l},${l},${l})`; x.lineWidth = 1 + rnd() * 1.5; x.beginPath(); x.moveTo(bx, H); x.quadraticCurveTo((bx + tx) / 2, H * 0.4, tx, H * (0.02 + rnd() * 0.3)); x.stroke();
   }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+// Louvered register / return-air grille face (alpha-free, grey-scale; tinted by material colour)
+export function grilleTex(bars = 10) {
+  const W = 128, [c, x] = canvas(W, W);
+  x.fillStyle = "#f4f4f2"; x.fillRect(0, 0, W, W);
+  const m = 10; x.fillStyle = "#3a3c3f"; x.fillRect(m, m, W - 2 * m, W - 2 * m);
+  const s = (W - 2 * m) / bars;
+  for (let i = 0; i < bars; i++) { const g = x.createLinearGradient(0, m + i * s, 0, m + (i + 1) * s); g.addColorStop(0, "#fafaf8"); g.addColorStop(0.55, "#d8d8d4"); g.addColorStop(1, "#6d6f72"); x.fillStyle = g; x.fillRect(m, m + i * s + s * 0.18, W - 2 * m, s * 0.62); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+// Flame glow for the linear gas fireplaces (behind dark glass)
+export function flameTex() {
+  const W = 256, H = 64, rnd = rng(99), [c, x] = canvas(W, H);
+  x.fillStyle = "#0b0908"; x.fillRect(0, 0, W, H);
+  for (let i = 0; i < 70; i++) {
+    const px = rnd() * W, h = H * (0.25 + rnd() * 0.55), w = 6 + rnd() * 14;
+    const g = x.createRadialGradient(px, H, 1, px, H - h * 0.4, h);
+    g.addColorStop(0, "rgba(255,210,120,0.55)"); g.addColorStop(0.4, "rgba(255,120,30,0.35)"); g.addColorStop(1, "rgba(120,30,0,0)");
+    x.fillStyle = g; x.beginPath(); x.ellipse(px, H - h * 0.45, w, h * 0.55, 0, 0, Math.PI * 2); x.fill();
+  }
+  x.fillStyle = "#2a2522"; x.fillRect(0, H - 6, W, 6); // ember bed / media
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+/* ───────── shader helpers ───────── */
+// World-space macro variation: multiplies the albedo by a smooth 3-D value noise (two octaves, `scale` in feet) so a
+// tiled texture reads as natural variation across a facade, a floor or a lawn instead of a repeating pattern.
+const MACRO_NOISE = `
+float mvHash(vec3 p){ p = fract(p * 0.3183099 + vec3(0.1, 0.17, 0.13)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float mvNoise(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(mvHash(i), mvHash(i + vec3(1,0,0)), f.x), mix(mvHash(i + vec3(0,1,0)), mvHash(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(mvHash(i + vec3(0,0,1)), mvHash(i + vec3(1,0,1)), f.x), mix(mvHash(i + vec3(0,1,1)), mvHash(i + vec3(1,1,1)), f.x), f.y), f.z); }
+`;
+export function macro(mat, { scale = 18, amt = 0.12, tint = [0, 0, 0], scale2 = 4.5, amt2 = 0.05 } = {}) {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.uniforms.uMacro = { value: new THREE.Vector4(1 / scale, amt, 1 / scale2, amt2) };
+    sh.uniforms.uMacroTint = { value: new THREE.Vector3(...tint) };
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vMacroW;")
+      .replace("#include <project_vertex>", "#include <project_vertex>\n{ vec4 mw = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n mw = instanceMatrix * mw;\n#endif\n vMacroW = (modelMatrix * mw).xyz; }");
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vMacroW;\nuniform vec4 uMacro;\nuniform vec3 uMacroTint;\n${MACRO_NOISE}`)
+      .replace("#include <map_fragment>", `#include <map_fragment>
+{ float m1 = mvNoise(vMacroW * uMacro.x) * 0.65 + mvNoise(vMacroW * uMacro.x * 2.7 + 11.0) * 0.35;
+  float m2 = mvNoise(vMacroW * uMacro.z + 37.0);
+  float k = (m1 - 0.5) * 2.0 * uMacro.y + (m2 - 0.5) * 2.0 * uMacro.w;
+  diffuseColor.rgb *= 1.0 + k; diffuseColor.rgb += uMacroTint * (m1 - 0.5); }`);
+  };
+  const key = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : () => "";
+  mat.customProgramCacheKey = () => key() + "|macro";
+  return mat;
+}
+// Glass: reflections add opacity (a reflection on glass is not see-through), so the sky and surroundings show on the
+// panes at grazing angles while the glass stays clear looking straight through. `boost` scales the reflected light.
+export function glassify(mat, { boost = 2.4, k = 1.4 } = {}) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uReflBoost = { value: boost }; sh.uniforms.uReflAlpha = { value: k };
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uReflBoost;\nuniform float uReflAlpha;")
+      .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.indirectSpecular *= uReflBoost;")
+      .replace("#include <opaque_fragment>", "diffuseColor.a = clamp(diffuseColor.a + dot(reflectedLight.indirectSpecular + reflectedLight.directSpecular, vec3(0.299, 0.587, 0.114)) * uReflAlpha, 0.0, 0.97);\n#include <opaque_fragment>");
+  };
+  mat.customProgramCacheKey = () => "glassify";
+  return mat;
 }
