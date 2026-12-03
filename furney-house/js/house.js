@@ -1532,7 +1532,10 @@ export function buildHouse(model, opts = {}) {
     });
     for (const rings of reg("gravel")) landPads.push({ rings, z: (x, y) => Math.min(-0.1, idw(x, y, WALLS, 12) ?? -0.25), wall: "none", land: "gravel" });
     for (const rings of reg("band")) landPads.push({ rings, z: null, wall: "none", land: "band", slope: true });
-    for (const rings of reg("lawn")) landPads.push({ rings, z: (x, y) => { const z = idw(x, y, ["SPOT EL", "contour"], 40); return z == null ? Math.min(-0.3, natural(x, y)) : Math.min(-0.05, z); }, wall: "boulder", land: "lawn" });
+    const lawnZ = (x, y) => { const z = idw(x, y, ["SPOT EL", "contour"], 40); return z == null ? Math.min(-0.3, natural(x, y)) : Math.min(-0.05, z); };
+    const wp = LS && LS.features && LS.features.westPath; // west side-yard path (L5.2): its lawn strip ramps down the bank, the pavers step with it
+    const lawnPathZ = (x, y) => { if (wp && x > wp.x0 - 1.5 && x < wp.x1 + 1.5 && y < -28 && y > -48) { const t = (-28 - y) / 20; return lawnZ(x, -28) * (1 - t) + lawnZ(x, -48) * t; } return lawnZ(x, y); };
+    for (const rings of reg("lawn")) landPads.push({ rings, z: lawnPathZ, wall: "boulder", land: "lawn" });
   }
   // landscape edges get a boulder / block wall only where the plan draws one (tan wall band) or gives TOW/BOW; elsewhere fill grades out
   const WB = LS ? (LS.regions.wall || []).flatMap((p) => { const r = p.ext, segs = []; for (let i = 0, j = r.length - 1; i < r.length; j = i++) segs.push([r[j], r[i]]); return segs; }) : [];
@@ -1746,6 +1749,10 @@ export function buildHouse(model, opts = {}) {
       LSX.buildFeatures(lctx);
       Q.tLand = Math.round(performance.now() - tL0);
     }
+    // site/landscape materials made here (clones, site palette) get a measured sky share (a little above the 0.13 main.js gives H.M: the site palette is tuned for it); its
+    // scene pass runs before the house is added to the scene, so these would otherwise keep envMapIntensity 1 and wash out
+    const own = new Set(Object.values(M));
+    for (const g of [G.site, G.landscape]) g.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m && m.isMeshStandardMaterial && !own.has(m)) m.envMapIntensity = m.metalness > 0.3 ? 0.5 : m.transparent ? 0.45 : 0.35; });
   }
 
   mark("site");
