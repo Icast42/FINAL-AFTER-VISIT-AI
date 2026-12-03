@@ -491,6 +491,7 @@ async function loadExperience() {
   $("#droneStop").addEventListener("click", () => xp.stopDrone());
   $("#droneExit").addEventListener("click", () => { xp.stopDrone(); $("#droneHud").hidden = true; $("#droneBtn").setAttribute("aria-pressed", "false"); });
   $("#droneRec").addEventListener("click", () => { if (walk.on) walkStop(); xp.record(lastFlight); });
+  window.__twin.visualQC = visualQC;
   if (framed) $("#droneRec").hidden = true;
   $("#cineExit").addEventListener("click", () => $("[data-mode=photo]").click());
   addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("cinematic")) $("[data-mode=photo]").click(); });
@@ -789,11 +790,42 @@ function loadHash() {
   if (cam.length === 6 && cam.every(Number.isFinite)) { camera.position.set(cam[0], cam[1], cam[2]); controls.target.set(cam[3], cam[4], cam[5]); controls.update(); }
   return true;
 }
+/* visual QC: every image is checked before it is delivered; a failing frame is rejected with the reasons */
+const qcRay = new THREE.Raycaster();
+function visualQC() {
+  render();
+  const issues = [], c = document.createElement("canvas"); c.width = 96; c.height = 60;
+  const g = c.getContext("2d"); g.drawImage(renderer.domElement, 0, 0, 96, 60);
+  const d = g.getImageData(0, 0, 96, 60).data; let sum = 0, sq = 0, clip = 0, dark = 0; const n = d.length / 4;
+  for (let i = 0; i < d.length; i += 4) { const l = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255; sum += l; sq += l * l; if (l > 0.985) clip++; if (l < 0.02) dark++; }
+  const mean = sum / n, sd = Math.sqrt(Math.max(0, sq / n - mean * mean));
+  if (sd < 0.035) issues.push("Frame is nearly uniform (camera may be facing a wall or inside geometry)");
+  if (mean < 0.05 && !(skyAlt < -4)) issues.push("Frame is underexposed");
+  if (mean > 0.93 || clip / n > 0.35) issues.push("Frame is overexposed (blown highlights)");
+  if (dark / n > 0.5 && !(skyAlt < -4)) issues.push("More than half the frame is black");
+  // camera clearance: a real photographer never stands inside a wall
+  if (H) {
+    const objs = H.picks.filter((o) => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return o.material && !(o.material.opacity < 0.5); });
+    const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
+    qcRay.set(camera.position, fwd); qcRay.near = 0; qcRay.far = 50;
+    const h0 = qcRay.intersectObjects(objs, false)[0];
+    if (h0 && h0.distance < 0.6) issues.push(`Camera is ${h0.distance.toFixed(2)}' from a surface straight ahead (near-plane clipping)`);
+    let close = 0;
+    for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; qcRay.set(camera.position, new THREE.Vector3(Math.cos(a), 0, Math.sin(a))); qcRay.far = 0.35; if (qcRay.intersectObjects(objs, false).length) close++; }
+    if (close >= 3) issues.push("Camera is inside or against geometry");
+  }
+  if (S.xray > 0 || S.cut != null || hl) issues.push("X-ray, cut or highlight is on: not a photographic view (allowed for construction images)");
+  return { pass: !issues.filter((t) => !/allowed/.test(t)).length, issues, mean: +mean.toFixed(3), sd: +sd.toFixed(3) };
+}
 function snapshot() {
+  const q = visualQC();
+  if (!q.pass) { toast(`Snapshot rejected by visual QC: ${q.issues[0]}`); return q; }
   render();
   const url = renderer.domElement.toDataURL("image/png");
   const a = document.createElement("a"); a.href = url; a.download = `furney-${STAGES[S.stage].name.toLowerCase().replace(/[^a-z]+/g, "-")}.png`;
   document.body.appendChild(a); a.click(); a.remove();
+  toast(q.issues.length ? `Saved · note: ${q.issues[0]}` : "Saved · passed visual QC");
+  return q;
 }
 function toast(msg) {
   let t = $("#toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; t.style.cssText = "position:fixed;left:50%;bottom:80px;transform:translateX(-50%);z-index:70;pointer-events:none;background:rgba(8,11,20,.95);border:1px solid rgba(25,195,230,.5);color:#E9EDF7;padding:8px 14px;border-radius:12px;font-size:13px;transition:opacity .3s"; document.body.appendChild(t); }
