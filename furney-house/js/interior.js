@@ -5,9 +5,9 @@
 // No furniture (owner's rule).
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { Buf, box, boxFaces, slab, P, V3, inPoly, polyArea, placed, yawOf } from "./geom.js?v=20";
-import { products, deviceMaterial } from "./devices.js?v=20";
-import * as PR from "./products.js?v=20";
+import { Buf, box, boxFaces, slab, P, V3, inPoly, polyArea, placed, yawOf } from "./geom.js?v=21";
+import { products, deviceMaterial } from "./devices.js?v=21";
+import * as PR from "./products.js?v=21";
 
 /* ───────── shared spatial queries ───────── */
 export function makeQueries(C) {
@@ -829,7 +829,7 @@ function hwGeo(lw, th, zs, slide = false) {
       const ring = new THREE.TorusGeometry(0.1, 0.008, 6, 24); ring.translate(lw - 0.23, 3.0, e * (th / 2 + 0.03)); parts.push(ring); // rose edge
     }
   }
-  const g = mergeGeometries(parts.map((p) => p.toNonIndexed()), false); geoCache.set(k, g); return g;
+  const g = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)), false); geoCache.set(k, g); return g;
 }
 // hinge = plan point of the hinge edge on the wall line; dirU = plan unit from hinge toward the strike (closed);
 // swing = plan unit the leaf opens toward. Returns the H.doors entry.
