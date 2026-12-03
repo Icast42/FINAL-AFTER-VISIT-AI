@@ -873,7 +873,7 @@ export function buildHouse(model, opts = {}) {
         return false;
       };
       const isB = (p) => buried(src, p[0], p[1]) || inRoom(p);
-      const under = r.under === "wood" || /Patio|Carport/.test(r.id) ? soffitW : soffit;
+      const under0 = r.under === "wood" || /Patio|Carport/.test(r.id) ? soffitW : soffit;
       const dn = (p) => [p[0], p[1], p[2] - TH], fz = (p) => [p[0], p[1], p[2] - TH - 0.75];
       let area = 0; const anyBuried = [a, b, c, d].some(isB) || isB(at(0.5, 0.5)) || isB(at(0.25, 0.5)) || isB(at(0.75, 0.5)) || isB(at(0.5, 0.25)) || isB(at(0.5, 0.75));
       const cells = anyBuried ? [] : [[a, b, c, d]];
@@ -886,7 +886,9 @@ export function buildHouse(model, opts = {}) {
         cells.push(q);
       };
       if (anyBuried) for (let i = 0; i < nS; i++) for (let j = 0; j < nT; j++) sub(i / nS, (i + 1) / nS, j / nT, (j + 1) / nT, 0);
+      const NE_PORCH = [34.0, -22.3, 53.5, -11.5]; // covered porch behind the primary bedroom: vaulted WOOD T&G (sheet 9)
       for (const [p0, p1, p2, p3] of cells) {
+        const cx4 = (p0[0] + p2[0]) / 2, cy4 = (p0[1] + p2[1]) / 2, under = cx4 > NE_PORCH[0] && cx4 < NE_PORCH[2] && cy4 > NE_PORCH[1] && cy4 < NE_PORCH[3] ? soffitW : under0;
         fin.quad(P(...p0), P(...p1), P(...p2), P(...p3), uvOf(p0), uvOf(p1), uvOf(p2), uvOf(p3), nUp);
         under.quad(P(...dn(p0)), P(...dn(p1)), P(...dn(p2)), P(...dn(p3)), [p0[0], p0[1]], [p1[0], p1[1]], [p2[0], p2[1]], [p3[0], p3[1]], nUp.clone().negate());
         foam.quad(P(...fz(p0)), P(...fz(p1)), P(...fz(p2)), P(...fz(p3)), [0, 0], [1, 0], [1, 1], [0, 1], nUp.clone().negate());
@@ -1216,6 +1218,29 @@ export function buildHouse(model, opts = {}) {
       const holeSF = HOLES.reduce((t, [x0, y0, x1, y1]) => t + (x1 - x0) * (y1 - y0), 0);
       const l2r = rooms.find((r) => r.lvl === 2 && inPoly(-22, 12, r.poly)); if (l2r) { const k = l2r.finish === "tile" ? "tileFloorSF" : l2r.finish === "wood" ? "woodFloorSF" : "concFloorSF"; Q[k] -= holeSF; }
       Q.ceilingSF -= holeSF;
+    }
+    { // covered outdoor ceilings drawn flat on the plans (sheet 9 labels, Section A): wood T&G at 12'-0", a band closing up to
+      // the roof at the open edges, and the beam on the Patio 2 post line
+      const oc = new Buf(), ob = new Buf();
+      const OUTC = [[6.4, -22.6, 34.0, -1.3, 12.0], [-8.4, -21.7, 6.4, -14.3, 12.0]];
+      for (const [x0, y0, x1, y1, z] of OUTC) {
+        oc.quad(P(x0, y0, z), P(x1, y0, z), P(x1, y1, z), P(x0, y1, z), [x0, y0], [x1, y0], [x1, y1], [x0, y1], V3(0, -1, 0));
+        oc.quad(P(x0, y1, z + 0.02), P(x1, y1, z + 0.02), P(x1, y0, z + 0.02), P(x0, y0, z + 0.02), [x0, y1], [x1, y1], [x1, y0], [x0, y0], V3(0, 1, 0));
+        for (const [ax, ay, bx2, by] of [[x0, y0, x1, y0], [x0, y0, x0, y1], [x1, y0, x1, y1]]) { // open edges (the house side is a wall)
+          const L = Math.hypot(bx2 - ax, by - ay), n = Math.max(1, Math.ceil(L));
+          for (let k = 0; k < n; k++) {
+            const t0 = k / n, t1 = (k + 1) / n, pa = [ax + (bx2 - ax) * t0, ay + (by - ay) * t0], pb = [ax + (bx2 - ax) * t1, ay + (by - ay) * t1];
+            const za = roofAtVis(pa[0], pa[1], z) , zb = roofAtVis(pb[0], pb[1], z); if (za == null || zb == null) continue;
+            const ta = Math.max(z, za - 0.62), tb = Math.max(z, zb - 0.62); if (ta <= z + 0.05 && tb <= z + 0.05) continue;
+            for (const sg of [1, -1]) ob.quad(P(pa[0], pa[1], z), P(pb[0], pb[1], z), P(pb[0], pb[1], tb), P(pa[0], pa[1], ta), [t0 * L, z], [t1 * L, z], [t1 * L, tb], [t0 * L, ta], ay === by ? V3(0, 0, sg) : V3(sg, 0, 0));
+          }
+        }
+        Q.woodCeilSF += (x1 - x0) * (y1 - y0);
+      }
+      boxFaces(ob, ob, ob, ob, 29.0, -21.0, [1, 0], 47.4, 0.67, 12.0 - 1.33, 12.0, null); // 6×16 wood beam on the post line (Section A)
+      const om = addMesh(G.exterior, oc.geo(), M.ceilWood, "Covered patio · 12'-0\" wood T&G ceiling (sheet 9, Section A)", { cast: false });
+      addMesh(G.exterior, ob.geo(), M.beam, "Covered patio · wood beam + fascia band to the roof (Section A)");
+      void om;
     }
     // vaulted rooms: ceiling follows the roof underside (subdivided so it bends at ridges)
     const vaultW = new Buf(), vaultP = new Buf();
@@ -1726,6 +1751,11 @@ function buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, RT) {
     const clg = (x, y) => {
       const r = roomAt(x, y, L.lvl), base = bAt(x, y);
       if (r && r.vaulted) { const v = RT.vaultAt(x, y, base); if (v != null) return v - 0.08; }
+      if (!r && L.lvl === 1 && !L.garage) { // covered outdoor areas: ceiling heights as labelled on sheets 3/9
+        const inR = ([x0, y0, x1, y1]) => x > x0 && x < x1 && y > y0 && y < y1;
+        if (inR([34.0, -22.3, 53.5, -11.5])) { const v = RT.vaultAt(x, y, 0); if (v != null) return v - 0.08; } // NE porch vault
+        if (inR([6.4, -22.6, 34.0, -1.3]) || inR([-8.4, -21.7, 6.4, -14.3]) || inR([12.6, 38.9, 26.6, 46.0])) return 12.0 - 0.08; // Patio 2, under balcony, entry: 12'-0"
+      }
       return base + (r ? Math.min(r.clg, 14) : L.lvl === 1 ? 11 : 10) - 0.08;
     };
     for (const [x0, y0, x1, y1] of L.wires) { // circuits as drawn, just above the ceiling
@@ -1781,6 +1811,8 @@ function buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, RT) {
   for (const [x, z, y] of byType.fan || []) {
     const f = new THREE.Group();
     f.add(new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.35, 12), M.fan));
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 8), M.fan); rod.position.y = 0.45; f.add(rod); // downrod to the ceiling
+    const cnp = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.12, 14), M.fan); cnp.position.y = 0.84; f.add(cnp); // canopy
     for (let k = 0; k < 5; k++) { const bl = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.04, 0.45), M.fan); bl.position.set(Math.cos((k / 5) * Math.PI * 2) * 1.3, 0, Math.sin((k / 5) * Math.PI * 2) * 1.3); bl.rotation.y = -(k / 5) * Math.PI * 2; f.add(bl); }
     f.position.set(x, z - 0.9, y); f.traverse((o) => { if (o.isMesh) pick(o, "Ceiling fan w/ light (CLG. FAN, sheets 9–10)"); });
     G.electrical.add(f);
