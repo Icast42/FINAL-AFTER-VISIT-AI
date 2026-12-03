@@ -187,7 +187,7 @@ export function showerSet(headY = 6.9, valveY = 3.8, spoutY = 0) {
   const o = out(), flange = () => lathe([[0, 0], [0.12, 0], [0.12, 0.01], [0.05, 0.035], [0, 0.035]], 18).rotateX(Math.PI / 2);
   o.chrome.push(T(flange(), 0, headY + 0.05, 0));
   o.chrome.push(tube([[0, headY + 0.05, 0], [0, headY + 0.08, 0.35], [0, headY + 0.02, 0.62]], 0.03, 10));
-  o.chrome.push(T(lathe([[0, 0], [0.04, 0], [0.3, -0.03], [0.32, -0.06], [0.3, -0.08], [0, -0.08]], 24), 0, headY + 0.02, 0.7)); // 8" rain head
+  o.chrome.push(T(lathe([[0, -0.08], [0.3, -0.08], [0.32, -0.06], [0.3, -0.03], [0.04, 0], [0, 0]], 24), 0, headY + 0.02, 0.7)); // 8" rain head
   o.dark.push(T(cylY(0.27, 0.004, 24), 0, headY - 0.065, 0.7)); // nozzle face
   o.chrome.push(T(lathe([[0, 0], [0.3, 0], [0.3, 0.02], [0.27, 0.04], [0, 0.04]], 24).rotateX(Math.PI / 2), 0, valveY, 0)); // valve trim plate
   o.chrome.push(T(knob(0.07, 0.12).rotateX(Math.PI / 2), 0, valveY, 0.04));
@@ -224,16 +224,19 @@ export function sconceGeo() {
   metal.push(lathe([[0, 0], [0.16, 0], [0.16, 0.02], [0.13, 0.05], [0, 0.05]], 20).rotateX(Math.PI / 2)); // backplate
   metal.push(T(cylZ(0.028, zc - 0.05, 8), 0, 0, 0.05)); // arm
   metal.push(T(cylY(0.03, 0.09, 8), 0, -0.045, zc)); // socket collar
-  for (const [y, s] of [[0.26, 1], [-0.27, -1]]) metal.push(T(lathe([[0, 0], [0.165, 0], [0.165, 0.025 * s], [0, 0.03 * s]], 20), 0, y, zc)); // caps
+  for (const [y, s] of [[0.26, 1], [-0.27, -1]]) metal.push(T(lathe(((q) => (s > 0 ? q : q.reverse()))([[0, 0], [0.165, 0], [0.165, 0.025 * s], [0, 0.03 * s]]), 20), 0, y, zc)); // caps (profile bottom → top: faces out)
   glass.push(T(new THREE.CylinderGeometry(0.15, 0.15, 0.52, 20, 1, true), 0, 0, zc));
   return { metal: mergeAll(metal), glass: mergeAll(glass) };
 }
 // ── ceiling fan: turned motor housing, blade irons and rounded paddle blades; hangs from y = 0 at the canopy ──
 export function fanGeo(drop = 0.9) {
   const metal = [], blade = [];
-  metal.push(lathe([[0, 0], [0.26, 0], [0.22, -0.1], [0, -0.12]], 18)); // canopy
+  // lathe profiles run bottom → top so the faces point out (top → bottom turned them inside out: from the floor you
+  // saw the canopy's inner cap, a disc lying exactly in the ceiling plane, which z-fought the ceiling). The canopy's
+  // top is sunk 0.04' up into the ceiling, so no face of it is coplanar with the finished ceiling.
+  metal.push(lathe([[0, -0.12], [0.22, -0.1], [0.26, 0], [0.265, 0.04], [0, 0.04]], 18)); // canopy
   metal.push(T(cylY(0.045, drop - 0.1, 8), 0, -drop, 0)); // downrod
-  metal.push(T(lathe([[0, 0.14], [0.2, 0.14], [0.36, 0.05], [0.38, -0.05], [0.3, -0.14], [0.16, -0.18], [0, -0.18]], 20), 0, -drop - 0.12, 0)); // motor
+  metal.push(T(lathe([[0, -0.18], [0.16, -0.18], [0.3, -0.14], [0.38, -0.05], [0.36, 0.05], [0.2, 0.14], [0, 0.14]], 20), 0, -drop - 0.12, 0)); // motor
   for (let k = 0; k < 5; k++) {
     const a = (k / 5) * Math.PI * 2, b = ext(rrShape(2.2, 0.48, 0.22), 0.035, 0, 3), ir = rbox(0.55, 0.04, 0.12, 0.04, 0); // square edges: the ease on a 3/8" blade is not seen from the floor
     b.translate(1.55, -drop - 0.17, 0); b.rotateY(a); blade.push(b);
