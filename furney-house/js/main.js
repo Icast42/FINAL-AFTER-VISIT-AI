@@ -674,7 +674,7 @@ function tagMeshes() {
   const M = H.M;
   const byMat = new Map([
     [M.stone, ["stone", "intstone"]], [M.siding, ["siding"]], [M.tile, ["tile"]], [M.metal, ["metalroof"]], [M.fascia, ["gutters"]], [M.underlay, ["tile", "metalroof"]],
-    [M.frame, ["windows", "storefront", "extdoors"]], [M.glass, ["windows", "storefront"]], [M.frost, ["garagedoors"]], [M.door, ["extdoors", "intdoors"]], [M.doorPaint, ["intdoors"]],
+    [M.frame, ["windows", "storefront", "extdoors"]], [M.glass, ["windows", "storefront"]], [M.frost, ["garagedoors"]], [M.garAlu, ["garagedoors"]], [M.garJoint, ["garagedoors"]], [M.galv, ["garagedoors"]], [M.fgBlack, ["extdoors"]], [M.doorTan, ["extdoors"]], [M.door, ["extdoors", "intdoors"]], [M.doorPaint, ["intdoors"]],
     [M.drywall, ["drywall", "paint"]], [M.trim, ["drywall", "paint", "trim"]], [M.ceil, ["drywall", "paint"]], [M.soffit, ["drywall"]],
     [M.wood, ["woodfloor"]], [M.tileFloor, ["tilefloor", "walltile"]], [M.ceilWood, ["beams"]], [M.soffitWood, ["beams"]], [M.beam, ["beams"]],
     [M.cab, ["cabinets"]], [M.vanity, ["cabinets"]], [M.counter, ["counters"]], [M.steel, ["appliances"]], [M.porcelain, ["plumbfix"]],
@@ -692,6 +692,7 @@ function tagMeshes() {
     if (/fireplace/i.test(info) && grp === "fixtures") keys = ["fireplaces"];
     if (/shower glass/i.test(info)) keys = ["specialties"];
     if (/BBQ|grill/i.test(info)) keys = ["outkitchen"];
+    if (/LiftMaster|878MAX|garage door/i.test(info)) keys = ["garagedoors"];
     if (grp === "site" && o.material.map && o.material.map === M.stone.map) keys = ["retaining"];
     if (grp === "landscape" && (o.material === M.stone || o.material === M.counter)) keys = ["pool"];
     if (grp === "fixtures" && o.material === M.cab) keys = ["cabinets"];

@@ -146,8 +146,8 @@ function makeMaterials() {
     metalPanel: std({ color: 0x3b3229, roughness: 0.5, metalness: 0.45 }), // front metal panel & awnings: DARK BRONZE to match the roof (Selections p1)
     garAlu: std({ color: 0x3a3129, roughness: 0.42, metalness: 0.55 }), // CHI 3297 aluminium sections, DARK BRONZE anodised/painted finish
     garJoint: std({ color: 0x15120f, roughness: 0.7 }), // section joints, EPDM, perimeter weather seal (PWS) black
-    fgBlack: std({ color: 0x29292a, roughness: 0.5 }),
-    galv: std({ color: 0xa8acaf, roughness: 0.45, metalness: 0.6 }), // galvanised track, struts, torsion tube // painted fiberglass slab, black (garage man door)
+    fgBlack: std({ color: 0x29292a, roughness: 0.5 }), // painted fiberglass slab, black (garage man door)
+    galv: std({ color: 0xa8acaf, roughness: 0.45, metalness: 0.6 }), // galvanised track, struts, torsion tube
     doorTan: std({ color: 0xd6c9b3, roughness: 0.5 }), // smooth flush fiberglass, painted SW 7567 NATURAL TAN (Selections p1, p26)
     turf: TX.groundShader(std({ map: grassS.map, roughness: 0.8 }), 2, { stripe: 0.2 }),
     putting: TX.groundShader(std({ map: grassS.map, roughness: 0.7 }), 3),
