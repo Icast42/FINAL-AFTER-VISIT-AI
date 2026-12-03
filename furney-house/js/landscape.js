@@ -3,7 +3,7 @@
 // walls, species planting (one InstancedMesh per species), and the hardscape features drawn on the plans.
 // Plan units are feet (X east, Y south); scene x = X, y = height, z = Y. FF 0 = elev. 987.5'.
 import * as THREE from "three";
-import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
+import { mergeVertices, mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const rng = (seed) => { let s = seed >>> 0 || 1; return () => ((s = (s * 16807) % 2147483647) / 2147483647); };
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -108,7 +108,9 @@ export function siteMaterials() {
     pot: std({ color: 0x9c8462, roughness: 0.85 }),                      // cast-stone planters, tan (L5.x symbol colour)
     soil: std({ color: 0x3f2f23, roughness: 1 }),
     fire: std({ color: 0x2a2523, emissive: 0x8a3a10, emissiveIntensity: 0.6, roughness: 1 }),
-    chair: std({ color: 0x5b4a3b, roughness: 0.8 }),
+    chair: std({ color: 0x7e6249, roughness: 0.75 }),                    // stained cedar
+    hole: std({ color: 0x141412, roughness: 1 }),
+    edge: std({ color: 0x2a2826, roughness: 0.55, metalness: 0.5 }),
     mass: std({ color: 0x847e72, roughness: 0.9 }),
     massRoof: std({ color: 0x4a4d52, roughness: 0.8 }),
   };
@@ -139,28 +141,85 @@ function wallLine(ctx, buf, cap, pts, T, zb, zt, step = 2) {
     const ang = Math.atan2(y1 - y0, x1 - x0);
     for (let k = 0; k < n; k++) {
       const cx = x0 + (x1 - x0) * (k + 0.5) / n, cy = y0 + (y1 - y0) * (k + 0.5) / n;
-      const top = typeof zt === "function" ? zt(cx, cy) : zt, bot = Math.min(zb(cx, cy), top - 0.5) - 0.4;
-      const poly = rect(cx, cy, ang, L / n + 0.02, T);
-      prism(ctx, cap, poly, bot, top, buf);
+      const top = typeof zt === "function" ? zt(cx, cy) : zt, bot = Math.min(zb(cx, cy), top - 0.5) - 0.4, CT = 0.25;
+      prism(ctx, buf, rect(cx, cy, ang, L / n + 0.02, T), bot, top - CT, buf);
+      // sawn limestone cap: 3" thick, 1½" overhang both faces, ¼" joints between the 2' stones
+      prism(ctx, cap, rect(cx, cy, ang, L / n - 0.02, T + 0.25), top - CT, top, cap);
     }
   }
 }
+const growRect = (poly, e) => { const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]), x0 = Math.min(...xs) - e, x1 = Math.max(...xs) + e, y0 = Math.min(...ys) - e, y1 = Math.max(...ys) + e; return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]; };
 function lathe(profile, seg = 18) { return new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), seg); }
 
 /* ───────────── pancake boulders ───────────── */
-function pancakeGeo(seed) {
-  const rnd = rng(seed);
-  let g = new THREE.IcosahedronGeometry(1, 1); g.deleteAttribute("normal"); g.deleteAttribute("uv"); g = mergeVertices(g);
-  const p = g.attributes.position;
+// Quarried Texas limestone: an irregular, lumpy mass (multi-octave displacement, one side broken flatter) with a flat
+// bed and top (the "pancake" bedding of Hill Country ledge stone), weathered rounded arrises and faint bedding lines on
+// the sides. ysc 0.5 → ~2 wide, ~0.6 tall; riprap uses a chunkier, less bedded form.
+function rockGeo(seed, detail = 2, { top = 0.6, bot = 0.7, ysc = 0.5, bed = 1 } = {}) {
+  const rnd = rng(seed), W = Array.from({ length: 7 }, (_, i) => [new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), (1.1 + i * 0.85 + rnd() * 0.6) * 2.2, rnd() * 6.283, 0.15 / (1 + i * 0.75)]);
+  const cut = new THREE.Vector3(rnd() - 0.5, (rnd() - 0.5) * 0.3, rnd() - 0.5).normalize(), cutD = 0.55 + rnd() * 0.25, ph = rnd() * 6.283, sx = 0.88 + rnd() * 0.2, sz = 0.78 + rnd() * 0.2;
+  let g = new THREE.IcosahedronGeometry(1, detail); g.deleteAttribute("normal"); g.deleteAttribute("uv"); g = mergeVertices(g);
+  const p = g.attributes.position, v = new THREE.Vector3(), th = (u) => Math.tanh(u);
   for (let i = 0; i < p.count; i++) {
-    let x = p.getX(i), y = p.getY(i), z = p.getZ(i); const r = 0.78 + rnd() * 0.34;
-    x *= r; z *= r * (0.8 + rnd() * 0.25); y = Math.max(-0.75, Math.min(0.62, y)) * (0.92 + rnd() * 0.16); // flat bed and top: a "pancake"
-    p.setXYZ(i, x, y * 0.5, z);
+    v.fromBufferAttribute(p, i); let n = 0; for (const [d, f, phs, a] of W) n += a * Math.sin(v.dot(d) * f + phs);
+    v.multiplyScalar(1 + n);
+    const c = v.dot(cut); if (c > cutD) v.addScaledVector(cut, (cutD - c) * 0.85); // a broken (split) face
+    let y = v.y; y = y > 0 ? top * th(y / top) : -bot * th(-y / bot);   // flat bed and top
+    const side = 1 - Math.min(1, Math.abs(y) / top);
+    y += bed * 0.022 * Math.sin(y * 26 + ph) * side;                     // bedding lines on the faces
+    p.setXYZ(i, v.x * sx, y * ysc, v.z * sz);
   }
   g = g.toNonIndexed(); g.computeVertexNormals();
   const uv = [], q = g.attributes.position; for (let i = 0; i < q.count; i++) uv.push(q.getX(i) * 0.9 + q.getY(i) * 0.4, q.getZ(i) * 0.9 + q.getY(i) * 0.4);
   g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-  return g; // ~2 wide, ~0.6 tall
+  return g;
+}
+const pancakeGeo = (seed) => rockGeo(seed, 2);
+// solid boxes in a local frame (site furniture, pins): [w, h, d] centred at [x, y, z], rotated by Euler [rx, ry, rz]
+function boxPart(parts, [w, h, d], [x, y, z], [rx, ry, rz] = [0, 0, 0], bevel = 0) {
+  const g = bevel ? roundBox(w, h, d, bevel) : new THREE.BoxGeometry(w, h, d);
+  g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)));
+  parts.push(g.index ? g.toNonIndexed() : g);
+}
+// a box with its long edges eased (an 8-sided profile extruded along z): reads as milled lumber / sawn stone, not a raw cube
+function roundBox(w, h, d, e) {
+  const s = new THREE.Shape(), x = w / 2, y = h / 2, k = Math.min(e, x * 0.45, y * 0.45);
+  s.moveTo(-x + k, -y); s.lineTo(x - k, -y); s.lineTo(x, -y + k); s.lineTo(x, y - k); s.lineTo(x - k, y); s.lineTo(-x + k, y); s.lineTo(-x, y - k); s.lineTo(-x, -y + k); s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }); g.translate(0, 0, -d / 2); return g;
+}
+// tapered limb between two points (open cylinder)
+function limbPart(parts, a, b, r0, r1, seg = 7) {
+  const d = new THREE.Vector3().subVectors(b, a), L = d.length(); if (L < 1e-4) return;
+  const g = new THREE.CylinderGeometry(r1, r0, L, seg, 1, true).translate(0, L / 2, 0);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); g.translate(a.x, a.y, a.z); parts.push(g.toNonIndexed());
+}
+// Tree framework in crown units (crown radius 1, crown centre at y = Hn, half-height sq), instanced and scaled per tree:
+// a live oak forks low into 3–5 wide-spreading scaffold limbs; the ornamental trees are multi-stemmed. Branches run up
+// into the leaf cards, so the crown is carried by wood, not balanced on a pole.
+function skeletonGeo(seed, kind, Hn, sq) {
+  const rnd = rng(seed), parts = [], V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const limb = (a, b, r0, r1, bend) => {
+    const m = a.clone().lerp(b, 0.5).add(V((rnd() - 0.5) * bend, (rnd() - 0.2) * bend, (rnd() - 0.5) * bend)), rm = (r0 + r1) / 2;
+    limbPart(parts, a, m, r0, rm, 6); limbPart(parts, m, b, rm, r1, 5);
+    for (let i = 0; i < 3; i++) { const s = m.clone().lerp(b, rnd() * 0.7), ang = rnd() * 6.283, e = s.clone().add(V(Math.cos(ang) * 0.38, 0.08 + rnd() * 0.3, Math.sin(ang) * 0.38)); limbPart(parts, s, e, rm * 0.45, r1 * 0.4, 4); }
+  };
+  const crownBot = Math.max(0.1, Hn - sq * 0.8);
+  if (kind === "oak") {
+    const r0 = 0.06, f = V((rnd() - 0.5) * 0.06, crownBot * (0.75 + rnd() * 0.15), (rnd() - 0.5) * 0.06);
+    limbPart(parts, V(0, -0.2, 0), V(0, 0.04, 0), r0 * 1.6, r0 * 1.25, 9);   // root flare
+    limbPart(parts, V(0, 0.04, 0), f, r0 * 1.25, r0, 9);
+    const n = 3 + Math.floor(rnd() * 3), a0 = rnd() * 6.283;
+    for (let i = 0; i < n; i++) { const a = a0 + i / n * 6.283 + (rnd() - 0.5) * 0.7, d = 0.55 + rnd() * 0.3; limb(f, V(Math.cos(a) * d, Hn + (rnd() - 0.35) * sq * 0.7, Math.sin(a) * d), r0 * 0.72, r0 * 0.16, 0.22); }
+  } else {
+    const n = kind === "olive" ? 2 + Math.floor(rnd() * 2) : 3 + Math.floor(rnd() * 2), r0 = kind === "olive" ? 0.065 : 0.045, a0 = rnd() * 6.283;
+    for (let i = 0; i < n; i++) {
+      const a = a0 + i / n * 6.283 + (rnd() - 0.5) * 0.8, lean = 0.14 + rnd() * 0.14, b0 = V(Math.cos(a) * 0.04, -0.1, Math.sin(a) * 0.04);
+      const k = V(Math.cos(a) * lean * 0.6 + (rnd() - 0.5) * 0.05, crownBot * 0.5, Math.sin(a) * lean * 0.6 + (rnd() - 0.5) * 0.05), f = V(Math.cos(a) * lean * 1.5, crownBot * (0.9 + rnd() * 0.2), Math.sin(a) * lean * 1.5);
+      limbPart(parts, b0, k, r0, r0 * 0.85, 7); limbPart(parts, k, f, r0 * 0.85, r0 * 0.68, 7);
+      for (let j = 0; j < 2; j++) { const b = a + (j - 0.5) * 1.3 + (rnd() - 0.5) * 0.5, d = 0.45 + rnd() * 0.35; limb(f, V(Math.cos(b) * d, Hn + (rnd() - 0.25) * sq * 0.7, Math.sin(b) * d), r0 * 0.55, r0 * 0.14, 0.18); }
+    }
+  }
+  const g = mergeGeometries(parts); parts.forEach((x) => x.dispose()); return g;
 }
 
 // Interpolated level field for regions that span a grade change (boulder bands, planted banks): each cell takes the
@@ -199,7 +258,8 @@ export function slopeField(targets, others, natural, cellFt = 2) {
     let dHi = 1e9, dLo = 1e9;
     for (let c = 0; c < cand.length; c += 3) { const z = cand[c + 1]; if (cand[c + 2] && z > zHi - 0.6 && cand[c] < dHi) dHi = cand[c]; if ((usePad ? cand[c + 2] : true) && z < zLo + 0.6 && cand[c] < dLo) dLo = cand[c]; }
     if (dHi > 1e8) dHi = R * cellFt;
-    const t = dHi / (dHi + dLo + 1e-6); F[k] = zHi + (zLo - zHi) * Math.pow(t, 1.3); lip[k] = 1 - t;
+    // distances to the cell beside each side, so the field reaches each side's level at its edge (no step down at the toe)
+    const da = Math.max(0, dHi - cellFt), db = Math.max(0, dLo - cellFt), t = da + db > 1e-6 ? da / (da + db) : 0.5; F[k] = zHi + (zLo - zHi) * Math.pow(t, 1.3); lip[k] = 1 - t;
   }
   // light smoothing inside the regions
   const G = F.slice();
@@ -324,7 +384,8 @@ export function buildPool(ctx) {
   }
   // stairs: east (2 flights + landing, ~20 risers) down to the walking-zone terrace; NW (10 risers); house → deck steps
   const tr = new Buf(), trS = new Buf();
-  const tread = (poly, top, bot) => prism(ctx, tr, poly, bot, top, trS);
+  // each step: a block riser body under a 2" sawn limestone tread with a ¾" nosing proud of the riser (shadow line)
+  const tread = (poly, top, bot) => { prism(ctx, trS, poly, typeof bot === "function" ? (x, y) => Math.min(bot(x, y), top - 0.3) : Math.min(bot, top - 0.3), top - 0.17, trS); prism(ctx, tr, growRect(poly, 0.065), top - 0.17, top, tr); };
   { const e = pl.stairsE, xm = (e.x0 + e.x1) / 2, [f1, f2] = e.flights, zB = ctx.surfZ(xm, f2[1] - 2.5), n = f1[2] + f2[2], r = (DECK - zB) / (n + 1);
     let k = 0;
     for (const [za, zb, nn] of [f1, f2]) { const run = (zb - za) / nn; for (let t = 0; t < nn; t++, k++) { const top = DECK - (k + 1) * r; tread([[e.x0, za + run * t], [e.x1, za + run * t], [e.x1, za + run * (t + 1)], [e.x0, za + run * (t + 1)]], top, Math.min(ground(xm, za + run * t), top) - 0.6); } if (za === f1[0]) { const top = DECK - k * r; tread([[e.x0, f1[1]], [e.x1, f1[1]], [e.x1, f2[0]], [e.x0, f2[0]]], top, Math.min(ground(xm, f1[1]), top) - 0.6); } }
@@ -348,10 +409,12 @@ export function buildPool(ctx) {
 export function potSet(ctx, list, label) {
   const { G, SM } = ctx;
   if (!list.length) return;
-  const pot = lathe([[0.001, 0], [0.38, 0], [0.42, 0.08], [0.5, 0.9], [0.52, 0.96], [0.47, 0.98], [0.45, 0.9]], 20);
-  const soil = new THREE.CircleGeometry(0.46, 16).rotateX(-Math.PI / 2).translate(0, 0.86, 0);
-  const plant = new THREE.SphereGeometry(0.5, 10, 7).scale(0.95, 0.6, 0.95).translate(0, 1.05, 0);
-  const plantM = new THREE.MeshStandardMaterial({ color: 0x5c7841, roughness: 0.95, flatShading: true });
+  // cast-stone urn: recessed foot, tapered body, a rolled lip with a drip edge, the inner wall down to the soil
+  const pot = lathe([[0.001, 0], [0.33, 0], [0.34, 0.02], [0.32, 0.05], [0.33, 0.07], [0.37, 0.09], [0.47, 0.78], [0.485, 0.8], [0.5, 0.81], [0.53, 0.84], [0.54, 0.9], [0.53, 0.955], [0.505, 0.975], [0.47, 0.975], [0.455, 0.95], [0.45, 0.88]], 36);
+  const soil = new THREE.CircleGeometry(0.455, 24).rotateX(-Math.PI / 2).translate(0, 0.885, 0);
+  // planting: a fountain of fine, arching blades (Mexican feather grass / sotol habit), not a clipped ball
+  const plant = geoOf(bladeHabit(rng(4711), "sotol", 70, 0.75, C(0x7f9466), C(0xa9b182), 0.35)).scale(0.62, 0.95, 0.62).translate(0, 0.88, 0);
+  const plantM = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
   const im = [new THREE.InstancedMesh(pot, SM.pot, list.length), new THREE.InstancedMesh(soil, SM.soil, list.length), new THREE.InstancedMesh(plant, plantM, list.length)];
   const m4 = new THREE.Matrix4(), v = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
   list.forEach(([x, y, d, z], i) => { const h = d * 0.9; m4.compose(v.set(x, z, y), q, s.set(d, h, d)); for (const m of im) m.setMatrixAt(i, m4); });
@@ -516,7 +579,8 @@ export function buildPlanting(ctx, plants, leafTex, petalTex) {
     const cardy = habit === "tree" || habit === "mound";
     const geo = geoOf(cardy ? cardCanopy(rnd, n, sq, C(base), C(acc), share, habit === "tree" ? 6 : 3) : bladeHabit(rnd, habit, n, sq, C(base), C(acc), share));
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, ...(cardy ? { map: sp === "Texas redbud" ? petalTex : leafTex, alphaTest: 0.45 } : {}) });
-    const im = new THREE.InstancedMesh(geo, mat, list.length), tr = trunk ? new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.18, 1, 7), barkM, list.length) : null;
+    const Rm = list.map((p) => Math.max(0.5, p.d / 2)).sort((a, b) => a - b)[list.length >> 1], Hn = trunk ? (Math.max(4, Rm * 1.6) * trunk + Rm * sq) / Rm : 0;
+    const im = new THREE.InstancedMesh(geo, mat, list.length), tr = trunk ? new THREE.InstancedMesh(skeletonGeo(sp.length * 97 + list.length, sp === "Live oak" ? "oak" : sp === "Mission olive" ? "olive" : "multi", Hn, sq), barkM, list.length) : null;
     list.forEach((p, i) => {
       const R = Math.max(0.5, p.d / 2) * (0.92 + rnd() * 0.16), H = trunk ? Math.max(4, R * 1.6) * trunk + R * sq : 0;
       // shrubs in the bed under the pool terrace wall (z -52.23) are kept a canopy radius off the stone, not pressed into it
@@ -524,9 +588,9 @@ export function buildPlanting(ctx, plants, leafTex, petalTex) {
       q4.setFromEuler(e4.set(0, rnd() * Math.PI * 2, 0));
       m4.compose(v4.set(p.x, z0 + (trunk ? H : cardy ? R * sq * 0.72 : 0), py), q4, s4.set(R, R, R));
       // a tree's canopy may overhang the roof but not grow through the walls: narrow its spread until no leaf is indoors
-      if (trunk) for (let k = 0, sx = R; k < 12 && canopyIndoors(geo, m4); k++) { sx *= 0.92; m4.compose(v4, q4, s4.set(sx, R, sx)); }
+      let sx = R; if (trunk) for (let k = 0; k < 12 && canopyIndoors(geo, m4); k++) { sx *= 0.92; m4.compose(v4, q4, s4.set(sx, R, sx)); }
       im.setMatrixAt(i, m4);
-      if (tr) { const th = Math.max(1, R * 0.12); m4.compose(v4.set(p.x, z0 + H / 2, py), q4, s4.set(th, H + R * 0.2, th)); tr.setMatrixAt(i, m4); }
+      if (tr) { m4.compose(v4.set(p.x, z0, py), q4, s4.set(sx, H / Hn, sx)); tr.setMatrixAt(i, m4); } // framework: trunk / stems and limbs up into the crown
     });
     im.castShadow = cardy; im.receiveShadow = true;
     if (cardy) im.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: mat.map, alphaTest: 0.45 }); // leaf-shaped shadows, not square cards
@@ -595,7 +659,8 @@ export function buildFeatures(ctx) {
   }
   // entry walk stairs (L5.1 / L2.0: TOS 986.50 → BOS 984.50, TOS 984.25 → BOS 982.25)
   for (const s of F.entryStairs) { const run = (s.z1 - s.z0) / s.n, D = s.top - s.bot;
-    for (let k = 0; k < s.n; k++) { const top = s.top - k * D / s.n, za = s.z0 + k * run; prism(ctx, pave, [[s.x0, za], [s.x1, za], [s.x1, za + run], [s.x0, za + run]], Math.min(ground((s.x0 + s.x1) / 2, za), s.bot) - 0.5, top, paveS); }
+    for (let k = 0; k < s.n; k++) { const top = s.top - k * D / s.n, za = s.z0 + k * run; const poly = [[s.x0, za], [s.x1, za], [s.x1, za + run], [s.x0, za + run]];
+      prism(ctx, paveS, poly, Math.min(ground((s.x0 + s.x1) / 2, za), s.bot) - 0.5, top - 0.17, paveS); prism(ctx, pave, growRect(poly, 0.065), top - 0.17, top, pave); } // riser + nosed tread
     Q.landStairSF = (Q.landStairSF || 0) + (s.x1 - s.x0) * (s.z1 - s.z0); }
   addMesh(G.landscape, pave.geo(), SM.paving, "Sawn limestone pavers / stair treads · entry walk stairs, stepping pavers, west pad, west side-yard path (L5.1 / L5.2)");
   addMesh(G.landscape, paveS.geo(), SM.block, "Paver / tread edges · sawn limestone");
@@ -634,28 +699,62 @@ export function buildFeatures(ctx) {
     addMesh(G.landscape, g.geo(), SM.gravel, `Gravel fire-pit area · 1½" washed river gravel ≈${Math.round(polyArea(fp.gravel))} SF (L5.2)`, { cast: false });
     Q.gravelSF = polyArea(fp.gravel);
     const [cx, cy] = fp.c, z = surfZ(cx, cy) + 0.06, r = fp.d / 2;
-    const ring = new THREE.Mesh(lathe([[r - 0.45, 1.15], [r - 0.45, 0], [r, 0], [r + 0.05, 1.05], [r - 0.02, 1.2], [r - 0.5, 1.2]], 28), SM.block); ring.position.set(cx, z, cy); ring.castShadow = true; ring.receiveShadow = true;
-    G.landscape.add(ctx.pick(ring, "Fire pit · limestone ring ≈3'-6\" dia (L5.2)"));
-    const coals = new THREE.Mesh(new THREE.CircleGeometry(r - 0.45, 20).rotateX(-Math.PI / 2), SM.fire); coals.position.set(cx, z + 0.5, cy); G.landscape.add(ctx.pick(coals, "Fire pit bowl"));
-    const ch = new Buf();
-    for (let i = 0; i < fp.chairs; i++) { const a = i / fp.chairs * Math.PI * 2 + 0.4, px = cx + Math.cos(a) * 5.6, py = cy + Math.sin(a) * 5.6, zz = surfZ(px, py) + 0.06, ang = a + Math.PI / 2;
-      prism(ctx, ch, rect(px, py, ang, 2.2, 2.2), zz + 1.0, zz + 1.25); // seat
-      const bx = px + Math.cos(a) * 1.05, by = py + Math.sin(a) * 1.05; prism(ctx, ch, rect(bx, by, ang, 2.2, 0.25), zz + 1.25, zz + 3.0); // back
-      for (const [u, v] of [[-0.95, -0.95], [0.95, -0.95], [-0.95, 0.95], [0.95, 0.95]]) { const lx = px + Math.cos(ang) * u - Math.sin(ang) * v, ly = py + Math.sin(ang) * u + Math.cos(ang) * v; prism(ctx, ch, rect(lx, ly, ang, 0.18, 0.18), zz, zz + 1.0); } }
-    addMesh(G.landscape, ch.geo(), SM.chair, "Fire-pit chairs (3, L5.2 symbols)"); }
+    // fire ring: two courses of chopped limestone (tapered stones, staggered joints, slightly irregular faces) under a
+    // sawn limestone cap with a 1½" overhang; a steel burner ring on a bed of lava rock inside
+    const st = new Buf(), stS = new Buf(), cap = new Buf(), RI = r - 0.45, CH = 0.42;
+    const wedge = (a0, a1, ri, ro, n = 3) => { const o = []; for (let k = 0; k <= n; k++) { const a = a0 + (a1 - a0) * k / n; o.push([cx + ro * Math.cos(a), cy + ro * Math.sin(a)]); } for (let k = n; k >= 0; k--) { const a = a0 + (a1 - a0) * k / n; o.push([cx + ri * Math.cos(a), cy + ri * Math.sin(a)]); } return o; };
+    for (let c = 0; c < 2; c++) { const N = 13, off = c * 0.5;
+      for (let k = 0; k < N; k++) { const g = 0.012, a0 = (k + off) / N * Math.PI * 2 + g, a1 = (k + 1 + off) / N * Math.PI * 2 - g, ro = r + (rnd() - 0.5) * 0.05, z0 = z - 0.15 + c * CH, z1 = z + (c + 1) * CH - 0.02 + (rnd() - 0.5) * 0.03;
+        prism(ctx, st, wedge(a0, a1, RI, ro), c ? z0 + 0.02 : z0, z1, stS); } }
+    for (let k = 0; k < 10; k++) { const g = 0.006, a0 = k / 10 * Math.PI * 2 + g, a1 = (k + 1) / 10 * Math.PI * 2 - g; prism(ctx, cap, wedge(a0, a1, RI - 0.06, r + 0.12, 4), z + 2 * CH, z + 2 * CH + 0.22, cap); }
+    addMesh(G.landscape, stS.geo(), SM.block, "Fire pit · chopped limestone ring ≈3'-6\" dia (L5.2)"); addMesh(G.landscape, st.geo(), SM.block, "Fire pit stone");
+    addMesh(G.landscape, cap.geo(), SM.coping, "Fire pit cap · sawn limestone");
+    const bed = new THREE.Mesh(new THREE.CircleGeometry(RI, 24).rotateX(-Math.PI / 2), SM.fire); bed.position.set(cx, z + 0.45, cy); G.landscape.add(ctx.pick(bed, "Fire pit bowl"));
+    const burner = new THREE.Mesh(new THREE.TorusGeometry(RI * 0.55, 0.045, 8, 32).rotateX(Math.PI / 2), SM.grate); burner.position.set(cx, z + 0.62, cy); G.landscape.add(ctx.pick(burner, "Fire pit burner ring · steel"));
+    { const lr = rockGeo(91, 1, { top: 0.8, bot: 0.8, ysc: 0.7, bed: 0 }), n = 140, im = new THREE.InstancedMesh(lr, new THREE.MeshStandardMaterial({ color: 0x4a3530, roughness: 1, flatShading: true }), n), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s3 = new THREE.Vector3(), col = new THREE.Color();
+      for (let i = 0; i < n; i++) { const a = rnd() * 6.283, d = Math.sqrt(rnd()) * (RI - 0.12), sz = 0.07 + rnd() * 0.07; q.setFromEuler(e.set(rnd() * 3, rnd() * 3, rnd() * 3)); m4.compose(v.set(cx + Math.cos(a) * d, z + 0.5 + rnd() * 0.08, cy + Math.sin(a) * d), q, s3.set(sz, sz, sz)); im.setMatrixAt(i, m4); const f = 0.6 + rnd() * 0.6; im.setColorAt(i, col.setRGB(f, f * 0.85, f * 0.8)); }
+      im.receiveShadow = true; G.landscape.add(ctx.pick(im, "Fire pit · lava rock bed")); }
+    // Adirondack chairs facing the fire: slatted seat sloping back, fanned slat back with a curved top, wide flat arms
+    const parts = [];
+    for (let i = 0; i < fp.chairs; i++) { const a = i / fp.chairs * Math.PI * 2 + 0.4, px = cx + Math.cos(a) * 5.6, py = cy + Math.sin(a) * 5.6, zz = surfZ(px, py) + 0.06, th = Math.atan2(Math.cos(a), Math.sin(a));
+      const cp = [], sl = 0.16, B = 0.03; // local: x across, y up, -z toward the fire; seat slopes down to the back
+      for (const sx of [-1, 1]) {
+        boxPart(cp, [0.09, 0.42, 2.7], [sx * 1.0, 0.95, 0.15], [sl, 0, 0], B);                 // seat stringer
+        boxPart(cp, [0.12, 1.85, 0.32], [sx * 1.08, 0.93, -0.95], [0, 0, 0], B);               // front leg (carries the arm)
+        boxPart(cp, [0.45, 0.07, 2.35], [sx * 1.2, 1.9, -0.05], [0.02, 0, 0], B);              // arm
+        boxPart(cp, [0.09, 0.32, 0.12], [sx * 1.08, 1.7, -0.9], [0, 0, 0], B);                 // arm bracket
+        boxPart(cp, [0.09, 0.85, 0.3], [sx * 0.95, 0.42, 1.25], [0, 0, 0], B);                 // back leg
+      }
+      for (let k = 0; k < 7; k++) { const t = k / 6, zl = -1.05 + t * 1.75; boxPart(cp, [1.95, 0.06, 0.24], [0, 1.19 - (zl - 0.15) * Math.sin(sl), zl], [sl, 0, 0], B); } // seat slats
+      for (let k = 0; k < 6; k++) { const u = (k - 2.5) / 2.5, len = 2.55 - Math.abs(u) * Math.abs(u) * 0.35, fan = u * 0.08;  // back slats, fanned, longest in the middle
+        boxPart(cp, [0.27, len, 0.06], [u * 0.78 + Math.sin(fan) * len * 0.5, 1.0 + Math.cos(0.38) * len * 0.5, 0.82 + Math.sin(0.38) * len * 0.5], [0.38, 0, -fan], B); }
+      for (const [h, w] of [[1.55, 1.9], [2.45, 2.15]]) boxPart(cp, [w, 0.22, 0.07], [0, h, 0.8 + Math.tan(0.38) * (h - 1.0) + 0.07], [0.38, 0, 0], B); // back cross rails
+      const M4 = new THREE.Matrix4().compose(new THREE.Vector3(px, zz, py), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), th), new THREE.Vector3(1, 1, 1));
+      for (const g of cp) { g.applyMatrix4(M4); parts.push(g); } }
+    if (parts.length) { const cg = mergeGeometries(parts); parts.forEach((g) => g.dispose()); const cm = new THREE.Mesh(cg, SM.chair); cm.castShadow = cm.receiveShadow = true; G.landscape.add(ctx.pick(cm, `Fire-pit chairs (${fp.chairs}, L5.2 symbols)`)); } }
   // chipping pads: dark turf with dashed target rings (L5.2); cups + pins on the putting greens
-  { const g = new Buf(), wl = new Buf(), pins = new Buf(), fl = new Buf();
+  { const g = new Buf(), wl = new Buf(), cupB = new Buf(), pinParts = [], flagParts = [];
     for (const [cx, cy] of F.chipping) {
       flatPoly(g, circle(cx, cy, 6.5, 28).map(([x, y]) => [x, cy + (y - cy) * 0.72]), (x, y) => surfZ(x, y), 0.07);
       for (const R of [2.0, 4.0]) { const n = Math.round(R * 5); for (let i = 0; i < n; i += 1) { const a0 = i / n * Math.PI * 2, a1 = a0 + Math.PI / n; flatPoly(wl, [[cx + R * Math.cos(a0), cy + R * Math.sin(a0) * 0.72], [cx + R * Math.cos(a1), cy + R * Math.sin(a1) * 0.72], [cx + (R - 0.18) * Math.cos(a1), cy + (R - 0.18) * Math.sin(a1) * 0.72], [cx + (R - 0.18) * Math.cos(a0), cy + (R - 0.18) * Math.sin(a0) * 0.72]], (x, y) => surfZ(x, y), 0.1); } }
     }
     const greens = model.landscape.regions.putting || [];
     for (const r of greens) { const xs = r.ext.map((p) => p[0]), ys = r.ext.map((p) => p[1]); let cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2; if (!inPoly(cx, cy, r.ext)) [cx, cy] = r.ext[0];
-      const z = surfZ(cx, cy); flatPoly(wl, circle(cx, cy, 0.36, 12), () => z, 0.09);
-      prism(ctx, pins, rect(cx, cy, 0, 0.06, 0.06), z, z + 7); prism(ctx, fl, [[cx, cy], [cx + 1.4, cy], [cx + 1.4, cy + 0.02], [cx, cy + 0.02]], z + 6.0, z + 6.9); }
+      // regulation cup: 4¼" hole with a white liner lip just below the surface, dark inside; a ½" fibreglass pin in a
+      // ferrule, 7' to the top, with a flag that hangs in soft folds
+      const z = surfZ(cx, cy) + 0.08, ring = [], hole = [];
+      for (let k = 0; k < 20; k++) { const a0 = k / 20 * Math.PI * 2, a1 = (k + 1) / 20 * Math.PI * 2; ring.push([[cx + 0.2 * Math.cos(a0), cy + 0.2 * Math.sin(a0)], [cx + 0.2 * Math.cos(a1), cy + 0.2 * Math.sin(a1)], [cx + 0.177 * Math.cos(a1), cy + 0.177 * Math.sin(a1)], [cx + 0.177 * Math.cos(a0), cy + 0.177 * Math.sin(a0)]]); }
+      for (const q of ring) flatPoly(wl, q, () => z, 0.003);
+      hole.push(circle(cx, cy, 0.178, 20)); for (const h of hole) flatPoly(cupB, h, () => z, 0.001);
+      const pin = new THREE.CylinderGeometry(0.021, 0.024, 7, 10).translate(cx, z + 3.5 - 0.35, cy).toNonIndexed(), fer = new THREE.CylinderGeometry(0.035, 0.03, 0.3, 10).translate(cx, z - 0.1, cy).toNonIndexed();
+      pinParts.push(pin, fer);
+      const fg = new THREE.PlaneGeometry(1.45, 0.95, 10, 2), fp2 = fg.attributes.position;
+      for (let k = 0; k < fp2.count; k++) { const u = (fp2.getX(k) + 0.725) / 1.45; fp2.setZ(k, Math.sin(u * 7.5 + 0.4) * 0.07 * u); fp2.setY(k, fp2.getY(k) - u * u * 0.12); }
+      fg.computeVertexNormals(); fg.translate(cx + 0.745, z + 6.15, cy); flagParts.push(fg); }
     addMesh(G.landscape, g.geo(), SM.chip, `Chipping pads · 4, dark artificial turf (L5.2)`, { cast: false });
-    addMesh(G.landscape, wl.geo(), SM.white, "Chipping-pad target rings + putting cups", { cast: false });
-    addMesh(G.landscape, pins.geo(), SM.white, "Putting-green pins"); addMesh(G.landscape, fl.geo(), SM.flag, "Putting-green flags"); }
+    addMesh(G.landscape, wl.geo(), SM.white, "Chipping-pad target rings + cup liners", { cast: false });
+    addMesh(G.landscape, cupB.geo(), SM.hole, "Putting cups · 4¼\"", { cast: false });
+    if (pinParts.length) { const pm = new THREE.Mesh(mergeGeometries(pinParts), SM.white); pm.castShadow = true; G.landscape.add(ctx.pick(pm, "Putting-green pins")); const fm = new THREE.Mesh(mergeGeometries(flagParts), SM.flag); fm.castShadow = true; G.landscape.add(ctx.pick(fm, "Putting-green flags")); } }
   // drainage: catch basin / atrium inlets, culvert with headwalls, rip-rap outlets (L2.0)
   { const gr = new Buf(), at = new Buf(), hw = new Buf();
     for (const it of F.inlets) { const z = surfZ(it.x, it.y);
@@ -673,7 +772,7 @@ export function buildFeatures(ctx) {
       if (dir !== ang) { const z = ground(ox, oy); const p = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.4, 12, 1, true), SM.pipe); p.rotation.z = Math.PI / 2; p.rotation.y = -dir; p.position.set(ox, z + 0.5, oy); G.landscape.add(ctx.pick(p, "Drain pipe outlet to rip-rap (L2.0)")); }
       for (let i = 0; i < 90; i++) { const d = 1 + rnd() * 9, sp = (rnd() - 0.5) * (0.4 + d * 0.11), x = ox + Math.cos(dir) * d - Math.sin(dir) * sp * d, y = oy + Math.sin(dir) * d + Math.cos(dir) * sp * d; rr.push([x, ground(x, y), y, 0.35 + rnd() * 0.45]); }
     }
-    const rg = new THREE.DodecahedronGeometry(1, 0), im = new THREE.InstancedMesh(rg, SM.riprap, rr.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3();
+    const rg = rockGeo(61, 1, { top: 0.85, bot: 0.9, ysc: 0.85, bed: 0 }), im = new THREE.InstancedMesh(rg, SM.riprap, rr.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3();
     rr.forEach(([x, y, z, r], i) => { q.setFromEuler(e.set(rnd() * 3, rnd() * 3, rnd() * 3)); m4.compose(v.set(x, y + r * 0.3, z), q, s.set(r, r * 0.7, r)); im.setMatrixAt(i, m4); });
     im.castShadow = true; im.receiveShadow = true; G.landscape.add(ctx.pick(im, "Rip-rap aprons · culvert + drain outlets (L2.0)"));
     Q.inlets = F.inlets.length; }
@@ -708,8 +807,98 @@ export function buildFeatures(ctx) {
     }
     addMesh(G.landscape, cw.geo(), SM.conc, "Concrete curb wall · 30\" max height incl. 6\" curb (L2.0, 2 locations)");
     addMesh(G.landscape, cc.geo(), SM.conc, "Concrete curb wall cap"); Q.curbWallSF = sf; }
+  // steel landscape edging (3/16" × 4", black) where a planting bed meets lawn or turf: a crisp line that holds the mulch,
+  // its top ½" proud of the higher surface
+  if (ctx.landPads && ctx.landAt) { const ed = new Buf(), SOFT = new Set(["lawn", "turf", "putting"]); let lf = 0;
+    for (const pd of ctx.landPads) { if (pd.land !== "mulch" || pd.slope) continue;
+      for (const ring of pd.rings) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const a = ring[j], b = ring[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.05) continue;
+        const n = Math.max(1, Math.ceil(L / 2)), ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L;
+        for (let k = 0; k < n; k++) { const t0 = k / n, t1 = (k + 1) / n, mx = a[0] + (b[0] - a[0]) * (t0 + t1) / 2, my = a[1] + (b[1] - a[1]) * (t0 + t1) / 2;
+          let nb = null; for (const s of [1, -1]) { const q = ctx.landAt(mx - uy * 0.7 * s, my + ux * 0.7 * s); if (q && q !== pd && SOFT.has(q.land)) nb = q; } if (!nb) continue;
+          const x0 = a[0] + (b[0] - a[0]) * t0, y0 = a[1] + (b[1] - a[1]) * t0, x1 = a[0] + (b[0] - a[0]) * t1, y1 = a[1] + (b[1] - a[1]) * t1;
+          const top = Math.max(surfZ(mx - uy * 0.4, my + ux * 0.4), surfZ(mx + uy * 0.4, my - ux * 0.4)) + 0.05;
+          prism(ctx, ed, [[x0 - uy * 0.008, y0 + ux * 0.008], [x1 - uy * 0.008, y1 + ux * 0.008], [x1 + uy * 0.008, y1 - ux * 0.008], [x0 + uy * 0.008, y0 - ux * 0.008]], top - 0.45, top); lf += L / n; } } }
+    if (lf) { addMesh(G.landscape, ed.geo(), SM.edge, `Steel landscape edging ≈${Math.round(lf)} LF`, { cast: false }); Q.edgingLF = Math.round(lf); } }
   // limestone pancake boulder accents (L5.x symbols)
-  { const geo = pancakeGeo(17), im = new THREE.InstancedMesh(geo, SM.rock, F.boulders.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3();
+  { const geo = rockGeo(17, 3), im = new THREE.InstancedMesh(geo, SM.rock, F.boulders.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3();
     F.boulders.forEach(([x, y, d], i) => { q.setFromEuler(e.set(0, rnd() * 6.3, 0)); m4.compose(v.set(x, surfZ(x, y) + d * 0.12, y), q, s.set(d / 2, d * 0.45, d / 2 * 0.8)); im.setMatrixAt(i, m4); });
     im.castShadow = true; im.receiveShadow = true; G.landscape.add(ctx.pick(im, `Limestone pancake boulder accents · ${F.boulders.length} (L5.x, L6.0)`)); }
+}
+
+/* ───────────── surroundings: existing native trees and the valley beyond (sheet 2 "existing trees") ───────────── */
+// Hill Country savanna around the built area: live-oak motts with Ashe juniper, scattered singles, kept off every
+// landscape surface, the drive, pads and utilities, and out of the view corridor from the pool terrace to the river.
+// Beyond the lot, tree masses (lower detail) line the fields and the Guadalupe's banks, so the horizon reads as
+// wooded hills rather than the edge of a plane. Existing, so they sit with the site (shown at every stage).
+export function buildSurroundings(ctx, leafTex) {
+  const { G, Q, model } = ctx, rnd = rng(7319), Z = ctx.farZ || ctx.ground, F = (model.landscape || {}).features || {};
+  const boxes = (ctx.landPads || []).map((pd) => { const xs = pd.rings[0].map((p) => p[0]), ys = pd.rings[0].map((p) => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), pd]; });
+  const GB = model.garage.bbox, keep = [[-170, 88, 12], [-200, 103, 16], [-12, 62, 30]]; // well, cistern, septic field
+  for (const p of F.garage2 || []) keep.push([p[0], p[1], 18]);
+  if (F.culvert) for (let t = 0; t <= 1; t += 0.2) keep.push([F.culvert.inlet[0] + (F.culvert.outlet[0] - F.culvert.inlet[0]) * t, F.culvert.inlet[1] + (F.culvert.outlet[1] - F.culvert.inlet[1]) * t, 10]);
+  for (const o of F.outlets || []) keep.push([o[0], o[1], 12]);
+  const placed = [];
+  const free = (x, y, r) => {
+    const m = r + 10;
+    if (x > -95 - m && x < 80 + m && y > -75 - m && y < 75 + m) return false; // house, pool terrace, entry court
+    if (x > GB[0] - 12 - m && x < GB[2] + 12 + m && y > GB[1] - 12 - m && y < GB[3] + 12 + m) return false;
+    if (y < -70 && Math.abs(x - 15) < (-70 - y) * 0.55 + 40 && y > -760) return false; // view from the pool terrace to the river
+    for (const [kx, ky, kr] of keep) if (Math.hypot(x - kx, y - ky) < kr + r) return false;
+    for (const [x0, y0, x1, y1, pd] of boxes) {
+      if (x < x0 - m || x > x1 + m || y < y0 - m || y > y1 + m) continue;
+      for (let a = 0; a < 8; a++) { const px = x + Math.cos(a * 0.785) * m, py = y + Math.sin(a * 0.785) * m; if (ctx.ringsIn(pd.rings, px, py)) return false; }
+      if (ctx.ringsIn(pd.rings, x, y)) return false;
+    }
+    for (const [px, py, pr] of placed) if (Math.hypot(x - px, y - py) < (pr + r) * 0.62) return false;
+    return true;
+  };
+  // ---- on the lot: live-oak motts with juniper, and singles ----
+  const oaks = [], juns = [];
+  const tryPut = (list, x, y, r) => { if (!free(x, y, r)) return false; placed.push([x, y, r]); list.push([x, y, r]); return true; };
+  for (let c = 0, n = 0; c < 400 && n < 46; c++) {
+    const a = rnd() * Math.PI * 2, d = 120 + Math.pow(rnd(), 0.8) * 520, cx = Math.cos(a) * d, cy = Math.sin(a) * d;
+    if (!free(cx, cy, 8)) continue; n++;
+    const no = rnd() < 0.75 ? 1 + Math.floor(rnd() * 2) : 0, nj = 1 + Math.floor(rnd() * 6);
+    for (let i = 0; i < no; i++) tryPut(oaks, cx + (rnd() - 0.5) * 30, cy + (rnd() - 0.5) * 30, 13 + rnd() * 11);
+    for (let i = 0; i < nj; i++) { const b = rnd() * 6.3, rr = 14 + rnd() * 26; tryPut(juns, cx + Math.cos(b) * rr, cy + Math.sin(b) * rr, 5 + rnd() * 4.5); }
+  }
+  for (let c = 0; c < 260; c++) { const a = rnd() * Math.PI * 2, d = 110 + rnd() * 560; (rnd() < 0.35 ? tryPut(oaks, Math.cos(a) * d, Math.sin(a) * d, 11 + rnd() * 10) : tryPut(juns, Math.cos(a) * d, Math.sin(a) * d, 4.5 + rnd() * 4)); }
+  const barkM = new THREE.MeshStandardMaterial({ color: 0x4f4336, roughness: 1 });
+  const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e4 = new THREE.Euler(), v4 = new THREE.Vector3(), s4 = new THREE.Vector3(), col = new THREE.Color();
+  const cardSet = (list, geo, base, sq, trunk, label) => {
+    if (!list.length) return;
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.92, side: THREE.DoubleSide, map: leafTex, alphaTest: 0.45 });
+    const Hn = trunk ? 0.5 * trunk + sq : 0, tr = trunk ? new THREE.InstancedMesh(skeletonGeo(5150, "oak", Hn, sq), barkM, list.length) : null;
+    const im = new THREE.InstancedMesh(geo, mat, list.length);
+    list.forEach(([x, y, R], i) => {
+      const z0 = Z(x, y), H = trunk ? Math.max(4, R * 0.5) * trunk + R * sq : R * sq * 0.82, w = 0.85 + rnd() * 0.3;
+      q4.setFromEuler(e4.set(0, rnd() * 6.3, 0)); m4.compose(v4.set(x, z0 + H, y), q4, s4.set(R * w, R * (0.9 + rnd() * 0.2), R / w)); im.setMatrixAt(i, m4);
+      im.setColorAt(i, col.setRGB(0.86 + rnd() * 0.2, 0.86 + rnd() * 0.2, 0.84 + rnd() * 0.16));
+      if (tr) { m4.compose(v4.set(x, z0, y), q4, s4.set(R * w, H / Hn, R / w)); tr.setMatrixAt(i, m4); }
+    });
+    im.castShadow = true; im.receiveShadow = true; im.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafTex, alphaTest: 0.45 });
+    G.site.add(ctx.pick(im, label)); if (tr) { tr.castShadow = true; G.site.add(ctx.pick(tr, "Existing live oak trunks")); }
+  };
+  // live oak: broad, low, spreading crown of several lobes; Ashe juniper: dense, foliage to the ground, irregular cone
+  cardSet(oaks, geoOf(cardCanopy(rnd, 760, 0.5, C(0x4a5a32), C(0x3a4829), 0.35, 7)), null, 0.5, 0.32, `Existing live oaks · ${oaks.length}, native`);
+  cardSet(juns, geoOf(cardCanopy(rnd, 420, 1.35, C(0x3c4a34), C(0x56603f), 0.3, 4)), null, 1.35, 0, `Ashe juniper · ${juns.length}, native stand`);
+  // ---- beyond the lot: tree masses (low-poly crowns), denser along the river ----
+  const far = [];
+  const cluster = (cx, cy, n, spread, rLo, rHi) => { for (let i = 0; i < n; i++) { const a = rnd() * 6.3, d = Math.sqrt(rnd()) * spread, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d; const D = Math.hypot(x, y); if (D < 640 || D > 2900) continue; if (!free(x, y, 6)) continue; far.push([x, y, rLo + rnd() * (rHi - rLo), rnd()]); } };
+  for (let c = 0; c < 230; c++) { const a = rnd() * Math.PI * 2, d = 700 + Math.pow(rnd(), 0.7) * 2100; cluster(Math.cos(a) * d, Math.sin(a) * d, 6 + Math.floor(rnd() * 16), 40 + rnd() * 110, 9, 22); }
+  for (let x = -2800; x < 2800; x += 34) { const y = -860 + Math.sin(x / 410) * 70 + Math.sin(x / 137) * 22; cluster(x, y, 3, 60, 14, 28); } // riparian pecan / cypress / sycamore along the Guadalupe
+  if (far.length) {
+    // lighter cards than the lot's trees (fewer, larger leaf clusters): the same leaf texture, so they read as foliage, not blobs
+    const geoA = geoOf(cardCanopy(rnd, 120, 0.72, C(0x4b5c34), C(0x3a4829), 0.35, 5)), geoB = geoOf(cardCanopy(rnd, 100, 1.2, C(0x3c4a34), C(0x535e3e), 0.3, 3));
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.95, side: THREE.DoubleSide, map: leafTex, alphaTest: 0.4 });
+    for (const [geo, pick, label] of [[geoA, (t) => t < 0.55, "Distant live oak / pecan masses"], [geoB, (t) => t >= 0.55, "Distant juniper masses"]]) {
+      const L = far.filter((f) => pick(f[3])); if (!L.length) continue;
+      const im = new THREE.InstancedMesh(geo, mat, L.length);
+      L.forEach(([x, y, R, t], i) => { const sq = geo === geoA ? 0.72 : 1.2; q4.setFromEuler(e4.set(0, rnd() * 6.3, 0)); m4.compose(v4.set(x, Z(x, y) + R * sq * 0.85, y), q4, s4.set(R, R, R)); im.setMatrixAt(i, m4);
+        const k = 0.72 + rnd() * 0.36; im.setColorAt(i, col.setRGB(k * (0.95 + rnd() * 0.1), k, k * (0.9 + rnd() * 0.1))); });
+      im.receiveShadow = false; im.castShadow = false; G.site.add(ctx.pick(im, label));
+    }
+  }
+  Q.existingTrees = oaks.length + juns.length;
 }
