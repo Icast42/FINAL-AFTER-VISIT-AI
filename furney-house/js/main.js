@@ -1096,7 +1096,7 @@ function tickTour(now) {
 }
 
 /* ───────── walk-through (first person, wall collision, doors passable) ───────── */
-const walk = { on: false, yaw: 0, pitch: 0, lvl: 1, keys: new Set(), pad: null, last: 0, saved: null, vx: 0, vz: 0, bob: 0, z: 0, where: "" };
+const walk = { on: false, sx: 0, sy: 0, yaw: 0, pitch: 0, lvl: 1, keys: new Set(), pad: null, last: 0, saved: null, vx: 0, vz: 0, bob: 0, z: 0, where: "" };
 // stair (sheet 3): 20 risers @ 7.5", climbing toward -y between x -30.0 and -26.7, foot at y 20.43, landing at y 4.6
 const STAIR = { x0: -30.0, x1: -26.7, yFoot: 20.43, yTop: 4.6 };
 function stairZ(x, y) { if (x < STAIR.x0 - 0.2 || x > STAIR.x1 + 0.2 || y > STAIR.yFoot + 0.6 || y < STAIR.yTop - 0.4) return null; return Math.max(0, Math.min(1, (STAIR.yFoot + 0.6 - y) / (STAIR.yFoot + 0.6 - STAIR.yTop))) * H.FFL2; }
@@ -1138,12 +1138,12 @@ function walkStart() {
   if (xrMode !== "off") xrPreset("off");
   camera.fov = 62; camera.near = 0.15; camera.updateProjectionMatrix();
   walk.yaw = 0; walk.pitch = -0.04; // face up the sheet, from the foyer toward the great room
-  document.body.classList.add("walking"); $("#walkHud").hidden = false; $("#walkBtn").setAttribute("aria-pressed", "true");
+  document.body.classList.add("walking"); $("#walkHud").hidden = false; requestAnimationFrame(() => document.documentElement.style.setProperty("--walkhud", $("#walkHud").offsetHeight + "px")); // stick sits above the walk bar on phones $("#walkBtn").setAttribute("aria-pressed", "true");
   walkTo(1); toast(mobile ? "Walk mode · drag to look, hold the arrows to move" : "Walk mode · drag to look, W A S D to move");
 }
 function walkStop() {
   if (!walk.on) return;
-  walk.on = false; walk.keys.clear(); walk.pad = null; controls.enabled = true;
+  walk.on = false; walk.keys.clear(); walk.sx = walk.sy = 0; controls.enabled = true;
   const v = walk.saved; renderer.toneMappingExposure = v.exp; walk.where = ""; camera.fov = v.fov; camera.near = v.near; camera.updateProjectionMatrix();
   camera.position.copy(v.pos); controls.target.copy(v.tgt); controls.update(); setFloor("all");
   document.body.classList.remove("walking"); $("#walkHud").hidden = true; $("#walkBtn").setAttribute("aria-pressed", "false"); needsRender = true;
@@ -1161,8 +1161,8 @@ function tickWalk(now) {
     if (moving) needsRender = true;
   }
   if (!walk.on) return;
-  const k = walk.keys, f = (k.has("KeyW") || k.has("ArrowUp") || walk.pad === "f" ? 1 : 0) - (k.has("KeyS") || k.has("ArrowDown") || walk.pad === "b" ? 1 : 0);
-  const sd = (k.has("KeyD") || walk.pad === "r" ? 1 : 0) - (k.has("KeyA") || walk.pad === "l" ? 1 : 0);
+  const k = walk.keys, f = Math.max(-1, Math.min(1, (k.has("KeyW") || k.has("ArrowUp") ? 1 : 0) - (k.has("KeyS") || k.has("ArrowDown") ? 1 : 0) - walk.sy));
+  const sd = Math.max(-1, Math.min(1, (k.has("KeyD") ? 1 : 0) - (k.has("KeyA") ? 1 : 0) + walk.sx)); // the analog stick adds a proportional push
   const turn = (k.has("ArrowRight") ? 1 : 0) - (k.has("ArrowLeft") ? 1 : 0);
   if (walk.tour && (f || sd || turn)) walk.tour = null;
   if ((f || sd) && walk.eye !== 5.6) walk.eye = 5.6;
@@ -1208,14 +1208,29 @@ function tickWalk(now) {
   let drag = null;
   canvas.addEventListener("pointerdown", (e) => { if (walk.on) { drag = [e.clientX, e.clientY]; canvas.setPointerCapture?.(e.pointerId); } });
   canvas.addEventListener("pointermove", (e) => { if (!walk.on || !drag) return; walk.yaw += (e.clientX - drag[0]) * 0.0042; walk.pitch = Math.max(-1.2, Math.min(1.2, walk.pitch - (e.clientY - drag[1]) * 0.0042)); drag = [e.clientX, e.clientY]; walkApply(); });
-  addEventListener("pointerup", () => { drag = null; walk.pad = null; });
+  addEventListener("pointerup", () => { drag = null; });
   addEventListener("keydown", (e) => { if (!walk.on || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return; if (e.code === "Escape") return walkStop(); walk.keys.add(e.code); if (/Arrow/.test(e.code)) e.preventDefault(); });
   addEventListener("keyup", (e) => walk.keys.delete(e.code));
   addEventListener("blur", () => walk.keys.clear());
   $("#walkBtn").addEventListener("click", () => (walk.on ? walkStop() : walkStart()));
   $("#walkExit").addEventListener("click", walkStop);
   $$("[data-wl]").forEach((b) => b.addEventListener("click", () => walkTo(+b.dataset.wl)));
-  $$("[data-mv]").forEach((b) => { b.addEventListener("pointerdown", (e) => { e.preventDefault(); walk.pad = b.dataset.mv; }); b.addEventListener("pointerleave", () => (walk.pad = null)); });
+  // virtual analog stick: drag the knob any direction; distance from centre sets the speed
+  const stick = $("#walkStick"), knob = $("#walkKnob"); let sid = null;
+  const stickSet = (e) => {
+    const r = stick.getBoundingClientRect(), R = r.width / 2 - 8;
+    let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2); const d = Math.hypot(dx, dy);
+    if (d > R) { dx *= R / d; dy *= R / d; }
+    knob.style.transform = `translate(${dx}px,${dy}px)`;
+    const m = Math.min(1, d / R), dead = 0.12, g = m < dead ? 0 : (m - dead) / (1 - dead); // dead zone so a resting thumb doesn't drift
+    walk.sx = d ? (dx / d) * g : 0; walk.sy = d ? (dy / d) * g : 0;
+  };
+  const stickEnd = (e) => { if (e.pointerId !== sid) return; sid = null; walk.sx = walk.sy = 0; knob.style.transform = ""; stick.classList.remove("on"); };
+  stick.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); sid = e.pointerId; stick.setPointerCapture?.(e.pointerId); stick.classList.add("on"); stickSet(e); });
+  stick.addEventListener("pointermove", (e) => { if (e.pointerId === sid) { e.preventDefault(); stickSet(e); } });
+  stick.addEventListener("pointerup", stickEnd); stick.addEventListener("pointercancel", stickEnd); stick.addEventListener("lostpointercapture", stickEnd);
+  stick.addEventListener("contextmenu", (e) => e.preventDefault());
+  stick.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false }); // iOS: no magnifier, callout or text selection while held
 }
 
 /* ───────── construction workspace (15 tabs; replaces the 5-tab Intelligence modal) ───────── */

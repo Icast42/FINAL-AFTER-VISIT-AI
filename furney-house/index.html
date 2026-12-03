@@ -145,10 +145,10 @@
       </div>
     </div>
     <div class="hud tc card walk-hud" id="walkHud" hidden>
-      <span class="small walk-tip">Drag to look · W A S D or arrow keys to move · Shift = faster · Esc exits</span>
+      <span class="small walk-tip">Drag to look · stick, W A S D or arrow keys to move · Shift = faster · Esc exits</span>
       <span class="row-btns"><button type="button" class="chip sm" data-wl="1" aria-pressed="true">1st floor</button><button type="button" class="chip sm" data-wl="2" aria-pressed="false">2nd floor</button><button type="button" class="chip sm" id="walkLight" aria-pressed="false">Room lights</button><button type="button" class="chip sm" id="walkExit">Exit walk</button></span><span class="small muted" id="walkWhere"></span>
-      <span class="walk-pad only-m"><button type="button" data-mv="f">▲</button><button type="button" data-mv="l">◀</button><button type="button" data-mv="b">▼</button><button type="button" data-mv="r">▶</button></span>
     </div>
+    <div class="walk-stick" id="walkStick" aria-label="Move: drag the stick" role="application"><div class="ws-ring"></div><div class="ws-knob" id="walkKnob"></div></div>
     <div class="hud tc card drone-hud" id="droneHud" hidden>
       <span class="row-btns" id="flights"></span>
       <label class="row-l"><span>Altitude</span><output id="altOut">120'</output></label>
