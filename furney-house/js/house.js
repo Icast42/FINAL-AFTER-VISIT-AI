@@ -1138,6 +1138,38 @@ export function buildHouse(model, opts = {}) {
     const ceil = new Buf(), ceilW = new Buf(), attic = new Buf(); let atticSF = 0;
     const underL2 = (x, y) => l2fp.some((ring) => inPoly(x, y, ring));
     const tri = (poly) => { const s = new THREE.Shape(); poly.forEach(([x, y], i) => (i ? s.lineTo(x, y) : s.moveTo(x, y))); return THREE.ShapeUtils.triangulateShape(poly.map(([x, y]) => new THREE.Vector2(x, y)), []); };
+    // Stairwell + OPEN TO BELOW (sheet 4: stair 4'-2" wide x −29.4..−25.2 from the top riser at y≈2.8; open-to-below
+    // x −25.2..−19.2, y 4.2..21.4 with 34"/42" rails; sheet 3: that zone is the 22'-6" WOOD ceiling, i.e. the L2 ceiling).
+    // The L2 floor and the L1 ceiling are cut out there.
+    const HOLES = [[-29.4, 3.0, -25.2, 21.4], [-25.2, 4.2, -19.2, 21.4]];
+    const splitBy = (poly, ax, v) => { // convex poly split by the line coord[ax] = v → [below, above]
+      const lo = [], hi = [];
+      for (let i = 0; i < poly.length; i++) {
+        const P0 = poly[i], P1 = poly[(i + 1) % poly.length], d0 = P0[ax] - v, d1 = P1[ax] - v;
+        if (d0 <= 0) lo.push(P0); if (d0 >= 0) hi.push(P0); // a vertex on the line belongs to both sides
+        if ((d0 < 0 && d1 > 0) || (d0 > 0 && d1 < 0)) { const t = d0 / (d0 - d1), X = [P0[0] + (P1[0] - P0[0]) * t, P0[1] + (P1[1] - P0[1]) * t]; lo.push(X); hi.push(X); }
+      }
+      return [lo.length >= 3 ? lo : null, hi.length >= 3 ? hi : null];
+    };
+    const outsideHoles = (A, Bp, C) => { // triangle minus the hole rectangles → list of triangles
+      let pieces = [[A, Bp, C]];
+      for (const [x0, y0, x1, y1] of HOLES) {
+        const next = [];
+        for (const pc of pieces) {
+          const xs = pc.map((q) => q[0]), ys = pc.map((q) => q[1]);
+          if (Math.max(...xs) <= x0 || Math.min(...xs) >= x1 || Math.max(...ys) <= y0 || Math.min(...ys) >= y1) { next.push(pc); continue; }
+          let rest = pc;
+          for (const [ax, v, keepLo] of [[0, x0, true], [0, x1, false], [1, y0, true], [1, y1, false]]) {
+            if (!rest) break; const [lo, hi] = splitBy(rest, ax, v);
+            if (keepLo) { if (lo) next.push(lo); rest = hi; } else { if (hi) next.push(hi); rest = lo; }
+          }
+          // whatever is left of `rest` lies inside the hole: dropped
+        }
+        pieces = next;
+      }
+      const out = []; for (const pc of pieces) for (let i = 1; i < pc.length - 1; i++) if (Math.abs((pc[i][0] - pc[0][0]) * (pc[i + 1][1] - pc[0][1]) - (pc[i + 1][0] - pc[0][0]) * (pc[i][1] - pc[0][1])) > 1e-6) out.push([pc[0], pc[i], pc[i + 1]]);
+      return out;
+    };
     for (const r of rooms) {
       if (polyArea(r.poly) < 4) continue;
       const rcx = r.poly.reduce((a, p) => a + p[0], 0) / r.poly.length, rcy = r.poly.reduce((a, p) => a + p[1], 0) / r.poly.length;
@@ -1148,7 +1180,7 @@ export function buildHouse(model, opts = {}) {
       const czAt = (x, y) => { const rr = roofAtVis(x, y, base + 6); return rr != null ? Math.min(cz, rr - 0.62) : cz; };
       for (const [a, b, c] of t) {
         const A = r.poly[a], Bp = r.poly[b], C = r.poly[c];
-        buf.tri(P(A[0], A[1], base + 0.03), P(Bp[0], Bp[1], base + 0.03), P(C[0], C[1], base + 0.03), A, Bp, C, V3(0, 1, 0));
+        for (const [A2, B2_, C2] of r.lvl === 2 ? outsideHoles(A, Bp, C) : [[A, Bp, C]]) buf.tri(P(A2[0], A2[1], base + 0.03), P(B2_[0], B2_[1], base + 0.03), P(C2[0], C2[1], base + 0.03), A2, B2_, C2, V3(0, 1, 0));
         if (!r.vaulted) {
           // split into ≤1.5 ft pieces only where some part of this triangle sits under a roof lower than the ceiling
           const parts = [[A, Bp, C]], out = [];
@@ -1159,7 +1191,7 @@ export function buildHouse(model, opts = {}) {
             if (e[0] > 1.5 && out.length + parts.length < 4000) { const [, u1, u2, u3] = e; const mid = [(u1[0] + u2[0]) / 2, (u1[1] + u2[1]) / 2]; parts.push([u1, mid, u3], [mid, u2, u3]); continue; }
             out.push([p, q, w3]); if (!low && [p, q, w3].some((v) => czAt(v[0], v[1]) < cz - 0.01)) low = true;
           }
-          for (const [p, q, w3] of low ? out : [[A, Bp, C]]) {
+          for (const [p, q, w3] of (low ? out : [[A, Bp, C]]).flatMap(([p0, q0, w0]) => (r.lvl === 1 ? outsideHoles(p0, q0, w0) : [[p0, q0, w0]]))) {
             const zp = low ? czAt(p[0], p[1]) : cz, zq = low ? czAt(q[0], q[1]) : cz, zw = low ? czAt(w3[0], w3[1]) : cz;
             cb.tri(P(p[0], p[1], zp), P(q[0], q[1], zq), P(w3[0], w3[1], zw), p, q, w3, V3(0, -1, 0));
             if (r.lvl === 2 || !underL2((p[0] + q[0] + w3[0]) / 3, (p[1] + q[1] + w3[1]) / 3)) { // vented attic above: insulation lies on the ceiling
@@ -1172,6 +1204,18 @@ export function buildHouse(model, opts = {}) {
       const a = polyArea(r.poly);
       if (r.finish === "wood") Q.woodFloorSF += a; else if (r.finish === "tile") Q.tileFloorSF += a; else Q.concFloorSF += a;
       if (!r.vaulted) { Q.ceilingSF += a; if (r.woodClg) Q.woodCeilSF += a; }
+    }
+    { // drywall-wrapped floor edge at the open-to-below (east and north edges; the stair side gets the rail)
+      const fz0 = 11.0, fz1 = FFL2 + 0.03;
+      for (const [x0, y0, x1, y1] of [[-19.2, 4.2, -19.2, 21.4], [-25.2, 4.2, -19.2, 4.2]]) for (const sg of [1, -1]) {
+        const n = x0 === x1 ? V3(sg, 0, 0) : V3(0, 0, sg);
+        ceil.quad(P(x0, y0, fz0), P(x1, y1, fz0), P(x1, y1, fz1), P(x0, y0, fz1), [y0 + x0, fz0], [y1 + x1, fz0], [y1 + x1, fz1], [y0 + x0, fz1], n);
+      }
+      Q.openToBelowSF = Math.round((HOLES[1][2] - HOLES[1][0]) * (HOLES[1][3] - HOLES[1][1]));
+      // the cut-outs are not floor (L2) or flat ceiling (L1): take them out of the takeoff
+      const holeSF = HOLES.reduce((t, [x0, y0, x1, y1]) => t + (x1 - x0) * (y1 - y0), 0);
+      const l2r = rooms.find((r) => r.lvl === 2 && inPoly(-22, 12, r.poly)); if (l2r) { const k = l2r.finish === "tile" ? "tileFloorSF" : l2r.finish === "wood" ? "woodFloorSF" : "concFloorSF"; Q[k] -= holeSF; }
+      Q.ceilingSF -= holeSF;
     }
     // vaulted rooms: ceiling follows the roof underside (subdivided so it bends at ridges)
     const vaultW = new Buf(), vaultP = new Buf();
