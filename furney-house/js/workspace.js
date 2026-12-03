@@ -6,7 +6,7 @@
 //    cost-guide unit-rate ranges (estimate.js SOURCES); allowances are labelled. Quotes are entered by the user.
 //  · Every number carries a reliability tag (Verified / Calculated / Provisional / Unresolved) and a source.
 //  · Nothing here changes the approved drawings or the model. Decisions go to an append-only log in this browser.
-import { qrSVG } from "./qr.js?v=1";
+import { qrSVG } from "./qr.js?v=17";
 
 /* ───────── constants ───────── */
 const TABS = [
@@ -349,9 +349,9 @@ export function createWorkspace(ctx) {
     const base = { src: "Luxury checklist (directive §6)", tabs: ["luxury"], conf: "Medium", savings: "None claimed.", cost: "Not priced — needs a quote.", basis: "Professional checklist item; relevance to this house is shown in the evidence. Not a claim that it is popular or technically superior." };
     const room1 = (o) => (o.rooms && o.rooms[0] ? where(o.rooms[0][0], o.rooms[0][1]) : null);
     const items = [
-      { id: "lux-scullery", title: "Working pantry / scullery function", cat: "Luxury homeowner experience", rooms: [["Pantry", 1], ["Kitchen", 1]], status: "q", rel: "P",
-        existing: `Pantry casework: ${(m.casework.filter((c) => /Pantry|coffee/i.test(c.label)).map((c) => c.label).join("; ")) || "—"}. Fixtures in the Pantry: ${fx(/Pantry/).map((f) => f.label).join(", ") || "none"}; no sink in the model's fixture list.`,
-        proposed: "Owner question: should the Pantry work as a scullery (prep sink, second dishwasher)?", reasoning: "A sink needs a drain and vent path under the post-tensioned slab, so it must be decided before the pour.", benefit: "Mess and cleanup kept out of the open kitchen.", cons: "Takes cabinet and storage space; adds under-slab plumbing.", complexity: "Medium", stage: "Before slab (under-slab drain)", approval: "Owner + architect; plumber" },
+      { id: "lux-scullery", title: "Working pantry / scullery function", cat: "Luxury homeowner experience", rooms: [["Pantry", 1], ["Kitchen", 1]], status: fx(/Pantry.*sink/i).length ? "in" : "q", rel: "P",
+        existing: `Pantry casework: ${(m.casework.filter((c) => /Pantry|coffee/i.test(c.label)).map((c) => c.label).join("; ")) || "—"}. Fixtures in the Pantry: ${fx(/Pantry/).map((f) => f.label).join(", ") || "none"}${fx(/Pantry.*sink/i).length ? " — the bar sink and DW drawers are already in the design (sheets 3, 8)." : "; no sink in the model's fixture list."}`,
+        proposed: fx(/Pantry.*sink/i).length ? "Confirm the bar-sink drain and vent route under the post-tensioned slab before the pour." : "Owner question: should the Pantry work as a scullery (prep sink, second dishwasher)?", reasoning: "A sink needs a drain and vent path under the post-tensioned slab, so it must be decided before the pour.", benefit: "Mess and cleanup kept out of the open kitchen.", cons: "Takes cabinet and storage space; adds under-slab plumbing.", complexity: "Medium", stage: "Before slab (under-slab drain)", approval: "Owner + architect; plumber" },
       { id: "lux-route", title: "Grocery and package route from the detached garage", cat: "Luxury homeowner experience", rooms: [["Mud Rm.", 1], ["Pantry", 1]], status: "q", rel: "P",
         existing: `The garage is detached (sheets 4 and 7); carport ${n0(meta.sf.carport)} SF (sheet 1).`, proposed: "Owner question: confirm the covered route from the garage/carport to the Mud Rm. and Pantry, and where deliveries are left and kept.", reasoning: "A detached garage means every grocery and package trip crosses the site.", benefit: "Daily convenience; secure package drop.", cons: "A covered walkway or package locker changes the site and landscape design.", complexity: "Low", stage: "Design (site / landscape)", approval: "Owner + architect + landscape designer" },
       { id: "lux-laundry", title: "Laundry in the primary closet", cat: "Luxury homeowner experience", rooms: [["Primary W.I.C.", 1]], status: "in", rel: "V",

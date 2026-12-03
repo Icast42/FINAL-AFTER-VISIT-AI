@@ -5,9 +5,9 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
-import * as TX from "./textures.js?v=16";
-import * as LSX from "./landscape.js?v=16";
-import { makeQueries, buildCasework, buildFixtures, buildBaseboards, trimOpening, swingLeaf, slideLeaf, chooseSwing, buildDevices, buildCeilingFixtures, buildStair, buildGuards, buildClosets } from "./interior.js?v=16";
+import * as TX from "./textures.js?v=17";
+import * as LSX from "./landscape.js?v=17";
+import { makeQueries, buildCasework, buildFixtures, buildBaseboards, trimOpening, swingLeaf, slideLeaf, chooseSwing, buildDevices, buildCeilingFixtures, buildStair, buildGuards, buildClosets } from "./interior.js?v=17";
 
 /* ───────────────────────── helpers ───────────────────────── */
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -1125,18 +1125,16 @@ export function buildHouse(model, opts = {}) {
     const cx = (c.x0 + c.x1) / 2, cy = (c.y0 + c.y1) / 2, w = c.x1 - c.x0, d = c.y1 - c.y0;
     const zb = c.label.startsWith("Patio") ? 0 : 10;
     const zs = c.top - 1.85; // stone shaft, then a cast-stone crown and a 1'-6" louvered metal shroud (METAL CHIMNEY CAP, sheets 5-8)
-    if (c.label.startsWith("Patio")) { // outdoor fireplace: firebox opening in the patio (east) face, y -45..-40.6, 4'-0" high (sheet 3 / grill elevation)
-      const fo0 = -45.0, fo1 = -40.6, fh = zb + 4.0, dep = 0.65;
+    if (c.label.startsWith("Patio")) { // outdoor fireplace: firebox opening in the patio (east) face, y -44.2..-40.08, 4'-0" high (sheet 3 / grill elevation); firebox itself in interior.js
+      const fo0 = -44.2, fo1 = -40.08, fh = zb + 4.0, dep = 0.58;
       boxFaces(B2.stone, B2.stone, B2.stone, null, cx, cy, [1, 0], w, d, zb, zs, null); // north / south faces
       boxFaces(B2.stone, null, null, null, c.x0 + 0.0, cy, [0, 1], d, 0, zb, zs, [-1, 0]); // west face
       boxFaces(null, B2.stone, null, null, c.x1, (c.y0 + fo0) / 2, [0, 1], fo0 - c.y0, 0, zb, zs, [1, 0]);
       boxFaces(null, B2.stone, null, null, c.x1, (fo1 + c.y1) / 2, [0, 1], c.y1 - fo1, 0, zb, zs, [1, 0]);
       boxFaces(null, B2.stone, null, null, c.x1, (fo0 + fo1) / 2, [0, 1], fo1 - fo0, 0, fh, zs, [1, 0]);
-      // opening returns (jambs + lintel soffit) and a dark refractory back
+      // opening returns (jambs + lintel soffit) back to the firebox face
       for (const yy of [fo0, fo1]) boxFaces(null, B2.stone, B2.stone, null, c.x1 - dep / 2, yy, [1, 0], dep, 0, zb, fh, [0, yy === fo0 ? 1 : -1]);
       B2.stone.quad(P(c.x1, fo0, fh), P(c.x1, fo1, fh), P(c.x1 - dep, fo1, fh), P(c.x1 - dep, fo0, fh), [fo0, 0], [fo1, 0], [fo1, dep], [fo0, dep], V3(0, -1, 0));
-      const fbk = new THREE.Mesh(new THREE.PlaneGeometry(fo1 - fo0, 4.0), new THREE.MeshStandardMaterial({ color: 0x1a1816, roughness: 0.95 }));
-      fbk.rotation.y = Math.PI / 2; fbk.position.set(c.x1 - dep, zb + 2.0, (fo0 + fo1) / 2); G.exterior.add(pick(fbk, "Patio 1 outdoor fireplace · firebox (sheet 3)"));
     } else {
       boxFaces(B2.stone, B2.stone, B2.stone, null, cx, cy, [1, 0], w, d, zb, zs, null);
       boxFaces(B2.stone, B2.stone, B2.stone, null, cx, cy, [0, 1], d, w, zb, zs, null);
