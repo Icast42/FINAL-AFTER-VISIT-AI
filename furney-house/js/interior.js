@@ -866,7 +866,7 @@ export function buildDevices(C, Qy) {
   // thermostats: one per air handler, on an interior wall of the largest room it serves, 60" A.F.F.
   const tstat = mergeGeometries([new THREE.BoxGeometry(0.29, 0.29, 0.07).translate(0, 0, 0.035).toNonIndexed(), new THREE.BoxGeometry(0.17, 0.11, 0.01).translate(0, 0.02, 0.072).toNonIndexed()]);
   const T = [];
-  const zoneOf = (r) => (r.lvl === 2 ? "HP-3" : (() => { const cx = r.poly.reduce((s, p) => s + p[0], 0) / r.poly.length; return cx < -30 ? "HP-1" : cx < 22 ? "HP-2" : "HP-4"; })());
+  const zoneOf = hvacZone(model);
   const rooms = model.rooms.filter((r) => r.name && polyArea(r.poly) > 80 && !/patio|balcony|w\.i\.c|bath|pwdr/i.test(r.name));
   for (const a of model.hvac.ahu) {
     const zr = rooms.filter((r) => zoneOf(r) === a.id).sort((p, q2) => polyArea(q2.poly) - polyArea(p.poly));
@@ -889,6 +889,28 @@ export function buildDevices(C, Qy) {
   Q.thermostats = T.length;
 }
 
+/* which air handler serves a room: the rooms named in each unit's "serves" list (model.hvac.ahu); "Second floor" takes every
+   L2 room; any other room joins the zone of the nearest named room on its floor. Shared by the duct layout and the thermostats. */
+export function hvacZone(model) {
+  const ahu = model.hvac.ahu || [], norm = (s) => (s || "").toLowerCase().replace(/bedroom\s*#?/g, "bed").replace(/[^a-z0-9]/g, "");
+  const cen = (r) => [r.poly.reduce((s, p) => s + p[0], 0) / r.poly.length, r.poly.reduce((s, p) => s + p[1], 0) / r.poly.length];
+  const named = (r) => {
+    for (const a of ahu) for (const it of String(a.serves || "").split("·").map((t) => t.trim().toLowerCase())) {
+      if (it === "second floor" && r.lvl === 2) return a.id;
+      if (r.lvl !== 1 || !r.name || !norm(it)) continue;
+      if (it === "primary suite" ? /^primary/i.test(r.name) : norm(r.name).startsWith(norm(it))) return a.id;
+    }
+    return null;
+  };
+  const tagged = model.rooms.map((r) => [r, named(r)]).filter(([, z]) => z), memo = new Map();
+  return (r) => {
+    if (memo.has(r)) return memo.get(r);
+    let z = named(r);
+    if (!z) { const c = cen(r); let bd = 1e9; for (const [q, zq] of tagged) { if (q.lvl !== r.lvl) continue; const cq = cen(q), d = Math.hypot(cq[0] - c[0], cq[1] - c[1]); if (d < bd) { bd = d; z = zq; } } }
+    z = z || (ahu[0] && ahu[0].id); memo.set(r, z); return z;
+  };
+}
+
 /* ───────── ceiling: recessed trims, pendants, fans, registers ───────── */
 export function buildCeilingFixtures(C, regs, sideRegs) { // (cans, pendants, fans and device plates are finished on main's buildElectrical)
   const { G, M, pick } = C;
@@ -899,27 +921,10 @@ export function buildCeilingFixtures(C, regs, sideRegs) { // (cans, pendants, fa
     arr.forEach((a, i) => { fn(a, pos, q); m4.compose(pos, q, one); im.setMatrixAt(i, m4); });
     G.fixtures.add(pick(im, label)); return im;
   };
-  // supply registers as finished louvered grilles (the HVAC layer shows the duct boots). The grille goes on the finished
-  // surface that was built there: a ray up to the first ceiling (tray, vault, step) for a ceiling register, the nearest wall
-  // face (turned to face the room) for a high sidewall one, so none is left hanging under or over a ceiling.
-  const ceils = [];
-  for (const g of [G.drywall, G.interior, G.roof]) for (const o of g.children) { const lb = String((o.userData.info && (o.userData.info.label || o.userData.info)) || ""); if (o.isMesh && /ceiling/i.test(lb) && !/header|cricket/i.test(lb)) ceils.push(o); }
-  const rc = new THREE.Raycaster(), up = new THREE.Vector3(0, 1, 0);
-  const ceilNear = (x, z, y) => { // nearest ceiling surface within 3' above or below the duct's grille height
-    let best = null; rc.set(new THREE.Vector3(x, z - 3, y), up); rc.far = 6;
-    for (const h of rc.intersectObjects(ceils, false)) if (best == null || Math.abs(h.point.y - z) < Math.abs(best - z)) best = h.point.y;
-    return best;
-  };
-  const Qy = C.Qy, Yax = new THREE.Vector3(0, 1, 0), ceilOnly = [];
-  const side2 = sideRegs.map(([x, z, y]) => {
-    const lvl = z > (C.FFL2 || 12.5) - 0.5 ? 2 : 1, base = lvl === 1 ? 0 : C.ffl2At(x, y), nf = Qy && Qy.mountFace(x, y, lvl, z - base - 0.3, z - base + 0.3, 2.5, 0.7);
-    if (!nf) { ceilOnly.push([x, z, y]); return null; } // no wall to carry it: a ceiling grille instead
-    const c = ceilNear(nf.x + nf.n[0] * 0.3, z, nf.y + nf.n[1] * 0.3); // keep it under the ceiling at the wall
-    return [nf.x + nf.n[0] * 0.012, c != null ? Math.min(z, c - 0.45) : z, nf.y + nf.n[1] * 0.012, Math.atan2(nf.n[0], nf.n[1])];
-  }).filter(Boolean);
-  const regs2 = [...regs, ...ceilOnly].map(([x, z, y]) => { const c = ceilNear(x, z, y); return [x, c != null ? c : z, y]; });
-  inst(regs2, new THREE.BoxGeometry(1.05, 0.02, 0.5), M.grille, "Supply register · 10×4 louvered, white (designed)", ([x, z, y], p) => { p.set(x, z - 0.012, y); q.identity(); });
-  inst(side2, new THREE.BoxGeometry(1.05, 0.5, 0.02), M.grille, "High sidewall supply register (designed)", ([x, z, y, r], p, qq) => { p.set(x, z, y); qq.setFromAxisAngle(Yax, r); });
+  // supply registers as finished louvered grilles (the HVAC layer shows the duct boots)
+  inst(regs, new THREE.BoxGeometry(1.05, 0.02, 0.5), M.grille, "Supply register · 10×4 louvered, white (designed)", ([x, z, y], p) => { p.set(x, z - 0.02, y); q.identity(); });
+  const Y = new THREE.Vector3(0, 1, 0);
+  inst(sideRegs, new THREE.BoxGeometry(1.05, 0.5, 0.02), M.grille, "High sidewall supply register (designed)", ([x, z, y, ry], p) => { p.set(x, z, y); q.setFromAxisAngle(Y, ry || 0); });
 }
 
 /* ───────── stair (sheet 3): oak treads with nosings, painted risers, closed stringer / 1-hr enclosure, guard ───────── */

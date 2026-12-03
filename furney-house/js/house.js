@@ -7,7 +7,7 @@ import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import * as TX from "./textures.js?v=19";
 import * as LSX from "./landscape.js?v=19";
-import { makeQueries, buildCasework, buildFixtures, buildBaseboards, trimOpening, swingLeaf, slideLeaf, chooseSwing, buildDevices, buildCeilingFixtures, buildStair, buildGuards, buildClosets } from "./interior.js?v=19";
+import { makeQueries, buildCasework, buildFixtures, buildBaseboards, trimOpening, swingLeaf, slideLeaf, chooseSwing, buildDevices, buildCeilingFixtures, buildStair, buildGuards, buildClosets, hvacZone } from "./interior.js?v=19";
 
 /* ───────────────────────── helpers ───────────────────────── */
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -15,6 +15,16 @@ const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 // (4" stone + 1" air space + ½" sheathing, sheet 10 details 04/05). Siding ≈ 1" on furring.
 export const VEN_STONE = 5.5 / 12, VEN_SIDING = 1.25 / 12;
 const P = (X, Y, Z) => V3(X, Z, Y); // plan → scene
+// Exposed ceiling beams [cx, cy, axis, length, width, z0, z1]: great room (along X) and kitchen (along Y).
+// Shared by the beam builder and the HVAC layer (registers / grilles keep off the beam soffits).
+const CEIL_BEAMS = [
+  [19.0, 4.3, [1, 0], 29, 0.67, 13.0, 14.0], [19.0, 13.3, [1, 0], 29, 0.67, 13.0, 14.0],
+  [-6.2, 8.2, [0, 1], 9, 0.67, 11.3, 12.0], [-0.5, 8.2, [0, 1], 9, 0.67, 11.3, 12.0],
+];
+const offBeams = (x, y, d) => CEIL_BEAMS.every(([cx, cy, u, L, w]) => {
+  const along = u[0] ? x - cx : y - cy, perp = u[0] ? y - cy : x - cx;
+  return Math.abs(along) > L / 2 + d || Math.abs(perp) > w / 2 + d;
+});
 export function inPoly(x, y, poly) {
   let c = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -1610,8 +1620,7 @@ export function buildHouse(model, opts = {}) {
     buildStair(C, Qy, { x0: -29.4, x1: -25.2, rise: FFL2 / 20, n: 20, yL0: 17.1, yL1: 21.4, yTopR: 2.8, xBot: -23.6 }); // sheets 3/4 plan geometry
     // exposed beams: great room 8x12 beams, ridge beams at vaulted rooms
     const bm = new Buf();
-    for (const by of [4.3, 13.3]) boxFaces(bm, bm, bm, bm, 19.0, by, [1, 0], 29, 0.67, 13.0, 14.0, null);
-    for (const bx of [-6.2, -0.5]) boxFaces(bm, bm, bm, bm, bx, 8.2, [0, 1], 9, 0.67, 11.3, 12.0, null);
+    for (const [cx, cy, u, L, w, z0, z1] of CEIL_BEAMS) boxFaces(bm, bm, bm, bm, cx, cy, u, L, w, z0, z1, null);
     // ridge beams (6x16, 1.3' deep) sit up in the apex of their vault, as built from the roof over them, and run on to the
     // end walls that carry them: never hung under the ceiling or stopped short in the air
     const ridgeBeam = (x, y, L, z0) => {
@@ -2036,6 +2045,7 @@ export function buildHouse(model, opts = {}) {
   }
 
   mark("site");
+  const condPadTops = []; // condenser pad tops: the HVAC linesets start at the units on them
   /* ---- site equipment (sheets 2-4): A/C condensers on pads behind 4' stone screen walls, pool equipment pad behind
      5' screen walls, generator pad at the garage, water well and cistern (sheet 2) ---- */
   {
@@ -2053,7 +2063,7 @@ export function buildHouse(model, opts = {}) {
     // condensers: louvered coil box, corner posts, top with fan guard
     const padTops = [];
     model.hvac.condensers.forEach(([x, y], i) => {
-      const z = pad(x, y, 3.6, 3.6); padTops[i] = z; const lab = `A/C condenser ${i + 1} · heat pump on 4" concrete pad (sheet 3; unit size assumed)`;
+      const z = pad(x, y, 3.6, 3.6); padTops[i] = z; condPadTops[i] = z; const lab = `A/C condenser ${i + 1} · heat pump on 4" concrete pad (sheet 3; unit size assumed)`;
       add(new THREE.BoxGeometry(2.8, 2.9, 2.8), dark, x, z + 1.6, y, lab);
       for (const [dx, dy] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) add(new THREE.BoxGeometry(0.22, 3.0, 0.22), M.unit, x + dx * 1.42, z + 1.6, y + dy * 1.42, lab);
       add(new THREE.BoxGeometry(3.06, 0.22, 3.06), M.unit, x, z + 3.18, y, lab);
@@ -2107,7 +2117,7 @@ export function buildHouse(model, opts = {}) {
   /* ---- MEP systems ---- */
   buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, ROUTE, Qy);
   buildPlumbing(model, G, M, Q, pick, roofAt, ffl2At, ROUTE);
-  const hv = buildHVAC(model, G, M, Q, pick, ffl2At, ROUTE, roomAt);
+  const hv = buildHVAC(model, G, M, Q, pick, ffl2At, ROUTE, roomAt, condPadTops);
   buildCeilingFixtures(C, hv.regs, hv.sideRegs); // finished supply / sidewall register grilles (shown with fixtures)
 
   mark("mep");
@@ -2376,95 +2386,506 @@ function buildPlumbing(model, G, M, Q, pick, roofAt, ffl2At, RT) {
   }
 }
 
-/* ───────────────────────── HVAC (designed) ───────────────────────── */
-function buildHVAC(model, G, M, Q, pick, ffl2At, RT, roomAt) {
-  const FFL2 = model.meta.l2ffl;
-  const H = model.hvac;
-  const box = (x, y, z, w, h, d, mat, label) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, z, y); m.castShadow = true; G.hvac.add(label ? pick(m, label) : m); return m; };
-  // condenser units are built with the site equipment (G.exterior), on their pads at grade
-  const flexR = 0.33, flex = [], ducts = [];
-  const rooms = model.rooms.filter((r) => r.name && Math.abs(r.area) > 30);
-  for (const a of H.ahu) {
-    const az = a.lvl === 2 ? ffl2At(a.x, a.y) + 1.0 : RT.cavity1(a.x, a.y);
-    box(a.x, a.y, az + 1.6, 2.2, 3.2, 2.6, M.unit, `${a.id} air handler · ${a.tons} ton · serves ${a.serves} (closet per sheet 4; sizing assumed)`);
+/* ───────────────────────── HVAC (designed) ─────────────────────────
+   A designed rough-in a mechanical contractor would recognise (there are no MEP sheets). Each air handler stands on something
+   real: the second-floor A/C closets of sheet 4 (downflow on a subbase over a floor plenum where it serves the first floor,
+   upflow on a return-air platform where it serves the second floor), or a plywood platform on the ceiling joists of the attic
+   (with a catwalk to an access hatch) where the plan has no closet. Each has a supply plenum feeding a capped trunk, a return
+   grille, a condensate drain and its lineset from the condenser pad. Every flex runout leaves a trunk takeoff and ends in a
+   boot and register flush in the ceiling of a room, or a high sidewall register where the room is vaulted. Runs that cannot
+   reach a room through attic / joist-bay space (vaults, low eaves, exterior walls) are dropped rather than left hanging. */
+function buildHVAC(model, G, M, Q, pick, ffl2At, RT, roomAt, padTops = []) {
+  const H = model.hvac, zoneOf = hvacZone(model);
+  const add = (m, label) => { m.castShadow = true; G.hvac.add(pick(m, label)); return m; };
+  const boxAB = (x0, x1, y0, y1, z0, z1, mat, label) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.02, Math.abs(x1 - x0)), Math.max(0.02, Math.abs(z1 - z0)), Math.max(0.02, Math.abs(y1 - y0))), mat);
+    m.position.set((x0 + x1) / 2, (z0 + z1) / 2, (y0 + y1) / 2); return add(m, label);
+  };
+  const boxC = (x, y, z, w, h, d, mat, label) => boxAB(x - w / 2, x + w / 2, y - d / 2, y + d / 2, z - h / 2, z + h / 2, mat, label);
+  const retGrille = (x0, x1, y0, y1, z0, z1) => { // return grille: rough-in in the HVAC layer, the finished grille with the fixtures
+    boxAB(x0, x1, y0, y1, z0, z1, M.register, "Return grille");
+    const g = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 + 0.01, z1 - z0 + 0.01, y1 - y0 + 0.01), M.grille || M.register);
+    g.position.set((x0 + x1) / 2, (z0 + z1) / 2, (y0 + y1) / 2); G.fixtures.add(pick(g, "Return air grille · filter (designed)"));
+  };
+  const UP = new THREE.Vector3(0, 1, 0);
+  const pipe = (A, B, r, mat, label) => {
+    const a = new THREE.Vector3(A[0], A[2], A[1]), b = new THREE.Vector3(B[0], B[2], B[1]), d = b.clone().sub(a), L = d.length(); if (L < 0.02) return 0;
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, L, 8), mat); m.quaternion.setFromUnitVectors(UP, d.normalize()); m.position.copy(a).add(b).multiplyScalar(0.5); add(m, label); return L;
+  };
+  const run = (pts, r, mat, label) => { let L = 0; for (let i = 0; i < pts.length - 1; i++) L += pipe(pts[i], pts[i + 1], r, mat, label); return L; };
+  const avg = (r, k) => r.poly.reduce((s, p) => s + p[k], 0) / r.poly.length;
+
+  /* ---- where ducts may run: attic over flat ceilings (enough height under the roof) or the 2nd-floor joist bay ---- */
+  const lvlBase = (lvl, x, y) => (lvl === 1 ? 0 : ffl2At(x, y));
+  const clgOf = (r, x, y) => lvlBase(r.lvl, x, y) + Math.min(r.clg, 14);
+  const wet = /w\.i\.c|bath|pwdr|powder|toilet|kitchen|pantry|utility|laundry|safe|stor|sotr|garage|craft|mud|closet|cl\./i;
+  const outdoor = /balcony|patio|porch|deck|carport|terrace/i;
+  const chim = model.chimneys || [];
+  const walls = model.walls.map((w, i) => { const [cx, cy, ux, uy, L, t] = w.r, e = L / 2 + t / 2; return { w, i, lvl: w.lvl, ext: w.ext, cx, cy, ux, uy, L, t, a: [cx - ux * e, cy - uy * e], b: [cx + ux * e, cy + uy * e] }; });
+  const extW = { 1: walls.filter((s) => s.lvl === 1 && s.ext), 2: walls.filter((s) => s.lvl === 2 && s.ext) };
+  const cross2 = (p, q, a) => (q[0] - p[0]) * (a[1] - p[1]) - (q[1] - p[1]) * (a[0] - p[0]);
+  const segX = (p, q, a, b) => cross2(p, q, a) * cross2(p, q, b) < 0 && cross2(a, b, p) * cross2(a, b, q) < 0;
+  const crossesExt = (A, B, K) => extW[K].some((s) => segX(A, B, s.a, s.b));
+  const openings = model.openings || [];
+  const allow = []; // [x0, x1, y0, y1, K]: equipment closets / platforms count as open space for their own connections
+  const blocks = []; // [x0, x1, y0, y1, K, all]: keep-out for trunks (and for flex too when all) — the air handler, its return duct
+  const blocked = (x, y, K, need) => { const m = need >= NEED_T ? 0.85 : 0.4; return blocks.some((b) => b[4] === K && (b[5] || need >= NEED_T) && x > b[0] - m && x < b[1] + m && y > b[2] - m && y < b[3] + m); }; // m: half-width of what is being routed
+  const cache = new Map();
+  // clearance over the ceiling (roof − ceiling, 99 in a joist bay), −1 where nothing may run, null between rooms (in a wall)
+  const clr = (x, y, K) => {
+    const key = K + ":" + Math.round(x * 4) + ":" + Math.round(y * 4);
+    let v = cache.get(key); if (v !== undefined) return v;
+    v = (() => {
+      if (chim.some((c) => x > c.x0 - 0.7 && x < c.x1 + 0.7 && y > c.y0 - 0.7 && y < c.y1 + 0.7)) return -1;
+      for (const a of allow) if (a[4] === K && x >= a[0] && x <= a[1] && y >= a[2] && y <= a[3]) return 99;
+      const r = roomAt(x, y, K); if (!r) return null;
+      if (r.vaulted || outdoor.test(r.name || "")) return -1;
+      if (K === 1 && RT.underL2(x, y)) return 99;
+      const c = clgOf(r, x, y), rz = RT.roofTop(x, y, c - 1); return rz == null ? -1 : rz - c;
+    })();
+    cache.set(key, v); return v;
+  };
+  const pathOK = (A, B, K, need) => {
+    const L = Math.hypot(B[0] - A[0], B[1] - A[1]), n = Math.max(1, Math.ceil(L / 0.5)); let gap = 0;
+    for (let i = 0; i <= n; i++) {
+      const x = A[0] + (B[0] - A[0]) * i / n, y = A[1] + (B[1] - A[1]) * i / n, c = clr(x, y, K);
+      if (need >= NEED_F && blocked(x, y, K, need)) return false;
+      if (c === null) { if ((gap += L / n) > 1.6) return false; continue; }
+      gap = 0; if (c < need) return false;
+    }
+    return !crossesExt(A, B, K);
+  };
+  const NEED_T = 2.0, NEED_F = 1.3, NEED_L = 1.0; // trunk, flex, lineset / drain clearance over the ceiling
+  const cav = (K) => (K === 1 ? RT.cavity1 : RT.attic2);          // centre of a run lying on the ceiling joists / in the joist bay
+  const zT = (K) => (x, y) => cav(K)(x, y) + 0.05, zF = (K) => (x, y) => cav(K)(x, y) - 0.05, zL = (K, i = 0) => (x, y) => cav(K)(x, y) - 0.28 + 0.2 * (i % 3); // linesets crossing each other pass at different heights
+  // a 3-D run through the cavity along a plan polyline (level pieces + jogs where the ceiling steps)
+  const route3 = (plan, zf) => { const out = []; for (let i = 0; i < plan.length - 1; i++) { const p = RT.routeH(plan[i], plan[i + 1], zf); if (out.length) p.shift(); out.push(...p); } return out; };
+  const rayWall = (x, y, dx, dy, lvl, maxD = 16) => {
+    let best = null;
+    for (const s of walls) {
+      if (s.lvl !== lvl) continue;
+      const nx = -s.uy, ny = s.ux, den = dx * nx + dy * ny; if (Math.abs(den) < 1e-6) continue;
+      const dist = ((s.cx - x) * nx + (s.cy - y) * ny) / den; if (dist <= 0 || dist > maxD) continue;
+      const al = (x + dx * dist - s.cx) * s.ux + (y + dy * dist - s.cy) * s.uy; if (Math.abs(al) > s.L / 2 + s.t / 2) continue;
+      const face = dist - s.t / 2 / Math.abs(den); if (!best || face < best.face) best = { face, s };
+    }
+    return best;
+  };
+  const roomsAll = model.rooms.filter((r) => (r.name ? Math.abs(r.area) > 30 : Math.abs(r.area) >= 80) && !outdoor.test(r.name || ""));
+  const inRoomM = (r, x, y, m) => inPoly(x, y, r.poly) && [[m, 0], [-m, 0], [0, m], [0, -m], [m * 0.7, m * 0.7], [-m * 0.7, m * 0.7], [m * 0.7, -m * 0.7], [-m * 0.7, -m * 0.7]].every(([dx, dy]) => inPoly(x + dx, y + dy, r.poly));
+
+  /* ---- collected geometry ---- */
+  const flex = [], regs = [], sideRegs = [], boots = [], drops = [];
+  const trunkBox = []; // [x0,x1,y0,y1,z0,z1]
+  Q.returnLF = 0; Q.linesetLF = 0; Q.condensateLF = 0;
+
+  // linesets leave each condenser at its pad, climb the nearest exterior wall in a cover and enter the attic above the plate
+  const lineIn = H.condensers.map(([x, y], i) => {
+    let b = null;
+    for (const s of extW[1]) { const al = Math.max(-s.L / 2 + 0.6, Math.min(s.L / 2 - 0.6, (x - s.cx) * s.ux + (y - s.cy) * s.uy)), px = s.cx + s.ux * al, py = s.cy + s.uy * al, d = Math.hypot(x - px, y - py); if (!b || d < b.d) b = { d, s, px, py }; }
+    const s = b.s, sg = Math.sign((x - b.px) * -s.uy + (y - b.py) * s.ux) || 1, n = [-s.uy * sg, s.ux * sg]; // outward normal
+    const out = s.t / 2 + (s.w.mat === "stone" ? VEN_STONE : VEN_SIDING) + 0.16, inn = s.t / 2 + 0.7;
+    const P0 = [b.px - n[0] * inn, b.py - n[1] * inn], zIn = zL(1, i)(P0[0], P0[1]);
+    const pad = (padTops[i] ?? 0.5), zc = pad + 0.9, F = [b.px + n[0] * out, b.py + n[1] * out];
+    const pts = [[x - n[0] * 1.42, y - n[1] * 1.42, zc], [F[0], F[1], zc], [F[0], F[1], zIn], [P0[0], P0[1], zIn]];
+    Q.linesetLF += run(pts, 0.075, M.lineset, "Refrigerant lineset");
+    boxC(F[0], F[1], (zc + zIn) / 2 + 0.15, Math.abs(n[1]) > 0.5 ? 0.42 : 0.3, zIn - zc + 0.6, Math.abs(n[1]) > 0.5 ? 0.3 : 0.42, M.unit, "Lineset cover");
+    return { P0, z: zIn };
+  });
+  // a lineset / drain line routed along the joists: two axis legs (either order) or three with a free middle leg
+  const axisRoute = (A, B, K, need) => {
+    const opts = [[A, [B[0], A[1]], B], [A, [A[0], B[1]], B]];
+    for (let m = -30; m <= 30; m += 1.5) { opts.push([A, [A[0] + m, A[1]], [A[0] + m, B[1]], B]); opts.push([A, [A[0], A[1] + m], [B[0], A[1] + m], B]); }
+    let best = null;
+    for (const o of opts) { let L = 0, ok = true; for (let i = 0; i < o.length - 1 && ok; i++) { L += Math.abs(o[i + 1][0] - o[i][0]) + Math.abs(o[i + 1][1] - o[i][1]); ok = pathOK(o[i], o[i + 1], K, need); } if (ok && (!best || L < best.L)) best = { L, o }; }
+    return best ? best.o : opts[0];
+  };
+
+  for (const [ai, a] of H.ahu.entries()) {
     Q.tons += a.tons;
-  }
-  // zone rooms to air handlers
-  const zoneOf = (r) => (r.lvl === 2 ? "HP-3" : (() => { const cx = r.poly.reduce((s, p) => s + p[0], 0) / r.poly.length; return cx < -30 ? "HP-1" : cx < 22 ? "HP-2" : "HP-4"; })());
-  const trunkZ = (lvl) => (lvl === 2 ? (model.meta.l2raised ? model.meta.l2raised.ffl : FFL2) + 10.7 : 11.6);
-  const regs = [], sideRegs = [];
-  for (const a of H.ahu) {
-    const zr = rooms.filter((r) => zoneOf(r) === a.id);
+    const zr = roomsAll.filter((r) => zoneOf(r) === a.id);
     if (!zr.length) continue;
-    const up2 = a.id === "HP-3";
-    const cav = up2 ? RT.attic2 : RT.cavity1;
-    const cs = zr.map((r) => [r.poly.reduce((s, p) => s + p[0], 0) / r.poly.length, r.poly.reduce((s, p) => s + p[1], 0) / r.poly.length, r]);
-    const xs = cs.map((c) => c[0]); const tx0 = Math.min(a.x, ...xs), tx1 = Math.max(a.x, ...xs);
-    const ty = a.y;
-    ducts.push(...RT.routeH([tx0 - 1, ty], [tx1 + 1, ty], cav));
-    ducts.push(null);
-    const z0 = cav(a.x, ty), azTop = (a.lvl === 2 ? ffl2At(a.x, a.y) + 1.0 : RT.cavity1(a.x, a.y)) + 1.6;
-    if (Math.abs(azTop - z0) > 0.2) flex.push([a.x, a.y, azTop, a.x, a.y, z0]);
-    for (const [x, y, r] of cs) {
-      const n = Math.max(1, Math.round(Math.abs(r.area) / 220));
-      for (let k = 0; k < n; k++) {
-        let rx = x + (k - (n - 1) / 2) * 4, ry = y;
-        if (!roomAt(rx, ry, r.lvl)) { rx = x; } // keep the register inside its room
-        const base = r.lvl === 1 ? 0 : ffl2At(rx, ry);
-        const ok = (px, py) => up2 || RT.cavOK(px, py);
-        // walk from the trunk toward the register; stop where the overhead space runs out
-        const L = Math.abs(ry - ty), steps = Math.max(1, Math.ceil(L / 0.75)), sgn = Math.sign(ry - ty) || 1;
-        let reach = ty;
-        for (let i = 0; i <= steps; i++) { const py = ty + sgn * Math.min(L, i * 0.75); if (!ok(rx, py)) break; reach = py; }
-        const full = Math.abs(reach - ry) < 0.8;
-        const run = RT.routeH([rx, ty], [rx, reach], cav);
-        for (let i = 0; i < run.length - 1; i++) flex.push([...run[i], ...run[i + 1]]);
-        const last = run[run.length - 1];
-        if (full && !r.vaulted) {
-          const rz = base + Math.min(r.clg, 14) - 0.05;
-          flex.push([rx, reach, last[2], rx, reach, rz + 0.1]); regs.push([rx, rz, reach]);
-        } else { // high sidewall register in the wall where the flat attic ends (vaulted rooms, low eaves)
-          const zc = (roomAt(rx, reach, r.lvl) && !roomAt(rx, reach, r.lvl).vaulted ? base + Math.min(roomAt(rx, reach, r.lvl).clg, 14) : last[2] - 0.45);
-          const rz = Math.min(zc, last[2] - 0.45) - 0.9;
-          flex.push([rx, reach, last[2], rx, reach, rz + 0.35]); sideRegs.push([rx, rz, reach, sgn]);
+    const K = zr.filter((r) => r.lvl === 2).length > zr.length / 2 ? 2 : 1;
+    const rooms = zr.filter((r) => r.lvl === K);
+    const W = 1.0 + 0.1 * a.tons, hT = 0.8; // trunk width / height
+    const label = `Air handler ${a.id} · ${a.tons} ton`;
+    let S, ret = null, unitBox, conn, drainFrom, mount;
+    const home = roomAt(a.x, a.y, a.lvl);
+    const closet = a.lvl === 2 || !home || Math.abs(home.area) < 40 || /mech|a\/c|hvac/i.test(home.name || "");
+    if (closet) {
+      /* ---- A/C closet: walls around the unit ---- */
+      const lv = a.lvl, fl = lvlBase(lv, a.x, a.y);
+      const R = { E: rayWall(a.x, a.y, 1, 0, lv), Wd: rayWall(a.x, a.y, -1, 0, lv), N: rayWall(a.x, a.y, 0, 1, lv), S: rayWall(a.x, a.y, 0, -1, lv) };
+      const cx0 = a.x - (R.Wd ? R.Wd.face : 1.5), cx1 = a.x + (R.E ? R.E.face : 1.5), cy0 = a.y - (R.S ? R.S.face : 1.5), cy1 = a.y + (R.N ? R.N.face : 1.5);
+      const longX = cx1 - cx0 >= cy1 - cy0, lenL = longX ? cx1 - cx0 : cy1 - cy0, lenS = longX ? cy1 - cy0 : cx1 - cx0;
+      const uw = Math.min(2.1, lenL - 0.2), ud = Math.min(1.8, lenS - 0.08), uh = 4.4;
+      const ux = Math.max(cx0 + (longX ? uw : ud) / 2 + 0.04, Math.min(cx1 - (longX ? uw : ud) / 2 - 0.04, a.x)), uy = Math.max(cy0 + (longX ? ud : uw) / 2 + 0.04, Math.min(cy1 - (longX ? ud : uw) / 2 - 0.04, a.y));
+      const hx = (longX ? uw : ud) / 2, hy = (longX ? ud : uw) / 2;
+      allow.push([cx0 - 0.4, cx1 + 0.4, cy0 - 0.4, cy1 + 0.4, lv]); cache.clear();
+      // return grille: in the closet wall toward a living space (not a bath / closet), nearest the unit
+      const sides = [["E", [1, 0], cx1, ux + hx], ["Wd", [-1, 0], cx0, ux - hx], ["N", [0, 1], cy1, uy + hy], ["S", [0, -1], cy0, uy - hy]];
+      let gs = null;
+      for (const [k, n, face, edge] of sides) {
+        const w = R[k]; if (!w) continue;
+        const along = n[0] ? [face + n[0] * (w.s.t + 0.6), uy] : [ux, face + n[1] * (w.s.t + 0.6)], room = roomAt(along[0], along[1], lv);
+        let sc = Math.abs(face - edge) + (w.s.ext || !room ? 1000 : 0) + (room && wet.test(room.name || "") ? 50 : 0) - (room && /hall|landing|loft|gallery/i.test(room.name || "") ? 1 : 0);
+        if (!gs || sc < gs.sc) gs = { sc, k, n, face, t: w.s.t, room };
+      }
+      const down = lv === 2 && K === 1, up = !down;
+      const z0 = fl + (up ? 1.9 : 0.2), z1 = z0 + uh; // unit bottom / top
+      mount = down ? "down" : "up";
+      if (up) { // return-air platform under the unit, open to the grille
+        const px0 = gs.n[0] > 0 ? ux - hx - 0.05 : gs.n[0] < 0 ? cx0 : cx0, px1 = gs.n[0] > 0 ? cx1 : gs.n[0] < 0 ? ux + hx + 0.05 : cx1;
+        const py0 = gs.n[1] > 0 ? uy - hy - 0.05 : gs.n[1] < 0 ? cy0 : cy0, py1 = gs.n[1] > 0 ? cy1 : gs.n[1] < 0 ? uy + hy + 0.05 : cy1;
+        boxAB(px0, px1, py0, py1, fl, z0, M.lumber, "Return-air platform");
+      } else boxAB(ux - hx, ux + hx, uy - hy, uy + hy, fl, z0, M.unit, "Downflow base");
+      unitBox = boxAB(ux - hx, ux + hx, uy - hy, uy + hy, z0, z1, M.unit, label);
+      // return grille through the closet wall (low into the platform for an upflow unit, high into a return plenum for a downflow one)
+      const gz0 = up ? fl + 0.55 : z1, gz1 = up ? z0 - 0.15 : z1 + 1.5;
+      const gOut = gs.face + (gs.n[0] || gs.n[1]) * (gs.t + 0.02);
+      if (down) { // return plenum on top of the unit, open through the wall
+        const [rx0, rx1] = gs.n[0] ? [Math.min(ux - hx, gs.face + gs.n[0] * gs.t), Math.max(ux + hx, gs.face + gs.n[0] * gs.t)] : [ux - hx, ux + hx];
+        const [ry0, ry1] = gs.n[1] ? [Math.min(uy - hy, gs.face + gs.n[1] * gs.t), Math.max(uy + hy, gs.face + gs.n[1] * gs.t)] : [uy - hy, uy + hy];
+        boxAB(rx0, rx1, ry0, ry1, gz0, gz1, M.duct, "Return plenum");
+      } else { // sleeve through the wall into the platform
+        if (gs.n[0]) boxAB(Math.min(gs.face, gs.face + gs.n[0] * gs.t), Math.max(gs.face, gs.face + gs.n[0] * gs.t), uy - hy, uy + hy, gz0, gz1, M.duct, "Return plenum");
+        else boxAB(ux - hx, ux + hx, Math.min(gs.face, gs.face + gs.n[1] * gs.t), Math.max(gs.face, gs.face + gs.n[1] * gs.t), gz0, gz1, M.duct, "Return plenum");
+      }
+      if (gs.n[0]) retGrille(gOut - 0.03, gOut + 0.03, uy - 1.1, uy + 1.1, gz0 - 0.08, gz1 + 0.08);
+      else retGrille(ux - 1.1, ux + 1.1, gOut - 0.03, gOut + 0.03, gz0 - 0.08, gz1 + 0.08);
+      ret = { x: ux, y: uy };
+      // supply plenum: down through the floor into the joist bay (downflow) or up through the closet ceiling into the attic
+      S = [ux, uy];
+      const zs = zT(K)(ux, uy);
+      if (down) boxAB(ux - hx + 0.05, ux + hx - 0.05, uy - hy + 0.05, uy + hy - 0.05, zs - hT / 2, fl, M.duct, "Supply plenum");
+      else boxAB(ux - hx + 0.05, ux + hx - 0.05, uy - hy + 0.05, uy + hy - 0.05, z1, zs + hT / 2, M.duct, "Supply plenum");
+      // refrigerant connection on the unit's end away from the grille; the lineset comes up through the floor beside it
+      const ax = longX ? [1, 0] : [0, 1];
+      let sgn = (gs.n[0] * ax[0] + gs.n[1] * ax[1]) !== 0 ? -(gs.n[0] * ax[0] + gs.n[1] * ax[1]) : (longX ? (cx1 - ux > ux - cx0 ? 1 : -1) : (cy1 - uy > uy - cy0 ? 1 : -1));
+      const ext = longX ? hx : hy, room = longX ? (sgn > 0 ? cx1 - ux : ux - cx0) - ext : (sgn > 0 ? cy1 - uy : uy - cy0) - ext;
+      if (room < 0.3) sgn = -sgn;
+      const rp = [ux + ax[0] * sgn * (ext + 0.22), uy + ax[1] * sgn * (ext + 0.22)];
+      conn = { foot: rp, z: z0 + 1.1, unitPt: [ux + ax[0] * sgn * ext, uy + ax[1] * sgn * ext], K: 1, fromBelow: lv === 2 };
+      // condensate: trap at the unit, to an in-wall drain box on the nearest closet wall (not the grille wall)
+      let dw = null; for (const [k, n, face, edge] of sides) { if (!R[k] || k === gs.k) continue; const d = Math.abs(face - edge); if (!dw || d < dw.d) dw = { d, n, face }; }
+      if (dw) {
+        const zd = z0 + 0.45, sp = dw.n[0] ? [ux + dw.n[0] * hx, uy - hy * 0.5] : [ux - hx * 0.5, uy + dw.n[1] * hy], ep = dw.n[0] ? [dw.face - dw.n[0] * 0.1, sp[1]] : [sp[0], dw.face - dw.n[1] * 0.1];
+        Q.condensateLF += run([[sp[0], sp[1], zd], [ep[0], ep[1], zd], [ep[0], ep[1], fl + 1.2]], 0.06, M.dwv, "Condensate drain");
+        boxC(ep[0] - dw.n[0] * 0.02, ep[1] - dw.n[1] * 0.02, fl + 1.05, dw.n[0] ? 0.2 : 0.55, 0.6, dw.n[0] ? 0.55 : 0.2, M.dwv, "Condensate drain box");
+      }
+    } else {
+      /* ---- attic: horizontal unit on a plywood platform on the ceiling joists ---- */
+      mount = "attic";
+      const zc = [avg(rooms[0], 0), avg(rooms[0], 1)]; { let sx = 0, sy = 0, sw = 0; for (const r of rooms) { const w = Math.abs(r.area); sx += avg(r, 0) * w; sy += avg(r, 1) * w; sw += w; } zc[0] = sx / sw; zc[1] = sy / sw; }
+      const PL = 5.2, PW = 4.6; // platform along / across
+      let best = null;
+      for (let rr = 0; rr <= 16 && !best; rr += 1) for (let dx = -rr; dx <= rr; dx++) for (let dy = -rr; dy <= rr; dy++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== rr) continue;
+        for (const o of [0, 1]) {
+          const cx = a.x + dx, cy = a.y + dy, u = o === 0 ? [1, 0] : [0, 1], v = [u[1], u[0]];
+          let ok = true, cz = null;
+          for (let i = -1; i <= 1 && ok; i += 0.25) for (let j = -1; j <= 1 && ok; j += 0.5) {
+            const px = cx + u[0] * i * (PL / 2 + 1.4) + v[0] * j * PW / 2, py = cy + u[1] * i * (PL / 2 + 1.4) + v[1] * j * PW / 2;
+            const r = roomAt(px, py, 1); if (!r || RT.underL2(px, py)) { ok = false; break; }
+            const c = clr(px, py, 1); if (c == null || c < 3.4) ok = false; else { const z = clgOf(r, px, py); if (cz == null) cz = z; else if (Math.abs(z - cz) > 0.01) ok = false; }
+          }
+          if (!ok) continue;
+          const sg = Math.sign((zc[o] - (o === 0 ? cx : cy))) || 1, d = Math.hypot(dx, dy);
+          if (!best || d < best.d) best = { d, cx, cy, u, v, sg, clg: cz };
         }
       }
+      if (!best) best = { cx: a.x, cy: a.y, u: [1, 0], v: [0, 1], sg: 1, clg: 11 };
+      const { cx, cy, u, v, sg, clg } = best, P = (al, ac) => [cx + u[0] * al * sg + v[0] * ac, cy + u[1] * al * sg + v[1] * ac];
+      const zP = clg + 0.62, zJ = clg + 0.1, uL = 4.8, uW = 2.1, uH = 1.75, acU = -(PW / 2 - uW / 2 - 0.1);
+      const rect = (al0, al1, ac0, ac1) => { const p = P(al0, ac0), q = P(al1, ac1); return [Math.min(p[0], q[0]), Math.max(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[1], q[1])]; };
+      const pr = rect(-PL / 2, PL / 2, -PW / 2, PW / 2);
+      const platB = [pr[0], pr[1], pr[2], pr[3], 1, true]; blocks.push(platB); // nothing runs through the platform / unit
+      boxAB(pr[0], pr[1], pr[2], pr[3], zP - 0.06, zP, M.osb, "Equipment platform · plywood on joists");
+      for (const ac of [-PW / 2 + 0.3, 0, PW / 2 - 0.3]) { const q = rect(-PL / 2, PL / 2, ac - 0.06, ac + 0.06); boxAB(q[0], q[1], q[2], q[3], clg + 0.02, zP - 0.06, M.lumber, "Platform sleeper · 2x6 on joists"); }
+      const pan = rect(-uL / 2 - 0.1, uL / 2 + 0.1, acU - uW / 2 - 0.1, acU + uW / 2 + 0.1); boxAB(pan[0], pan[1], pan[2], pan[3], zP, zP + 0.12, M.steel, "Secondary drain pan");
+      const ub = rect(-uL / 2, uL / 2, acU - uW / 2, acU + uW / 2); unitBox = boxAB(ub[0], ub[1], ub[2], ub[3], zP + 0.12, zP + 0.12 + uH, M.unit, label);
+      const uTop = zP + 0.12 + uH;
+      // supply plenum off the supply end, down onto the joists where the trunk starts
+      const sp = rect(uL / 2, uL / 2 + 1.4, acU - uW / 2 + 0.05, acU + uW / 2 - 0.05); boxAB(sp[0], sp[1], sp[2], sp[3], zJ, uTop, M.duct, "Supply plenum");
+      S = P(uL / 2 + 1.2, acU); // (clear of the platform keep-out, still inside the plenum)
+      // filter / return plenum off the return end
+      const rp = rect(-uL / 2 - 1.3, -uL / 2, acU - uW / 2 + 0.05, acU + uW / 2 - 0.05); boxAB(rp[0], rp[1], rp[2], rp[3], zJ, uTop, M.duct, "Return plenum · filter rack");
+      const R0 = P(-uL / 2 - 1.2, acU);
+      const spB = [sp[0] - 0.1, sp[1] + 0.1, sp[2] - 0.1, sp[3] + 0.1, 1, true]; blocks.push(spB); // (only while the return is routed)
+      // return grille: nearest ceiling of a living space (not a bath / closet / kitchen) the return duct can reach
+      const segD = (p, a2, b2) => { const dx = b2[0] - a2[0], dy = b2[1] - a2[1], L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, ((p[0] - a2[0]) * dx + (p[1] - a2[1]) * dy) / L2)) : 0; return Math.hypot(a2[0] + dx * t - p[0], a2[1] + dy * t - p[1]); };
+      let rg = null; const gc0 = [];
+      for (const r of roomsAll) {
+        if (r.lvl !== 1 || r.vaulted || wet.test(r.name || "")) continue;
+        const xs = r.poly.map((p) => p[0]), ys = r.poly.map((p) => p[1]);
+        for (let x = Math.min(...xs) + 1.6; x <= Math.max(...xs) - 1.6; x += 1) for (let y = Math.min(...ys) + 1.6; y <= Math.max(...ys) - 1.6; y += 1) {
+          const d0 = Math.abs(x - R0[0]) + Math.abs(y - R0[1]); if (d0 <= 40 && d0 > 4) gc0.push([d0, x, y, r]);
+        }
+      }
+      gc0.sort((p, q2) => p[0] - q2[0]);
+      for (const [, x, y, r] of gc0) {
+        if (!inRoomM(r, x, y, 1.6) || (clr(x, y, 1) ?? -1) < NEED_T) continue;
+        // the grille face keeps off exposed beams: slide it (not the drop above the ceiling) clear by up to 0.9'
+        const gp = [[0, 0], ...[0.25, 0.5, 0.75, 0.9].flatMap((d) => [[0, d], [0, -d], [d, 0], [-d, 0]])].map(([dx, dy]) => [x + dx, y + dy]).find(([gx, gy]) => offBeams(gx, gy, 0.95) && inRoomM(r, gx, gy, 1.2));
+        if (!gp) continue;
+        for (const o of [[R0, [x, R0[1]], [x, y]], [R0, [R0[0], y], [x, y]]]) if (pathOK(o[0], o[1], 1, NEED_T) && pathOK(o[1], o[2], 1, NEED_T) && segD(S, o[0], o[1]) >= 2.5 && segD(S, o[1], o[2]) >= 2.5) { rg = { x, y, o, r, gx: gp[0], gy: gp[1] }; break; } // (leave the trunk a way out of the supply plenum)
+        if (rg) break;
+      }
+      blocks.splice(blocks.indexOf(spB), 1);
+      if (rg) {
+        const zr0 = (x, y) => RT.cavity1(x, y) + 0.12, pts = route3(rg.o, zr0);
+        for (let i = 0; i < pts.length - 1; i++) {
+          const p = pts[i], q = pts[i + 1];
+          if (Math.abs(p[2] - q[2]) < 0.01) { boxAB(Math.min(p[0], q[0]) - (Math.abs(q[0] - p[0]) < 0.05 ? 0.8 : 0), Math.max(p[0], q[0]) + (Math.abs(q[0] - p[0]) < 0.05 ? 0.8 : 0), Math.min(p[1], q[1]) - (Math.abs(q[1] - p[1]) < 0.05 ? 0.8 : 0), Math.max(p[1], q[1]) + (Math.abs(q[1] - p[1]) < 0.05 ? 0.8 : 0), p[2] - 0.5, p[2] + 0.5, M.duct, "Return duct"); Q.returnLF += Math.hypot(q[0] - p[0], q[1] - p[1]); }
+          else boxAB(p[0] - 0.8, p[0] + 0.8, p[1] - 0.8, p[1] + 0.8, Math.min(p[2], q[2]) - 0.5, Math.max(p[2], q[2]) + 0.5, M.duct, "Return duct");
+        }
+        // corners: a box at every bend so the legs meet
+        for (const p of pts) boxAB(p[0] - 0.8, p[0] + 0.8, p[1] - 0.8, p[1] + 0.8, p[2] - 0.5, p[2] + 0.5, M.duct, "Return duct");
+        const gc = clgOf(rg.r, rg.x, rg.y), zl = pts[pts.length - 1][2];
+        const gx0 = rg.gx - 1.05, gx1 = rg.gx + 1.05, gy0 = rg.gy - 0.9, gy1 = rg.gy + 0.9; // drop: over the duct end, within the grille
+        boxAB(Math.max(rg.x - 0.9, gx0), Math.min(rg.x + 0.9, gx1), Math.max(rg.y - 0.75, gy0), Math.min(rg.y + 0.75, gy1), gc, zl, M.duct, "Return drop");
+        retGrille(gx0, gx1, gy0, gy1, gc - 0.07, gc - 0.01);
+        ret = { x: rg.gx, y: rg.gy };
+        for (let i = 0; i < rg.o.length - 1; i++) { const p = rg.o[i], q2 = rg.o[i + 1]; blocks.push([Math.min(p[0], q2[0]) - 0.85, Math.max(p[0], q2[0]) + 0.85, Math.min(p[1], q2[1]) - 0.85, Math.max(p[1], q2[1]) + 0.85, 1, true]); }
+      }
+      // attic access: a 25" x 54" pull-down stair in a ceiling beside the platform (30" headroom over it), plank catwalk between
+      const hOpts = []; // [along centre, across centre, along half, across half, catwalk along0, along1, across0, across1]
+      for (const g of [0.25, 0.6, 2, 4, 6]) for (const sd of [1, -1]) for (const al of [0, -1.2, 1.2, -2.2, -4.5]) { const ac = sd * (PW / 2 + g + 1.1); hOpts.push([al, ac, 2.3, 1.1, al - 1, al + 1, sd * PW / 2, ac - sd * 1.1]); }
+      for (const g of [0.3, 1.5, 3]) for (const ac of [1.25]) { // off an end, on the service side (clear of the plenums)
+        const a1 = PL / 2 + 1.5 + g + 1.5; hOpts.push([a1, ac, 1.1, 2.3, PL / 2, a1 - 1.1, ac - 1, ac + 1]); // (supply end: leave the trunk room to leave the plenum)
+        const a2 = -(PL / 2 + 1.5 + g + 1.1); hOpts.splice(hOpts.length - 1, 0, [a2, ac, 1.1, 2.3, a2 + 1.1, -PL / 2, ac - 1, ac + 1]); // return end first
+      }
+      const solid = [sp, rp, ...blocks];
+      for (const [al, ac, ha, hc2, c0, c1, c2, c3] of hOpts) {
+        const hc = P(al, ac), r = roomAt(hc[0], hc[1], 1), h = rect(al - ha, al + ha, ac - hc2, ac + hc2), cw = rect(Math.min(c0, c1), Math.max(c0, c1), Math.min(c2, c3), Math.max(c2, c3));
+        if (!r || r.vaulted || RT.underL2(hc[0], hc[1]) || Math.abs(clgOf(r, hc[0], hc[1]) - clg) > 0.01 || (clr(hc[0], hc[1], 1) ?? -1) < 2.5) continue;
+        if (![[h[0] - 0.15, h[2] - 0.15], [h[1] + 0.15, h[2] - 0.15], [h[0] - 0.15, h[3] + 0.15], [h[1] + 0.15, h[3] + 0.15]].every(([x, y]) => roomAt(x, y, 1) === r)) continue;
+        if (solid.some((b) => b !== platB && [h, cw].some((k) => k[0] < b[1] && k[1] > b[0] && k[2] < b[3] && k[3] > b[2]))) continue;
+        const fr = 0.13;
+        boxAB(h[0], h[1], h[2], h[2] + fr, clg, clg + 0.55, M.lumber, "Attic access hatch"); boxAB(h[0], h[1], h[3] - fr, h[3], clg, clg + 0.55, M.lumber, "Attic access hatch");
+        boxAB(h[0], h[0] + fr, h[2], h[3], clg, clg + 0.55, M.lumber, "Attic access hatch"); boxAB(h[1] - fr, h[1], h[2], h[3], clg, clg + 0.55, M.lumber, "Attic access hatch");
+        boxAB(h[0] + fr, h[1] - fr, h[2] + fr, h[3] - fr, clg - 0.04, clg, M.trimWhite || M.register, "Attic access hatch");
+        if (cw[1] - cw[0] > 0.05 && cw[3] - cw[2] > 0.05) {
+          boxAB(cw[0], cw[1], cw[2], cw[3], zP - 0.06, zP, M.osb, "Attic catwalk");
+          const alongX = Math.abs(u[0]) > 0.5, runsAlong = Math.abs(c1 - c0) > Math.abs(c3 - c2); // sleepers under the planks, along the walk
+          for (const s2 of [0.2, 0.8]) {
+            if (runsAlong === alongX) boxAB(cw[0], cw[1], cw[2] + s2 * (cw[3] - cw[2]) - 0.06, cw[2] + s2 * (cw[3] - cw[2]) + 0.06, clg + 0.02, zP - 0.06, M.lumber, "Platform sleeper · 2x6 on joists");
+            else boxAB(cw[0] + s2 * (cw[1] - cw[0]) - 0.06, cw[0] + s2 * (cw[1] - cw[0]) + 0.06, cw[2], cw[3], clg + 0.02, zP - 0.06, M.lumber, "Platform sleeper · 2x6 on joists");
+          }
+        }
+        blocks.push([h[0], h[1], h[2], h[3], 1, true], [cw[0], cw[1], cw[2], cw[3], 1, true]); // keep the way to the unit clear
+        break;
+      }
+      // refrigerant connection on the service side near the coil (supply) end; the lineset rises from the joists beside the platform
+      const cp = P(uL / 2 - 0.6, acU + uW / 2), foot = P(uL / 2 - 0.6, acU + uW / 2 + 0.3);
+      conn = { foot, z: zP + 0.12 + 0.55, unitPt: cp, K: 1, fromBelow: false };
+      // condensate: primary drain from the coil end, down off the platform to the joists, to the nearest interior wall
+      const d0 = P(uL / 2 - 1.2, acU + uW / 2), d1 = P(uL / 2 - 1.2, PW / 2 + 0.25);
+      drainFrom = { a: d0, b: d1, zu: zP + 0.12 + 0.3, zf: clg + 0.2 };
+    }
+
+    /* ---- registers: candidate spots per room (ceiling) or per vaulted room (high sidewall on a wall shared with an attic room) ---- */
+    const targets = [];
+    for (const r of rooms) {
+      const n = Math.max(1, Math.round(Math.abs(r.area) / 220));
+      const xs = r.poly.map((p) => p[0]), ys = r.poly.map((p) => p[1]), bx0 = Math.min(...xs), bx1 = Math.max(...xs), by0 = Math.min(...ys), by1 = Math.max(...ys);
+      if (!r.vaulted) {
+        const grid = [];
+        for (let x = bx0 + 1.3; x <= bx1 - 1.3; x += 1.25) for (let y = by0 + 1.3; y <= by1 - 1.3; y += 1.25) if (inRoomM(r, x, y, 1.3) && offBeams(x, y, 0.8) && (!ret || Math.hypot(x - ret.x, y - ret.y) > 4)) grid.push([x, y]);
+        if (!grid.length) continue;
+        const lx = bx1 - bx0 >= by1 - by0, cxr = grid.reduce((s, p) => s + p[0], 0) / grid.length, cyr = grid.reduce((s, p) => s + p[1], 0) / grid.length;
+        for (let k = 0; k < n; k++) {
+          const f = (k + 0.5) / n, pref = lx ? [bx0 + (bx1 - bx0) * f, cyr] : [cxr, by0 + (by1 - by0) * f];
+          const cands = grid.map((p) => ({ x: p[0], y: p[1], pen: Math.hypot(p[0] - pref[0], p[1] - pref[1]) * 0.6 })).sort((p, q) => p.pen - q.pen).slice(0, 18);
+          targets.push({ r, cands });
+        }
+      } else {
+        const cands = [];
+        for (const s of walls) {
+          if (s.lvl !== r.lvl || s.ext || s.L < 1.5) continue;
+          const nx = -s.uy, ny = s.ux;
+          for (let d = Math.min(0, -s.L / 2 + 0.7); d <= Math.max(0, s.L / 2 - 0.7); d += 1.0) {
+            const px = s.cx + s.ux * d, py = s.cy + s.uy * d;
+            for (const sg of [1, -1]) {
+              const off = s.t / 2 + 0.45, A = [px + nx * sg * off, py + ny * sg * off], B = [px - nx * sg * off, py - ny * sg * off];
+              if (roomAt(A[0], A[1], r.lvl) !== r) continue;
+              const r2 = roomAt(B[0], B[1], r.lvl); if (!r2 || r2 === r || r2.vaulted || outdoor.test(r2.name || "")) continue;
+              if ((clr(B[0], B[1], K) ?? -1) < NEED_F) continue;
+              const zc2 = clgOf(r2, B[0], B[1]), zReg = zc2 - 0.85, vz = RT.vaultAt(A[0], A[1], lvlBase(r.lvl, A[0], A[1]));
+              if (zReg < 7.6 || vz == null || vz < zReg + 1.0) continue;
+              // clear of doors / windows in that wall (a register above a door head, over its header, is fine)
+              if (openings.some((o) => o.lvl === r.lvl && Math.abs((o.c[0] - px) * s.ux + (o.c[1] - py) * s.uy) < (o.w || 3) / 2 + 0.8 && Math.abs((o.c[0] - px) * nx + (o.c[1] - py) * ny) < s.t + 0.5 && lvlBase(r.lvl, px, py) + (o.head || 8) + 0.7 > zReg - 0.3)) continue;
+              cands.push({ x: B[0], y: B[1], side: { wx: px, wy: py, fx: px + nx * sg * (s.t / 2 + 0.04), fy: py + ny * sg * (s.t / 2 + 0.04), z: zReg, zTop: zc2 + 0.3, ry: Math.atan2(-s.uy, s.ux), u: [s.ux, s.uy], t: s.t }, pen: 0 });
+            }
+          }
+        }
+        if (!cands.length) continue;
+        const nS = Math.min(Math.max(1, Math.round(Math.abs(r.area) / 250)), cands.length);
+        for (let k = 0; k < nS; k++) targets.push({ r, cands });
+      }
+    }
+
+    /* ---- trunk: a straight spine (with a connector from the plenum), branches where rooms are left over ---- */
+    const axisPt = (o, al, c) => (o === 0 ? [al, c] : [c, al]);
+    const spineRange = (o, c, a0, need = NEED_T) => {
+      const walk = (sg) => { let al = a0, good = a0, gap = 0; for (let i = 0; i < 220; i++) { const na = al + sg * 0.5, p = axisPt(o, na, c); if (crossesExt(axisPt(o, al, c), p, K) || blocked(p[0], p[1], K, need)) break; const v = clr(p[0], p[1], K); if (v === null) { if ((gap += 0.5) > 1.6) break; } else { if (v < need) break; gap = 0; good = na; } al = na; } return good; };
+      return [walk(-1), walk(1)];
+    };
+    const chosen = [];
+    const clash = (t, cd) => chosen.some((c) => Math.hypot(c.cd.x - cd.x, c.cd.y - cd.y) < (c.t.r === t.r ? 4 : 2.2));
+    const reach = (leg, t, avoid, allowL) => {
+      let best = null;
+      for (const cd of t.cands) {
+        if (avoid && clash(t, cd)) continue;
+        const al = leg.o === 0 ? cd.x : cd.y, pp = leg.o === 0 ? cd.y : cd.x, len = Math.abs(pp - leg.c);
+        if (al >= leg.lo + 0.4 && al <= leg.hi - 0.4 && len <= 34) {
+          const T0 = axisPt(leg.o, al, leg.c);
+          if (len < 0.05 || pathOK(T0, [cd.x, cd.y], K, NEED_F)) { const cost = len + cd.pen + (len < 1.5 ? 3 : 0); if (!best || cost < best.cost) best = { cost, cd, leg, al, plan: [T0, [cd.x, cd.y]] }; }
+        }
+        if (allowL && (!best || best.cost > 8)) for (let s = leg.lo + 0.5; s <= leg.hi - 0.5; s += 1) {
+          const T0 = axisPt(leg.o, s, leg.c), mid = axisPt(leg.o, s, pp), L = len + Math.abs(al - s); if (L > 34 || len < 1.5) continue;
+          const cost = L + cd.pen + 2; if (best && cost >= best.cost) continue;
+          if (pathOK(T0, mid, K, NEED_F) && pathOK(mid, [cd.x, cd.y], K, NEED_F)) best = { cost, cd, leg, al: s, plan: [T0, mid, [cd.x, cd.y]] };
+        }
+      }
+      return best;
+    };
+    let main = null;
+    for (const o of [0, 1]) for (let d = -26; d <= 26; d += 1) {
+      const c = (o === 0 ? S[1] : S[0]) + d, J = axisPt(o, o === 0 ? S[0] : S[1], c);
+      if (d !== 0 && !pathOK(S, J, K, NEED_T)) continue;
+      const [lo, hi] = spineRange(o, c, J[o]), leg = { o, c, lo, hi };
+      let score = Math.abs(d) * 0.6, amin = J[o], amax = J[o], miss = 0;
+      for (const t of targets) { const r = reach(leg, t); if (!r) { miss++; continue; } score += r.cost; amin = Math.min(amin, r.al); amax = Math.max(amax, r.al); }
+      score += miss * 45 + (amax - amin) * 0.35;
+      if (!main || score < main.score) main = { score, o, c, J, lo, hi, d };
+    }
+    const legs = [{ o: main.o, c: main.c, lo: main.lo, hi: main.hi, J: main.J[main.o], kind: "spine" }];
+    if (main.d !== 0) { const o = 1 - main.o, al0 = o === 0 ? S[0] : S[1], al1 = o === 0 ? main.J[0] : main.J[1]; legs.push({ o, c: o === 0 ? S[1] : S[0], lo: Math.min(al0, al1), hi: Math.max(al0, al1), kind: "conn", fixed: true }); }
+    const assign = new Map();
+    const assignAll = () => {
+      const open = targets.filter((t) => !assign.has(t));
+      // cheapest first so the best spots go to the shortest runs
+      const scored = open.map((t) => { let b = null; for (const lg of legs) { const r = reach(lg, t, false, false); if (r && (!b || r.cost < b.cost)) b = r; } return [t, b ? b.cost : 999]; }).sort((p, q) => p[1] - q[1]);
+      for (const [t] of scored) {
+        let b = null;
+        for (const lg of legs) { const r = reach(lg, t, true, false); if (r && (!b || r.cost < b.cost)) b = r; }
+        if (!b) for (const lg of legs) { const r = reach(lg, t, true, true); if (r && (!b || r.cost < b.cost)) b = r; }
+        if (b) { assign.set(t, b); chosen.push({ t, cd: b.cd }); }
+      }
+    };
+    assignAll();
+    for (let it = 0; it < 4 && targets.some((t) => !assign.has(t)); it++) {
+      const open = targets.filter((t) => !assign.has(t));
+      let bb = null;
+      for (const lg of legs) {
+        if (lg.fixed) continue;
+        for (let s = lg.lo + 0.5; s <= lg.hi - 0.5; s += 1) {
+          const o = 1 - lg.o, [lo, hi] = spineRange(o, s, lg.c);
+          if (hi - lo < 3) continue;
+          const leg = { o, c: s, lo, hi };
+          let sc = 0, amin = lg.c, amax = lg.c; for (const t of open) { const r = reach(leg, t, true, false); if (r) { sc += 60 - r.cost; amin = Math.min(amin, r.al); amax = Math.max(amax, r.al); } }
+          sc -= (amax - amin) * 0.5;
+          if (sc > 0 && (!bb || sc > bb.sc)) bb = { sc, leg: { ...leg, J: lg.c, kind: "branch", parent: lg } };
+        }
+      }
+      if (!bb) break;
+      legs.push(bb.leg); assignAll();
+    }
+    // extents of each leg: its junction, its takeoffs and its branches' junctions, + an end cap
+    const zt = zT(K), zf = zF(K);
+    for (const lg of legs) {
+      let lo, hi;
+      if (lg.fixed) { lo = lg.lo; hi = lg.hi; } else {
+        const al = [lg.J]; for (const r of assign.values()) if (r.leg === lg) al.push(r.al); for (const b of legs) if (b.parent === lg) al.push(b.c);
+        lo = Math.max(lg.lo, Math.min(...al) - 0.9); hi = Math.min(lg.hi, Math.max(...al) + 0.9);
+      }
+      lg.ext = [lo, hi];
+      const pts = RT.routeH(axisPt(lg.o, lo, lg.c), axisPt(lg.o, hi, lg.c), zt);
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p = pts[i], q = pts[i + 1];
+        if (Math.abs(p[2] - q[2]) < 0.01) {
+          const L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 0.02) continue;
+          const bx = lg.o === 0 ? [Math.min(p[0], q[0]), Math.max(p[0], q[0]), p[1] - W / 2, p[1] + W / 2] : [p[0] - W / 2, p[0] + W / 2, Math.min(p[1], q[1]), Math.max(p[1], q[1])];
+          boxAB(bx[0], bx[1], bx[2], bx[3], p[2] - hT / 2, p[2] + hT / 2, M.duct, "Supply trunk"); trunkBox.push([...bx, p[2] - hT / 2, p[2] + hT / 2]);
+          Q.ductLF += L;
+        } else {
+          boxAB(p[0] - W / 2, p[0] + W / 2, p[1] - W / 2, p[1] + W / 2, Math.min(p[2], q[2]) - hT / 2, Math.max(p[2], q[2]) + hT / 2, M.duct, "Supply trunk");
+          Q.ductLF += Math.abs(q[2] - p[2]);
+        }
+      }
+      if (!lg.fixed) for (const [end, sg] of [[lo, -1], [hi, 1]]) {
+        if (lg.kind === "branch" && Math.abs(end - lg.J) < 1.0) continue; // this end sits in the parent trunk
+        const p = axisPt(lg.o, end, lg.c), z = zt(p[0] - (lg.o === 0 ? sg * 0.3 : 0), p[1] - (lg.o === 1 ? sg * 0.3 : 0));
+        if (lg.o === 0) boxAB(end - (sg < 0 ? 0 : 0.06), end + (sg < 0 ? 0.06 : 0), p[1] - W / 2 - 0.04, p[1] + W / 2 + 0.04, z - hT / 2 - 0.04, z + hT / 2 + 0.04, M.steel, "Trunk end cap");
+        else boxAB(p[0] - W / 2 - 0.04, p[0] + W / 2 + 0.04, end - (sg < 0 ? 0 : 0.06), end + (sg < 0 ? 0.06 : 0), z - hT / 2 - 0.04, z + hT / 2 + 0.04, M.steel, "Trunk end cap");
+      }
+    }
+    // runouts: takeoff on the trunk → flex through the cavity → boot + register
+    for (const [t, rr] of assign) {
+      const pts = route3(rr.plan, zf);
+      pts[0] = [pts[0][0], pts[0][1], zt(pts[0][0], pts[0][1]) - 0.08]; // starts at the trunk's side collar
+      for (let i = 0; i < pts.length - 1; i++) flex.push([...pts[i], ...pts[i + 1]]);
+      const last = pts[pts.length - 1], cd = rr.cd;
+      if (!cd.side) {
+        const zc = clgOf(t.r, cd.x, cd.y);
+        if (last[2] > zc + 0.6) flex.push([cd.x, cd.y, last[2], cd.x, cd.y, zc + 0.42]);
+        boots.push([cd.x, zc + 0.24, cd.y, 0]); regs.push([cd.x, zc - 0.05, cd.y]);
+      } else { // over the shared wall, then down inside it to a wall boot behind the high sidewall register
+        const sd = cd.side;
+        flex.push([last[0], last[1], last[2], sd.wx, sd.wy, last[2]]);
+        flex.push([sd.wx, sd.wy, last[2], sd.wx, sd.wy, sd.zTop]);
+        drops.push([sd.wx, (sd.z - 0.4 + sd.zTop) / 2, sd.wy, sd.ry, sd.zTop - sd.z + 0.4, sd.t]);
+        sideRegs.push([sd.fx, sd.z, sd.fy, sd.ry]);
+      }
+    }
+    const dropped = targets.filter((t) => !assign.has(t)).length;
+    if (dropped) console.info(`[hvac] ${a.id}: ${dropped} of ${targets.length} runouts dropped (no attic / joist-bay path to the room):`, targets.filter((t) => !assign.has(t)).map((t) => t.r.name || "?").join(", "));
+
+    /* ---- lineset: from the wall penetration along the joists to the unit (up through the floor for a 2nd-floor closet) ---- */
+    const li = lineIn[ai] || lineIn[Math.min(ai, lineIn.length - 1)];
+    if (li && ai < H.condensers.length) {
+      const o = axisRoute(li.P0, conn.foot, 1, NEED_L), zl = zL(1, ai), pts = route3(o, zl);
+      pts.unshift([li.P0[0], li.P0[1], li.z]);
+      const lastP = pts[pts.length - 1];
+      pts.push([conn.foot[0], conn.foot[1], conn.z], [conn.unitPt[0], conn.unitPt[1], conn.z]);
+      Q.linesetLF += run(pts, 0.075, M.lineset, "Refrigerant lineset");
+    }
+    /* ---- attic unit condensate: off the platform, along the joists to the nearest interior wall, down inside it ---- */
+    if (drainFrom) {
+      const { a: d0, b: d1, zu, zf: zj } = drainFrom;
+      let bw = null;
+      for (const s of walls) {
+        if (s.lvl !== 1 || s.ext || s.L < 2) continue;
+        const al = Math.max(-s.L / 2 + 0.5, Math.min(s.L / 2 - 0.5, (d1[0] - s.cx) * s.ux + (d1[1] - s.cy) * s.uy)), px = s.cx + s.ux * al, py = s.cy + s.uy * al, d = Math.abs(px - d1[0]) + Math.abs(py - d1[1]);
+        if (d < 1.2 || (bw && d >= bw.d)) continue;
+        const o = axisRoute(d1, [px, py], 1, NEED_L); let ok = true; for (let i = 0; i < o.length - 1; i++) ok = ok && pathOK(o[i], o[i + 1], 1, NEED_L);
+        if (ok) bw = { d, px, py, o };
+      }
+      const pts = [[d0[0], d0[1], zu], [d1[0], d1[1], zu], [d1[0], d1[1], zj]];
+      if (bw) { for (const p of bw.o.slice(1)) pts.push([p[0], p[1], zj]); const r = roomAt(bw.px + 0.6, bw.py + 0.6, 1) || roomAt(bw.px - 0.6, bw.py - 0.6, 1); const zw = r ? clgOf(r, bw.px, bw.py) : zj - 0.2; pts.push([bw.px, bw.py, zw - 0.3]); boxC(bw.px, bw.py, zw - 0.05, 0.3, 0.5, 0.3, M.dwv, "Condensate drain box"); }
+      Q.condensateLF += run(pts, 0.06, M.dwv, "Condensate drain");
     }
   }
-  // ducts (rectangular trunks)
-  // trunk pieces: level runs as boxes, jogs as short risers
-  for (let i = 0; i < ducts.length - 1; i++) {
-    const p = ducts[i], q2 = ducts[i + 1];
-    if (!p || !q2) continue;
-    if (Math.abs(p[2] - q2[2]) < 0.01) {
-      const L = Math.hypot(q2[0] - p[0], q2[1] - p[1]); if (L < 0.05) continue;
-      const dx = Math.abs(q2[0] - p[0]), dy = Math.abs(q2[1] - p[1]);
-      box((p[0] + q2[0]) / 2, (p[1] + q2[1]) / 2, p[2], dx > 0.05 ? dx : 1.8, 1.1, dy > 0.05 ? dy : 1.8, M.duct, "Supply trunk · insulated sheet metal (designed)");
-      Q.ductLF += L;
-    } else box(p[0], p[1], (p[2] + q2[2]) / 2, 1.8, Math.abs(q2[2] - p[2]) + 1.1, 1.8, M.duct, "Supply trunk · insulated sheet metal (designed)");
-  }
-  const up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3(), pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), m4 = new THREE.Matrix4();
-  const im = new THREE.InstancedMesh(new THREE.CylinderGeometry(flexR, flexR, 1, 10), M.flex, flex.length);
+
+  /* ---- instanced: flex, boots, wall boots, registers ---- */
+  const dir = new THREE.Vector3(), pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), m4 = new THREE.Matrix4();
+  const im = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.33, 0.33, 1, 10), M.flex, Math.max(1, flex.length));
   flex.forEach(([ax, ay, az, bx, by, bz], i) => {
     const A = new THREE.Vector3(ax, az, ay), Bv = new THREE.Vector3(bx, bz, by); dir.copy(Bv).sub(A); const len = dir.length() || 0.01; dir.normalize();
-    q.setFromUnitVectors(up, dir); pos.copy(A).add(Bv).multiplyScalar(0.5); sc.set(1, len, 1); m4.compose(pos, q, sc); im.setMatrixAt(i, m4); Q.flexLF += len;
+    q.setFromUnitVectors(UP, dir); pos.copy(A).add(Bv).multiplyScalar(0.5); sc.set(1, len, 1); m4.compose(pos, q, sc); im.setMatrixAt(i, m4); Q.flexLF += len;
   });
-  G.hvac.add(pick(im, "Insulated flex runout → supply register (designed)"));
-  const rg = new THREE.InstancedMesh(new THREE.BoxGeometry(1.2, 0.08, 0.6), M.register, regs.length);
-  regs.forEach(([x, y, z], i) => { m4.makeTranslation(x, y, z); rg.setMatrixAt(i, m4); }); G.hvac.add(pick(rg, "Supply register"));
+  im.count = flex.length; G.hvac.add(pick(im, "Flex runout · R-8 insulated"));
+  const one = new THREE.Vector3(1, 1, 1);
+  const bt = new THREE.InstancedMesh(new THREE.BoxGeometry(1.0, 0.48, 0.5), M.duct, Math.max(1, boots.length));
+  boots.forEach(([x, z, y], i) => { m4.makeTranslation(x, z, y); bt.setMatrixAt(i, m4); }); bt.count = boots.length; G.hvac.add(pick(bt, "Register boot"));
+  const wb = new THREE.InstancedMesh(new THREE.BoxGeometry(1.0, 1, 1), M.duct, Math.max(1, drops.length));
+  drops.forEach(([x, z, y, ry, h, t], i) => { q.setFromAxisAngle(UP, ry); m4.compose(pos.set(x, z, y), q, sc.set(1.0, h, Math.max(0.2, t - 0.08))); wb.setMatrixAt(i, m4); }); wb.count = drops.length; G.hvac.add(pick(wb, "Wall stack boot"));
+  const rg = new THREE.InstancedMesh(new THREE.BoxGeometry(1.2, 0.08, 0.6), M.register, Math.max(1, regs.length));
+  regs.forEach(([x, y, z], i) => { m4.makeTranslation(x, y, z); rg.setMatrixAt(i, m4); }); rg.count = regs.length; G.hvac.add(pick(rg, "Supply register"));
   const sr = new THREE.InstancedMesh(new THREE.BoxGeometry(1.2, 0.6, 0.08), M.register, Math.max(1, sideRegs.length));
-  sideRegs.forEach(([x, y, z], i) => { m4.makeTranslation(x, y, z); sr.setMatrixAt(i, m4); }); sr.count = sideRegs.length;
-  G.hvac.add(pick(sr, "High sidewall supply register (vaulted room / low eave)"));
+  sideRegs.forEach(([x, y, z, ry], i) => { q.setFromAxisAngle(UP, ry); m4.compose(pos.set(x, y, z), q, one); sr.setMatrixAt(i, m4); }); sr.count = sideRegs.length;
+  G.hvac.add(pick(sr, "Sidewall supply register"));
   Q.registers = regs.length + sideRegs.length;
-  // linesets condenser → AHU
-  H.condensers.forEach(([x, y], i) => {
-    const a = H.ahu[Math.min(i, H.ahu.length - 1)];
-    const pts = [[x, y, 2.5], [x + (x < 0 ? 2 : -2), y, 2.5], [x + (x < 0 ? 2 : -2), y, 11.4], [a.x, y, 11.4], [a.x, a.y, 11.4]];
-    for (let k = 0; k < pts.length - 1; k++) {
-      const [ax, ay, az] = pts[k], [bx, by, bz] = pts[k + 1];
-      const A = new THREE.Vector3(ax, az, ay), Bv = new THREE.Vector3(bx, bz, by); dir.copy(Bv).sub(A); const len = dir.length(); if (len < 0.05) continue; dir.normalize();
-      const c = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, len, 6), M.lineset); c.quaternion.setFromUnitVectors(up, dir); c.position.copy(A).add(Bv).multiplyScalar(0.5); G.hvac.add(pick(c, "Refrigerant lineset (designed)"));
-    }
-  });
   return { regs, sideRegs };
 }
