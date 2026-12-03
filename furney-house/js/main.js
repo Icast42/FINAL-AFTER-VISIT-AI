@@ -87,6 +87,19 @@ function bakeSky(sunPos) {
   if (!S.dark) scene.environment = skyEnv;
 }
 const skyTex = TX.sky();
+const nightTex = (() => { const c = document.createElement("canvas"); c.width = 8; c.height = 256; const g = c.getContext("2d"), gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, "#03050c"); gr.addColorStop(0.55, "#0a1226"); gr.addColorStop(1, "#1c2236"); g.fillStyle = gr; g.fillRect(0, 0, 8, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+sky.visible = false; scene.add(sky);
+let skyAlt = 45;
+function skyFor(alt) {
+  skyAlt = alt; if (S.dark) return;
+  const phys = alt < 14 && alt > -5;
+  sky.visible = phys; scene.background = phys ? null : alt <= -5 ? nightTex : skyTex;
+  scene.fog.color.set(alt <= -5 ? 0x0b1020 : alt < 6 ? 0x8d8a92 : 0xcfd9e3);
+  if (H && H.M.glass) { H.M.glass.emissive.set(0xffc27a); H.M.glass.emissiveIntensity = alt < 2 && xp && xp.lights.on ? 0.22 : 0; }
+  needsRender = true;
+}
 const DARK = new THREE.Color(0x070a12);
 scene.background = skyTex;
 scene.fog = new THREE.Fog(0xcfd9e3, 900, 2600);
@@ -115,6 +128,16 @@ gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings
 gtao.blendIntensity = 0.85;
 composer.addPass(gtao); composer.addPass(new OutputPass());
 const AO_OK = !mobile && !/[?&]ao=0/.test(location.search);
+let QUAL = "photo"; // design: fast editing · photo: AO + full shadows + retina (cinematic uses photo)
+function setQuality(q) {
+  if (q === QUAL) return; QUAL = q;
+  const full = mobile ? 1536 : 3072, sz = q === "design" ? 1024 : full;
+  sun.shadow.mapSize.set(sz, sz); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  renderer.shadowMap.type = q === "design" ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+  renderer.setPixelRatio(q === "design" ? 1 : Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2));
+  scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
+  resize();
+}
 
 /* ───────── state ───────── */
 const S = { stage: 9, chips: {}, xray: 0, cut: null, dark: false, labels: false, tier: 1, built: null, opt: { fee: 15, cont: 7, esc: 0, site: true, pool: true, soft: false }, lift: 0, room: null };
@@ -335,7 +358,6 @@ canvas.addEventListener("pointerup", (e) => {
   const shown = (o) => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
   const hits = ray.intersectObjects(H.picks.filter(shown), false).filter((h) => (S.cut == null || h.point.y <= S.cut + 0.01) && !(h.object.material && h.object.material.opacity < 0.2));
   // in X-ray, what you tap is the system (pipe, wire, duct, stud), not the ghosted finish behind it
-  const groupOf = (o) => { let g = o; while (g.parent && g.parent !== H.root) g = g.parent; return g.name; };
   const pref = S.xray >= 40 ? hits.find((h) => [...SYS_GROUPS, "framing"].includes(groupOf(h.object))) : null;
   const hit = pref || hits[0];
   const card = $("#info");
@@ -349,15 +371,116 @@ canvas.addEventListener("pointerup", (e) => {
   const room = H.roomAt(hit.point.x, hit.point.z, hit.point.y > H.FFL2 - 0.5 ? 2 : 1);
   const keys = hit.object.userData.keys || [];
   const lines = lastR ? lastR.L.filter((it) => keys.includes(it.key)) : [];
+  const wallHtml = /stone|siding|drywall|cap/.test(matName(hit.object.material)) ? wallReport(hit.point) : "";
+  const fixHtml = groupOf(hit.object) === "electrical" ? fixtureReport(hit.point) : "";
   const t = S.tier;
   card.innerHTML = `<div class="rc-h"><b>${esc(info)}</b><button type="button" class="x" id="infoX" aria-label="Close">✕</button></div><span class="muted">${esc(lvl)}${room && room.name ? " · " + esc(room.name) : ""} · x ${hit.point.x.toFixed(1)}' y ${hit.point.z.toFixed(1)}' z ${hit.point.y.toFixed(1)}'</span>
     ${lines.length ? `<div class="lines">${lines.map((it) => `<div><span>${esc(it.name)}</span><b>${it.qty.toLocaleString()} ${esc(it.unit)} × $${it.rate[t].toLocaleString()} = ${money(it.qty * it.rate[t])}</b></div>`).join("")}</div>` : ""}
+    ${wallHtml}${fixHtml}
     <div class="act">${keys.length ? `<button type="button" class="chip sm" id="infoShow">Light up all of it</button>` : ""}${room && room.name ? `<button type="button" class="chip sm" id="infoRoom">Room details</button>` : ""}</div>`;
   card.hidden = false;
   $("#infoX").addEventListener("click", () => { card.hidden = true; });
   const sh = $("#infoShow"); if (sh) sh.addEventListener("click", () => highlight(new Set(keys), lines[0] ? lines[0].name : info));
   const rb = $("#infoRoom"); if (rb) rb.addEventListener("click", () => showRoom(room));
 });
+
+
+/* ───────── inspect: a wall's assembly and a fixture's specification, from the model ───────── */
+function matName(m) { if (!H || !m) return ""; for (const [k, v] of Object.entries(H.M)) if (v === m) return k; return ""; }
+function nearestWall(p) {
+  const lvl = p.y > H.FFL2 - 0.5 ? 2 : 1; let best = null;
+  for (const w of H.model.walls) {
+    if (w.lvl !== lvl || w.post) continue;
+    const [cx, cy, ux, uy, L, T] = w.r, al = (p.x - cx) * ux + (p.z - cy) * uy, pe = Math.abs(-(p.x - cx) * uy + (p.z - cy) * ux);
+    if (Math.abs(al) > L / 2 + 0.3) continue;
+    const d = pe - T / 2; if (d < 1.0 && (!best || d < best[0])) best = [d, w];
+  }
+  return best && best[1];
+}
+function wallReport(p) {
+  const w = nearestWall(p); if (!w) return "";
+  const [cx, cy, ux, uy, L, T] = w.r, lvl = w.lvl;
+  const ops = H.model.openings.filter((o) => o.lvl === lvl && Math.abs(-(o.c[0] - cx) * uy + (o.c[1] - cy) * ux) < T / 2 + 0.6 && Math.abs((o.c[0] - cx) * ux + (o.c[1] - cy) * uy) < L / 2 + 0.2);
+  const opW = ops.reduce((a, o) => a + o.w, 0);
+  const studs = Math.max(2, Math.ceil(Math.max(0, L - opW) / (16 / 12)) + 1 + ops.length * 4); // field studs + king/jack pairs
+  const h = w.h, gross = L * h, net = Math.max(0, gross - ops.reduce((a, o) => a + o.w * ((o.head || 8) - (o.sill || 0)), 0));
+  const E = H.model.electrical.find((e) => e.lvl === lvl) || { recs: [], switches: [] };
+  const onWall = ([x, y]) => Math.abs(-(x - cx) * uy + (y - cy) * ux) < T / 2 + 0.9 && Math.abs((x - cx) * ux + (y - cy) * uy) < L / 2 + 0.2;
+  const recs = E.recs.filter(onWall).length, sws = E.switches.filter(onWall).length;
+  const fx = H.model.plumbing.fixtures.filter((f) => f.lvl === lvl && onWall([f.x, f.y]));
+  const rate = (key) => { const it = lastR && lastR.L.find((x) => x.key === key); return it ? it.rate[S.tier] : null; };
+  const finish = w.ext ? (w.mat === "siding" ? "vertical wood siding over WRB sheathing" : "chopped limestone veneer, 1\" air space, WRB sheathing") : w.stoneFace ? "interior stone wall (sheet 3 'STONE WALL')" : "½\" gypsum both faces, painted";
+  const stud = w.ext ? "2×6 assumed (sheet 10 reads 2\"×_ — confirm with the architect)" : "2×4";
+  const rows = [
+    ["Wall", `${w.ext ? "Exterior" : "Interior"} · Level ${lvl} · ${L.toFixed(1)}' long × ${h.toFixed(1)}' plate height`, "C"],
+    ["Framing", `${stud} @ 16" o.c. · ≈${studs} studs incl. king/jack · ${(L * 3).toFixed(0)} LF plates (treated sole + double top)`, w.ext ? "P" : "C"],
+    ["Openings", ops.length ? ops.map((o) => `${o.tag || o.kind} ${o.w.toFixed(1)}'`).join(", ") + (ops.length ? " · headers per IRC R602.7 (not sized on the set)" : "") : "none", ops.length ? "U" : "V"],
+    ["Insulation", w.ext ? `glass-fiber batts ≈${Math.round(net)} SF · R-value not written on the set` : "none shown (acoustic batts optional)", w.ext ? "U" : "V"],
+    ["Finish", finish, "V"],
+    ["Wiring on wall", `${recs} receptacle${recs === 1 ? "" : "s"} · ${sws} switch${sws === 1 ? "" : "es"} (sheets 9–10)`, "V"],
+    ["Plumbing on wall", fx.length ? fx.map((f) => f.label).join(", ") : "none", "C"],
+  ];
+  const dry = rate("drywall"), paint = rate("paint"), stone = rate("stone"), sid = rate("siding");
+  const faceCost = w.ext ? net * ((w.mat === "siding" ? sid : stone) || 0) + net * ((dry || 0) + (paint || 0)) : (w.stoneFace ? net * ((rate("intstone") || 0) + (dry || 0)) : 2 * net * ((dry || 0) + (paint || 0)));
+  const relTag = (r) => `<span class="rel r${r}">${{ V: "Verified", C: "Calculated", P: "Provisional", U: "Unresolved" }[r]}</span>`;
+  return `<div class="insp"><div class="muted small">Wall assembly · from the model</div>${rows.map(([k, v, r]) => `<div class="ir"><span>${esc(k)}</span><b>${esc(v)}</b>${relTag(r)}</div>`).join("")}
+    <div class="ir"><span>Finish cost (this wall)</span><b>${money(faceCost)}</b>${relTag("C")}</div><div class="muted small">Unit rates are the estimate's cost-guide ranges (${["low", "best estimate", "high"][S.tier]}), not supplier quotes.</div></div>`;
+}
+function fixtureReport(p) {
+  const lvl = p.y > H.FFL2 - 0.5 ? 2 : 1, E = H.model.electrical.find((e) => e.lvl === lvl); if (!E) return "";
+  const cand = [...E.cans.map(([x, y]) => ({ t: "recessed can", x, y })), ...E.recs.map(([x, y]) => ({ t: "receptacle", x, y })), ...E.switches.map(([x, y]) => ({ t: "switch", x, y })), ...(E.devices || []).map((d) => ({ t: d.t, x: d.x, y: d.y, note: d.note, aff: d.aff }))];
+  let best = null; for (const d of cand) { const dd = Math.hypot(d.x - p.x, d.y - p.z); if (dd < 3 && (!best || dd < best[0])) best = [dd, d]; }
+  if (!best) return ""; const d = best[1];
+  const room = xp ? xp.spaceAt(d.x, d.y, lvl) : null;
+  const same = cand.filter((c) => c.t === d.t && room && room.polys.some((pp) => inPoly(c.x, c.y, pp))).length;
+  return `<div class="insp"><div class="muted small">Device · from sheets ${lvl === 1 ? "9" : "10"}</div>
+    <div class="ir"><span>Type</span><b>${esc(d.t)}${d.note ? " · " + esc(d.note) : ""}</b><span class="rel rV">Verified</span></div>
+    <div class="ir"><span>Location</span><b>${esc(room ? room.name : "Level " + lvl)} · x ${d.x.toFixed(1)}' y ${d.y.toFixed(1)}'${d.aff ? ` · ${d.aff}" AFF` : ""}</b><span class="rel rV">Verified</span></div>
+    <div class="ir"><span>Same type in room</span><b>${same}</b><span class="rel rC">Calculated</span></div>
+    <div class="ir"><span>Manufacturer / model</span><b>Not specified on the plans — select in Procurement</b><span class="rel rU">Unresolved</span></div>
+    <div class="ir"><span>Circuit / control zone</span><b>Proposed routing only (Workspace → Lighting &amp; Electrical)</b><span class="rel rP">Provisional</span></div></div>`;
+}
+function groupOf(o) { let g = o; while (g.parent && g.parent !== H.root) g = g.parent; return g.name; }
+
+/* ───────── experience: time of day, lights, drone, render modes ───────── */
+let xp = null;
+function syncLightsBtn() { if (xp) { $("#lightsBtn").setAttribute("aria-pressed", String(xp.lights.on)); skyFor(skyAlt); } }
+async function loadExperience() {
+  const mod = await import("./experience.js?v=15");
+  xp = mod.createExperience({
+    scene, camera, controls, renderer, H, sun, hemi, mobile, toast, setQuality,
+    requestRender: () => { needsRender = true; },
+    onCinematic: (on) => {
+      if (on) { if (walk.on) walkStop(); xp.flight("orbit360"); xp.drone.loop = true; toast("Cinematic · Esc to exit"); }
+      else { xp.drone.loop = false; xp.stopDrone(); }
+      setTimeout(resize, 60);
+    },
+  });
+  window.__twin.xp = xp;
+  const sliders = { month: $("#sunMonth"), hour: $("#sunHour") };
+  $$("[data-mode]").forEach((b) => b.addEventListener("click", () => { $$("[data-mode]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); xp.setMode(b.dataset.mode); }));
+  $$("[data-tod]").forEach((b) => b.addEventListener("click", () => {
+    if (!sunCtl) return; $$("[data-tod]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    if (S.dark) $("#skyBtn").click();
+    xp.setTime(b.dataset.tod, sunCtl, sliders); skyFor(sunCtl.get().altitudeDeg); syncLightsBtn();
+  }));
+  $("#lightsBtn").disabled = false; $("#droneBtn").disabled = false;
+  $("#lightsBtn").addEventListener("click", () => { xp.setLights(!xp.lights.on); skyFor(skyAlt); syncLightsBtn(); });
+  $("#kelvin").addEventListener("change", (e) => { xp.setLights(null, +e.target.value); });
+  $("#walkLight").addEventListener("click", () => { const sp = xp.spaceAt(camera.position.x, camera.position.z, walk.lvl); if (!sp) return; const on = xp.toggleRoom(sp.key); $("#walkLight").setAttribute("aria-pressed", String(on)); syncLightsBtn(); });
+  $("#flights").innerHTML = Object.entries(xp.FLIGHTS).map(([k, f]) => `<button type="button" class="chip sm" data-fly="${k}">${esc(f.label)}</button>`).join("");
+  let lastFlight = "orbit360";
+  $$("[data-fly]").forEach((b) => b.addEventListener("click", () => { lastFlight = b.dataset.fly; $("#droneRec").textContent = `Record ${xp.FLIGHTS[lastFlight].label.toLowerCase()}`; if (walk.on) walkStop(); xp.drone.loop = false; xp.flight(b.dataset.fly); }));
+  $("#droneBtn").addEventListener("click", () => { const on = $("#droneHud").hidden; $("#droneHud").hidden = !on; $("#droneBtn").setAttribute("aria-pressed", String(on)); if (!on) xp.stopDrone(); else if (walk.on) walkStop(); });
+  $("#droneAlt").addEventListener("input", (e) => { $("#altOut").textContent = `${e.target.value}'`; xp.setAlt(e.target.value); });
+  $("#droneStop").addEventListener("click", () => xp.stopDrone());
+  $("#droneExit").addEventListener("click", () => { xp.stopDrone(); $("#droneHud").hidden = true; $("#droneBtn").setAttribute("aria-pressed", "false"); });
+  $("#droneRec").addEventListener("click", () => { if (walk.on) walkStop(); xp.record(lastFlight); });
+  if (framed) $("#droneRec").hidden = true;
+  $("#cineExit").addEventListener("click", () => $("[data-mode=photo]").click());
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("cinematic")) $("[data-mode=photo]").click(); });
+  canvas.addEventListener("pointerdown", () => { if (xp.drone.on && !document.body.classList.contains("cinematic")) xp.stopDrone(); });
+}
 
 /* ───────── estimate ───────── */
 function renderEstimate() {
@@ -431,7 +554,7 @@ $$("#cutSeg button").forEach((b) => b.addEventListener("click", () => { S.cut = 
 $("#cut").addEventListener("input", (e) => { const v = +e.target.value; S.cut = v >= 40 ? null : v; applyCut(); });
 $("#skyBtn").addEventListener("click", () => {
   S.dark = !S.dark; $("#skyBtn").setAttribute("aria-pressed", String(S.dark));
-  scene.background = S.dark ? DARK : skyTex; scene.environment = S.dark ? roomEnv : skyEnv || roomEnv; scene.fog.color.set(S.dark ? 0x070a12 : 0xcfd9e3); hemi.intensity = S.dark ? 0.45 : 0.75;
+  sky.visible = false; scene.background = S.dark ? DARK : skyTex; scene.environment = S.dark ? roomEnv : skyEnv || roomEnv; if (!S.dark) skyFor(skyAlt); scene.fog.color.set(S.dark ? 0x070a12 : 0xcfd9e3); hemi.intensity = S.dark ? 0.45 : 0.75;
   if (sunCtl) $("#sunHour").dispatchEvent(new Event("input"));
   needsRender = true; saveHash();
 });
@@ -588,16 +711,20 @@ function polyDist(x, y, poly) { let d = 1e9; for (let i = 0, j = poly.length - 1
 function showRoom(r) {
   if (!r || !H) return;
   S.room = r;
-  const inR = ([x, y]) => inPoly(x, y, r.poly);
+  // a named room is drawn as several pieces (alcoves, closets): count devices across the whole space
+  const sp = xp ? xp.spaces.find((q) => q.lvl === r.lvl && q.polys.includes(r.poly)) || null : null;
+  const polys = sp ? sp.polys : [r.poly];
+  const inR = ([x, y]) => polys.some((pp) => inPoly(x, y, pp));
   const E = H.model.electrical.find((e) => e.lvl === r.lvl) || { cans: [], recs: [], switches: [], labels: [] };
   const cans = E.cans.filter(inR).length, recs = E.recs.filter(inR).length, sws = E.switches.filter(inR).length;
-  const dv = (E.devices || []).filter((d) => inPoly(d.x, d.y, r.poly));
+  const dv = (E.devices || []).filter((d) => inR([d.x, d.y]));
   const lab = (k) => dv.filter((d) => (k === "smoke" ? d.t === "smoke" || d.t === "smoke_co" : d.t === k)).length;
-  const fx = H.model.plumbing.fixtures.filter((f) => f.lvl === r.lvl && inPoly(f.x, f.y, r.poly));
-  const ops = H.model.openings.filter((o) => o.lvl === r.lvl && polyDist(o.c[0], o.c[1], r.poly) < 1.2);
+  const fx = H.model.plumbing.fixtures.filter((f) => f.lvl === r.lvl && inR([f.x, f.y]));
+  const ops = H.model.openings.filter((o) => o.lvl === r.lvl && polys.some((pp) => polyDist(o.c[0], o.c[1], pp) < 1.2));
   const glaze = ops.filter((o) => o.ext && (o.kind === "window" || o.kind === "storefront")).reduce((a, o) => a + o.w * ((o.head || 8) - (o.sill || 0)), 0);
-  let per = 0; for (let i = 0, j = r.poly.length - 1; i < r.poly.length; j = i++) per += Math.hypot(r.poly[i][0] - r.poly[j][0], r.poly[i][1] - r.poly[j][1]);
-  const area = Math.abs(r.poly.reduce((a, p, i) => { const q = r.poly[(i + 1) % r.poly.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0) / 2);
+  let per = 0; for (const pp of polys) for (let i = 0, j = pp.length - 1; i < pp.length; j = i++) per += Math.hypot(pp[i][0] - pp[j][0], pp[i][1] - pp[j][1]);
+  if (polys.length > 1) per *= 0.8; // shared edges between pieces are not wall
+  const area = polys.reduce((t, pp) => t + Math.abs(pp.reduce((a, p, i) => { const q = pp[(i + 1) % pp.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0) / 2), 0);
   const rate = (key) => { const it = lastR && lastR.L.find((x) => x.key === key); return it ? it.rate[S.tier] : 0; };
   const floorRate = r.finish === "tile" ? rate("tilefloor") : r.finish === "wood" ? rate("woodfloor") : 8;
   const board = rate("drywall") + rate("paint");
@@ -613,9 +740,12 @@ function showRoom(r) {
     </div>
     ${fx.length ? `<div class="muted small">Plumbing / gas</div><ul>${fx.map((f) => `<li>${esc(f.label)}</li>`).join("")}</ul>` : ""}
     <div class="lines"><div><span>Floor + walls + ceiling finish (${["low", "best estimate", "high"][S.tier]})</span><b>${money(finishCost)}</b></div></div>
-    <p class="muted small" style="margin:6px 0 0">Light, power and fan counts are read from the electrical plans (sheets 9–10) inside this room.</p>`;
+    ${sp && xp.lights.rooms.get(sp.key) ? `<div class="act"><button type="button" class="chip sm" id="rcLight" aria-pressed="${!!xp.lights.rooms.get(sp.key).on}">Lights in this room</button><button type="button" class="chip sm" id="rcWalk">Walk in here</button></div>` : ""}
+    <p class="muted small" style="margin:6px 0 0">Light, power and fan counts are read from the electrical plans (sheets 9–10) across the whole space${polys.length > 1 ? ` (${polys.length} drawn pieces)` : ""}. Fixture makes and models are not specified on the plans.</p>`;
   card.hidden = false;
   $("#rcX").addEventListener("click", () => { card.hidden = true; S.room = null; });
+  const rl = $("#rcLight"); if (rl) rl.addEventListener("click", () => { const on = xp.toggleRoom(sp.key); rl.setAttribute("aria-pressed", String(on)); syncLightsBtn(); });
+  const rw = $("#rcWalk"); if (rw) rw.addEventListener("click", () => { card.hidden = true; if (!walk.on) walkStart(); walkTo(sp.lvl); camera.position.x = sp.c[0]; camera.position.z = sp.c[1]; walkApply(); });
 }
 
 /* ───────── share link + snapshot ───────── */
@@ -683,7 +813,7 @@ async function loadTools() {
     const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const upd = () => {
       const month = +$("#sunMonth").value, hour = +$("#sunHour").value;
-      sunCtl.set({ month, hour }); const g = sunCtl.get();
+      sunCtl.set({ month, hour }); const g = sunCtl.get(); skyFor(g.altitudeDeg);
       $("#sunMonthOut").textContent = MON[month - 1]; $("#sunOut").textContent = g.label.replace(/^\w+ \d+ · /, "");
       needsRender = true;
     };
@@ -710,7 +840,7 @@ window.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (hl) { 
 function render() {
   const sysOn = H && S.xray >= 40 && !hl && SYS_GROUPS.some((g) => H.G[g].visible);
   bakeSky(sun.position);
-  if (!sysOn) { renderer.autoClear = true; if (AO_OK && S.xray < 15) composer.render(); else renderer.render(scene, camera); return; }
+  if (!sysOn) { renderer.autoClear = true; if (AO_OK && QUAL !== "design" && S.xray < 15) composer.render(); else renderer.render(scene, camera); return; }
   const vis = SYS_GROUPS.map((g) => H.G[g].visible);
   SYS_GROUPS.forEach((g) => (H.G[g].visible = false));
   renderer.autoClear = true; renderer.render(scene, camera); // pass 1: ghosted building + site
@@ -786,12 +916,15 @@ function resize() {
   needsRender = true;
 }
 new ResizeObserver(resize).observe($("#stageView"));
-let frames = 0;
+let frames = 0, lastNow = 0;
 function loop(now) {
   requestAnimationFrame(loop);
+  lastNow = now;
   if (tween) tween(now);
   tickPlay(now); tickLift(); tickWalk(now);
-  const moved = walk.on ? false : controls.update();
+  const flying = xp ? xp.tick(Math.min(0.5, (now - (xp._t || now)) / 1000)) : false; if (xp) xp._t = now;
+  if (flying) needsRender = true;
+  const moved = walk.on || flying ? false : controls.update();
   if (moved || needsRender || controls.autoRotate) {
     render(); needsRender = false; frames++;
     updateLabels();
@@ -800,7 +933,10 @@ function loop(now) {
 }
 
 /* ───────── walk-through (first person, wall collision, doors passable) ───────── */
-const walk = { on: false, yaw: 0, pitch: 0, lvl: 1, keys: new Set(), pad: null, last: 0, saved: null };
+const walk = { on: false, yaw: 0, pitch: 0, lvl: 1, keys: new Set(), pad: null, last: 0, saved: null, vx: 0, vz: 0, bob: 0, z: 0, where: "" };
+// stair (sheet 3): 20 risers @ 7.5", climbing toward -y between x -30.0 and -26.7, foot at y 20.43, landing at y 4.6
+const STAIR = { x0: -30.0, x1: -26.7, yFoot: 20.43, yTop: 4.6 };
+function stairZ(x, y) { if (x < STAIR.x0 - 0.2 || x > STAIR.x1 + 0.2 || y > STAIR.yFoot + 0.6 || y < STAIR.yTop - 0.4) return null; return Math.max(0, Math.min(1, (STAIR.yFoot + 0.6 - y) / (STAIR.yFoot + 0.6 - STAIR.yTop))) * H.FFL2; }
 const PASS = new Set(["door", "cased", "open", "pocket", "pivot2", "hidden"]);
 function walkBlocked(x, y) {
   for (const w of H.model.walls) {
@@ -813,14 +949,14 @@ function walkBlocked(x, y) {
   }
   return false;
 }
-function walkEye() { return (walk.lvl === 2 ? H.FFL2 : 0) + 5.6; }
+function walkEye() { return walk.z + 5.6 + Math.sin(walk.bob) * 0.035; }
 function walkApply() {
   camera.position.y = walkEye();
   const d = new THREE.Vector3(Math.sin(walk.yaw) * Math.cos(walk.pitch), Math.sin(walk.pitch), -Math.cos(walk.yaw) * Math.cos(walk.pitch));
   camera.lookAt(camera.position.clone().add(d)); needsRender = true;
 }
 function walkTo(lvl) {
-  walk.lvl = lvl;
+  walk.lvl = lvl; walk.z = lvl === 2 ? H.FFL2 : 0;
   const r = H.model.rooms.find((q) => q.lvl === lvl && (lvl === 1 ? /Foyer/i : /Landing/i).test(q.name)) || H.model.rooms.find((q) => q.lvl === lvl && q.name);
   const xs = r.poly.map((p) => p[0]), ys = r.poly.map((p) => p[1]); let c = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
   if (!inPoly(c[0], c[1], r.poly)) c = r.poly.reduce((a, p) => [a[0] + p[0] / r.poly.length, a[1] + p[1] / r.poly.length], [0, 0]);
@@ -831,7 +967,8 @@ function walkTo(lvl) {
 }
 function walkStart() {
   if (!H || walk.on) return;
-  walk.saved = { pos: camera.position.clone(), tgt: controls.target.clone(), fov: camera.fov, near: camera.near, stage: S.stage };
+  walk.saved = { pos: camera.position.clone(), tgt: controls.target.clone(), fov: camera.fov, near: camera.near, stage: S.stage, exp: renderer.toneMappingExposure };
+  if (xp && xp.drone.on) xp.stopDrone();
   walk.on = true; tween = null; controls.enabled = false; controls.autoRotate = false;
   if (S.stage !== 9) applyStage(9);
   if (xrMode !== "off") xrPreset("off");
@@ -843,7 +980,7 @@ function walkStart() {
 function walkStop() {
   if (!walk.on) return;
   walk.on = false; walk.keys.clear(); walk.pad = null; controls.enabled = true;
-  const v = walk.saved; camera.fov = v.fov; camera.near = v.near; camera.updateProjectionMatrix();
+  const v = walk.saved; renderer.toneMappingExposure = v.exp; walk.where = ""; camera.fov = v.fov; camera.near = v.near; camera.updateProjectionMatrix();
   camera.position.copy(v.pos); controls.target.copy(v.tgt); controls.update(); setFloor("all");
   document.body.classList.remove("walking"); $("#walkHud").hidden = true; $("#walkBtn").setAttribute("aria-pressed", "false"); needsRender = true;
 }
@@ -854,15 +991,41 @@ function tickWalk(now) {
   const sd = (k.has("KeyD") || walk.pad === "r" ? 1 : 0) - (k.has("KeyA") || walk.pad === "l" ? 1 : 0);
   const turn = (k.has("ArrowRight") ? 1 : 0) - (k.has("ArrowLeft") ? 1 : 0);
   if (turn) { walk.yaw += turn * 1.6 * dt; walkApply(); }
-  if (!f && !sd) return;
-  const sp = (k.has("ShiftLeft") || k.has("ShiftRight") ? 11 : 5) * dt;
+  // camera stabilization: ease velocity toward the input instead of jumping
+  const spd = k.has("ShiftLeft") || k.has("ShiftRight") ? 10 : 4.6;
   const fx = Math.sin(walk.yaw), fz = -Math.cos(walk.yaw);
-  const dx = (fx * f - fz * sd) * sp, dz = (fz * f + fx * sd) * sp;
-  const x = camera.position.x, y = camera.position.z;
-  if (!walkBlocked(x + dx, y + dz)) camera.position.set(x + dx, 0, y + dz);
-  else if (!walkBlocked(x + dx, y)) camera.position.set(x + dx, 0, y);
-  else if (!walkBlocked(x, y + dz)) camera.position.set(x, 0, y + dz);
-  walkApply();
+  const tx = (fx * f - fz * sd) * spd, tz = (fz * f + fx * sd) * spd, a = 1 - Math.exp(-dt * 7);
+  walk.vx += (tx - walk.vx) * a; walk.vz += (tz - walk.vz) * a;
+  const moving = Math.hypot(walk.vx, walk.vz) > 0.05;
+  if (moving) {
+    const dx = walk.vx * dt, dz = walk.vz * dt, x = camera.position.x, y = camera.position.z;
+    if (!walkBlocked(x + dx, y + dz)) camera.position.set(x + dx, 0, y + dz);
+    else if (!walkBlocked(x + dx, y)) { camera.position.set(x + dx, 0, y); walk.vz = 0; }
+    else if (!walkBlocked(x, y + dz)) { camera.position.set(x, 0, y + dz); walk.vx = 0; }
+    else { walk.vx = 0; walk.vz = 0; }
+    walk.bob += Math.hypot(dx, dz) * 2.4;
+  } else { walk.vx = 0; walk.vz = 0; }
+  // stairs: the eye rides the stair run; past half way the walk switches floors
+  const px = camera.position.x, py = camera.position.z, sz = stairZ(px, py);
+  const floorZ = sz != null ? sz : walk.lvl === 2 ? H.FFL2 : 0;
+  walk.z += (floorZ - walk.z) * (1 - Math.exp(-dt * 10));
+  if (sz != null) {
+    const lv = sz > H.FFL2 / 2 ? 2 : 1;
+    if (lv !== walk.lvl) { walk.lvl = lv; $$("[data-wl]").forEach((bt) => bt.setAttribute("aria-pressed", String(+bt.dataset.wl === lv))); }
+    if (floorMode !== "all") setFloor("all");
+  } else if (walk.lvl === 2 && floorMode !== "2") setFloor("2");
+  // where am I + automatic exposure (eyes adjust between a bright terrace and an interior room)
+  const sp = xp ? xp.spaceAt(px, py, walk.lvl) : null, indoor = !!(sp && !sp.outdoor);
+  const where = sp ? `${sp.name} · Level ${walk.lvl}` : sz != null ? "Stair" : `Level ${walk.lvl}`;
+  if (where !== walk.where) {
+    walk.where = where; $("#walkWhere").textContent = where;
+    const rl = sp && xp.lights.rooms.get(sp.key); $("#walkLight").disabled = !rl;
+    $("#walkLight").setAttribute("aria-pressed", String(!!(rl && rl.on)));
+  }
+  const night = sunCtl && sunCtl.get().altitudeDeg < 0;
+  const tExp = indoor ? (night ? 1.15 : 1.22) : night ? 1.3 : 0.92;
+  if (Math.abs(renderer.toneMappingExposure - tExp) > 0.004) { renderer.toneMappingExposure += (tExp - renderer.toneMappingExposure) * (1 - Math.exp(-dt * 1.6)); needsRender = true; }
+  if (moving || sz != null || Math.abs(walk.z - floorZ) > 0.01) walkApply();
 }
 {
   let drag = null;
@@ -936,7 +1099,7 @@ async function boot() {
   camera.position.set(...fitPos(VIEWS[0].pos, VIEWS[0].tgt)); controls.target.set(...VIEWS[0].tgt); controls.update();
   loadHash(); renderEstimate();
   booting = false;
-  loadTools();
+  loadTools().then(loadExperience).catch((e) => console.warn("experience unavailable", e.message));
   $("#intelBtn").disabled = false; $("#walkBtn").disabled = false;
   $("#loading").classList.add("done");
   requestAnimationFrame(loop);
