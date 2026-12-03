@@ -750,8 +750,11 @@ export function buildBaseboards(C, Qy) {
         const t0 = -L / 2 + (i / N) * L, t1 = -L / 2 + ((i + 1) / N) * L, tm = (t0 + t1) / 2;
         const px = cx + ux * tm + n[0] * (T / 2 + 0.6), py = cy + uy * tm + n[1] * (T / 2 + 0.6);
         const rm = C.roomAt(px, py, w.lvl);
-        const fz = C.baseAt(w.lvl, px, py);
-        const ok = rm && !/patio|porch|carport|balcony|terrace/i.test(rm.name || "") && !WOOD_STOR.test(rm.name || "") && !ops.some(([a, b]) => tm > a && tm < b) && !Qy.cwAt(cx + ux * tm + n[0] * (T / 2 + 0.25), cy + uy * tm + n[1] * (T / 2 + 0.25), w.lvl, blockTypes, 0.05) && Math.abs(fz - base) < 1.2;
+        // the floor as built (the room's own level, the step-up), and a floor must exist at the wall face: no trim
+        // hanging over the stairwell / open-to-below, or sunk 1' into / floating 1' over a raised-zone edge
+        const fz = C.floorAt ? C.floorAt(w.lvl, px, py) : C.baseAt(w.lvl, px, py);
+        const fw = C.floorAt ? C.floorAt(w.lvl, cx + ux * tm + n[0] * (T / 2 + 0.08), cy + uy * tm + n[1] * (T / 2 + 0.08)) : fz;
+        const ok = rm && fz != null && fw != null && !/patio|porch|carport|balcony|terrace/i.test(rm.name || "") && !WOOD_STOR.test(rm.name || "") && !ops.some(([a, b]) => tm > a && tm < b) && !Qy.cwAt(cx + ux * tm + n[0] * (T / 2 + 0.25), cy + uy * tm + n[1] * (T / 2 + 0.25), w.lvl, blockTypes, 0.05) && Math.abs(fz - base) < 1.2;
         if (!ok) { flush(t0); continue; }
         if (!run || Math.abs(run[1] - fz) > 0.05) { flush(t0); run = [t0, fz + 0.03]; }
       }
@@ -766,7 +769,9 @@ export function buildBaseboards(C, Qy) {
       const n = [nr[0] * s, nr[1] * s];
       if (o.ext && w.n && n[0] * w.n[0] + n[1] * w.n[1] > 0) continue;
       if (!C.roomAt(o.c[0] + n[0] * 1, o.c[1] + n[1] * 1, o.lvl)) continue;
-      slab(bb, o.c[0] + n[0] * (T / 2 + TB / 2), o.c[1] + n[1] * (T / 2 + TB / 2), o.u, o.w, TB, base + 0.03, base + 0.03 + HB, 0.014); lf += o.w;
+      // on the room's finished floor (a window in a raised L2 room: the wall base is the lower floor, the trim was buried)
+      const fb = C.floorAt ? C.floorAt(o.lvl, o.c[0] + n[0] * 1, o.c[1] + n[1] * 1) : base; if (fb == null) continue;
+      slab(bb, o.c[0] + n[0] * (T / 2 + TB / 2), o.c[1] + n[1] * (T / 2 + TB / 2), o.u, o.w, TB, fb + 0.03, fb + 0.03 + HB, 0.014); lf += o.w;
     }
   }
   addMesh(G.drywall, bb.geo(), M.trim, "Baseboard · 5\" paint-grade MDF, eased top", { cast: false });

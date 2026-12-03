@@ -305,6 +305,12 @@ export function buildHouse(model, opts = {}) {
     return false;
   };
   const roofAtVis = (x, y, minZ) => { let best = null; for (const r of roofs) { if (r.id === "Garage" || r.type === "flat") continue; const z = roofZ(r, x, y); if (z == null || z < minZ || buried(r, x, y)) continue; if (best == null || z < best) best = z; } return best; };
+  // vaults and the roof pieces drawn over them use a tight burial test: a piece lying under another roof's enclosed
+  // part by more than ~½" is in the attic (not drawn, not a vault limit). With the 0.5' tolerance the vault followed
+  // the great-room eave where it ran just under the primary gable, then jumped 6" up where it stopped counting:
+  // the chords of the vault mesh across that step left saw-tooth slivers of the eave's soffit hanging in the room.
+  const BURY_TOL = 0.05;
+  const roofVault = (x, y, minZ) => { let best = null; for (const r of roofs) { if (r.id === "Garage" || r.type === "flat") continue; const z = roofZ(r, x, y); if (z == null || z < minZ || buried(r, x, y, BURY_TOL)) continue; if (best == null || z < best) best = z; } return best; };
   const underL2 = (x, y) => l2fp.some((p) => inPoly(x, y, p));
   const roomAt = (x, y, lvl) => rooms.find((r) => r.lvl === lvl && inPoly(x, y, r.poly));
   const clgAt = (x, y, lvl) => { const r = roomAt(x, y, lvl); return r ? Math.min(r.clg, 14) : lvl === 1 ? 11 : 10; };
@@ -314,7 +320,7 @@ export function buildHouse(model, opts = {}) {
     let z = null;
     for (const lv of [1, 2]) {
       const r = roomAt(x, y, lv); if (!r) continue;
-      const b = baseAt(lv, x, y), rv = r.vaulted ? roofAt(x, y, b + 7) : null, c = r.vaulted ? (rv != null ? rv - 0.62 : b + 14) : b + Math.min(r.clg, 14); // a vault's ceiling is 0.62' under its roof
+      const b = baseAt(lv, x, y), rv = r.vaulted ? roofVault(x, y, b + 7) : null, c = r.vaulted ? (rv != null ? rv - 0.62 : b + 14) : b + Math.min(r.clg, 14); // a vault's ceiling is 0.62' under its roof
       z = z == null ? c : Math.max(z, c);
     }
     return z;
@@ -370,11 +376,21 @@ export function buildHouse(model, opts = {}) {
     }
     return best ? [best[1], best[2]] : [x, y];
   };
-  const vaultAt = (x, y, base) => { const z = roofAt(x, y, base + 7); return z == null ? null : z - 0.62; };
+  const vaultAt = (x, y, base) => { const z = roofVault(x, y, base + 7); return z == null ? null : z - 0.62; };
   const ROUTE = { cavity1, cavity2, attic2, cavOK, routeOK, routeH, outOfL2, vaultAt, underL2, roofTop };
   // context for the installed-product details (interior.js)
   const C = { model, M, G, Q, pick, addMesh, roomAt, ffl2At, baseAt, wallBase, VEN_SIDING, VEN_STONE };
   const Qy = makeQueries(C); C.Qy = Qy; C.FFL2 = FFL2;
+  // the finished floor as BUILT at a plan point (trim sits on it): each room's floor is laid at its centroid's level
+  // (a raised L2 zone that only clips a room's edge does not raise that edge), the media-room step-up adds 6", and the
+  // stairwell / open-to-below has no floor at all (null). C.l2Holes is filled in by the floors pass below.
+  { const fl = new Map(); const rmBase = (r) => { if (!fl.has(r)) { const n = r.poly.length; fl.set(r, baseAt(r.lvl, r.poly.reduce((a, p) => a + p[0], 0) / n, r.poly.reduce((a, p) => a + p[1], 0) / n)); } return fl.get(r); };
+    C.floorAt = (lvl, x, y) => {
+      if (lvl === 1) return 0;
+      if ((C.l2Holes || []).some(([x0, y0, x1, y1]) => x > x0 && x < x1 && y > y0 && y < y1)) return null;
+      const r = roomAt(x, y, lvl), b = r ? rmBase(r) : ffl2At(x, y);
+      return b + (x > -44.72 && x < -30.08 && y > 8.5 && y < 15.45 ? 0.5 : 0); // media room 6" step-up (sheet 4)
+    }; }
   const doors = []; // H.doors: swing / slide leaves pivoted at the hinge (main.js animates set(t))
   const trimB = { trim: new Buf(), ret: new Buf(), stool: new Buf() };
 
@@ -1110,16 +1126,25 @@ export function buildHouse(model, opts = {}) {
         for (const q of roofs) { if (q === src || q.id === "Garage" || q.type === "flat") continue; const zq = roofZ(q, p[0], p[1]); if (zq != null && zq > p[2] + 0.5) { covered = true; break; } }
         if (!covered) return false;
         for (const rm of rooms) {
-          if (!rm.name || OPEN_RM.test(rm.name) || !inPoly(p[0], p[1], rm.poly)) continue;
+          // unnamed rooms count (the 12' entry gallery, halls); (also a point over the wall between rooms: room outlines stop at the wall faces, and an eave right over an
+          // interior wall line — the study eave at x 32.5 — hung its fascia below the 11' ceilings on both sides)
+          if (OPEN_RM.test(rm.name || "") || ![[0, 0], [0.45, 0], [-0.45, 0], [0, 0.45], [0, -0.45]].some(([ox, oy]) => inPoly(p[0] + ox, p[1] + oy, rm.poly))) continue;
           const b0 = rm.lvl === 1 ? 0 : ffl2At(p[0], p[1]);
           if (b0 + Math.min(rm.clg, 14) > p[2] - TH - 0.75 + 0.05 && b0 < p[2]) return true;
         }
         return false;
       };
-      const isB = (p) => buried(src, p[0], p[1]) || inRoom(p);
+      const isB = (p) => buried(src, p[0], p[1], BURY_TOL) || inRoom(p);
       const under0 = r.under === "wood" || /Patio|Carport/.test(r.id) ? soffitW : soffit;
       const dn = (p) => [p[0], p[1], p[2] - TH], fz = (p) => [p[0], p[1], p[2] - TH - 0.75];
-      let area = 0; const anyBuried = [a, b, c, d].some(isB) || isB(at(0.5, 0.5)) || isB(at(0.25, 0.5)) || isB(at(0.75, 0.5)) || isB(at(0.5, 0.25)) || isB(at(0.5, 0.75));
+      // test the whole plane on a ≤1.5' grid (edges included): a buried / in-room strip along one eave of a long plane
+      // (the great-room eave inside the primary bedroom vault, the L2 eave through bedroom 5, the study eave over the
+      // foyer) slips between a handful of sample points and the plane was drawn whole, hanging below the ceiling
+      let area = 0; const anyBuried = (() => {
+        const gS = Math.max(2, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.5)), gT = Math.max(2, Math.ceil(Math.hypot(d[0] - a[0], d[1] - a[1]) / 1.5));
+        for (let i = 0; i <= gS; i++) for (let j = 0; j <= gT; j++) if (isB(at(i / gS, j / gT))) return true;
+        return false;
+      })();
       const cells = anyBuried ? [] : [[a, b, c, d]];
       const sub = (s0, s1, t0, t1, depth) => { // keep good cells, drop bad ones, split mixed ones down to ~3"
         const q = [at(s0, t0), at(s1, t0), at(s1, t1), at(s0, t1)], bad = q.map(isB), mid = isB(at((s0 + s1) / 2, (t0 + t1) / 2));
@@ -1127,6 +1152,7 @@ export function buildHouse(model, opts = {}) {
         const big = Math.max(Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]), Math.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1]));
         if ((bad.some(Boolean) || mid) && big > 0.3 && depth < 5) { const sm = (s0 + s1) / 2, tm = (t0 + t1) / 2; sub(s0, sm, t0, tm, depth + 1); sub(sm, s1, t0, tm, depth + 1); sub(s0, sm, tm, t1, depth + 1); sub(sm, s1, tm, t1, depth + 1); return; }
         if (bad.filter(Boolean).length >= 3 && mid) return;
+        if (bad.some(Boolean) || mid) return; // a ~¾" sliver at the edge of a buried / in-room part: drop it (it is under the other roof); kept, its soffit specks showed through vault creases
         cells.push(q);
       };
       if (anyBuried) for (let i = 0; i < nS; i++) for (let j = 0; j < nT; j++) sub(i / nS, (i + 1) / nS, j / nT, (j + 1) / nT, 0);
@@ -1212,7 +1238,7 @@ export function buildHouse(model, opts = {}) {
             const pa = [pa0[0] - nrm.x * 0.08, pa0[1] - nrm.z * 0.08], pb = [pb0[0] - nrm.x * 0.08, pb0[1] - nrm.z * 0.08];
             const along = (q) => (Math.abs(nrm.z) > 0.5 ? q[0] : q[1]);
             const L = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]), N = Math.max(1, Math.ceil(L / 0.5));
-            const at = (t) => { const x = pa[0] + (pb[0] - pa[0]) * t, y = pa[1] + (pb[1] - pa[1]) * t, ct = ceilTopAt(x, y); const top = z(x, y) - 0.6, lin = (z(pa[0], pa[1]) - 0.6) + ((zl) - (z(pa[0], pa[1]) - 0.6)) * t; return [x, y, Math.max(lin, ct != null ? ct + 0.05 : -1e9), top]; };
+            const at = (t) => { const x = pa[0] + (pb[0] - pa[0]) * t, y = pa[1] + (pb[1] - pa[1]) * t, ct = ceilTopAt(x, y) ?? [[0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]].reduce((m, [ox, oy]) => { const c = ceilTopAt(x + ox, y + oy); return c != null && (m == null || c > m) ? c : m; }, null); const top = z(x, y) - 0.6, lin = (z(pa[0], pa[1]) - 0.6) + ((zl) - (z(pa[0], pa[1]) - 0.6)) * t; return [x, y, Math.max(lin, ct != null ? ct + 0.05 : -1e9), top]; };
             for (let i = 0; i < N; i++) {
               const A = at(i / N), Bq = at((i + 1) / N);
               if (A[3] - A[2] < 0.01 && Bq[3] - Bq[2] < 0.01) continue;
@@ -1498,7 +1524,7 @@ export function buildHouse(model, opts = {}) {
     // Stairwell + OPEN TO BELOW (sheet 4: stair 4'-2" wide x −29.4..−25.2 from the top riser at y≈2.8; open-to-below
     // x −25.2..−19.2, y 4.2..21.4 with 34"/42" rails; sheet 3: that zone is the 22'-6" WOOD ceiling, i.e. the L2 ceiling).
     // The L2 floor and the L1 ceiling are cut out there.
-    const HOLES = [[-29.4, 3.0, -25.2, 21.4], [-25.2, 4.2, -19.2, 21.4]];
+    const HOLES = [[-29.4, 3.0, -25.2, 21.4], [-25.2, 4.2, -19.2, 21.4]]; C.l2Holes = HOLES;
     const splitBy = (poly, ax, v) => { // convex poly split by the line coord[ax] = v → [below, above]
       const lo = [], hi = [];
       for (let i = 0; i < poly.length; i++) {
@@ -1586,7 +1612,7 @@ export function buildHouse(model, opts = {}) {
       // face from the lower ceiling up to the higher one, so nothing above the lower ceiling (attic, L2 cladding) shows
       const clgZ = (rr, x, y) => {
         const b = baseAt(rr.lvl, x, y);
-        if (rr.vaulted) { const v = roofAt(x, y, b + 7); return v != null ? v - 0.62 : null; }
+        if (rr.vaulted) { const v = roofVault(x, y, b + 7); return v != null ? v - 0.62 : null; }
         const rv = roofAtVis(x, y, b + 6), f = b + Math.min(fieldOf(rr), 14);
         return rv != null ? Math.min(f, rv - 0.62) : f;
       };
@@ -1670,11 +1696,15 @@ export function buildHouse(model, opts = {}) {
     for (const r of rooms) {
       if (!r.vaulted || polyArea(r.poly) < 20) continue;
       const base = r.lvl === 1 ? 0 : FFL2, cb = r.woodClg ? vaultW : vaultP;
-      const zAt = (x, y) => { const z = roofAt(x, y, base + 7); return (z == null ? base + r.clg + 0.6 : z) - 0.62; };
+      const zAt = (x, y) => { const z = roofVault(x, y, base + 7); return (z == null ? base + r.clg + 0.6 : z) - 0.62; };
       const split = (A, Bv, C, depth) => {
         const L = Math.max(Math.hypot(A[0] - Bv[0], A[1] - Bv[1]), Math.hypot(Bv[0] - C[0], Bv[1] - C[1]), Math.hypot(C[0] - A[0], C[1] - A[1]));
-        if (L > 2.2 && depth < 7) {
-          const ab = [(A[0] + Bv[0]) / 2, (A[1] + Bv[1]) / 2], bc = [(Bv[0] + C[0]) / 2, (Bv[1] + C[1]) / 2], ca = [(C[0] + A[0]) / 2, (C[1] + A[1]) / 2];
+        const ab = [(A[0] + Bv[0]) / 2, (A[1] + Bv[1]) / 2], bc = [(Bv[0] + C[0]) / 2, (Bv[1] + C[1]) / 2], ca = [(C[0] + A[0]) / 2, (C[1] + A[1]) / 2];
+        // where two roofs meet over the vault (a valley crease, or the step where one roof's walls start) the
+        // surface is not one plane: keep splitting there, so the chord never rides up past a soffit above the vault
+        const bent = () => { const a = zAt(...A), b = zAt(...Bv), c = zAt(...C), t = 0.03;
+          return Math.abs(zAt(...ab) - (a + b) / 2) > t || Math.abs(zAt(...bc) - (b + c) / 2) > t || Math.abs(zAt(...ca) - (c + a) / 2) > t || Math.abs(zAt((A[0] + Bv[0] + C[0]) / 3, (A[1] + Bv[1] + C[1]) / 3) - (a + b + c) / 3) > t; };
+        if ((L > 2.2 && depth < 7) || (L > 0.15 && depth < 13 && bent())) {
           split(A, ab, ca, depth + 1); split(ab, Bv, bc, depth + 1); split(ca, bc, C, depth + 1); split(ab, bc, ca, depth + 1); return;
         }
         cb.tri(P(A[0], A[1], zAt(...A)), P(Bv[0], Bv[1], zAt(...Bv)), P(C[0], C[1], zAt(...C)), A, Bv, C, V3(0, -1, 0));
@@ -1701,7 +1731,7 @@ export function buildHouse(model, opts = {}) {
             const hasWall = walls.some((w) => w.lvl === 1 && !w.post && Math.abs(w.r[2] * ux + w.r[3] * uy) > 0.9 && Math.abs((mx - w.r[0]) * w.r[2] + (my - w.r[1]) * w.r[3]) < w.r[4] / 2 + 0.1 && Math.abs(-(mx - w.r[0]) * w.r[3] + (my - w.r[1]) * w.r[2]) < w.r[5] / 2 + 0.6);
             if (hasWall) continue;
             const zb = Math.min(nb.clg, 14), pa = [x0 + ux * ta, y0 + uy * ta], pb = [x0 + ux * tb, y0 + uy * tb];
-            const za = (roofAt(...pa, 7) ?? zb + 0.62) - 0.62, zc = (roofAt(...pb, 7) ?? zb + 0.62) - 0.62;
+            const za = (roofVault(...pa, 7) ?? zb + 0.62) - 0.62, zc = (roofVault(...pb, 7) ?? zb + 0.62) - 0.62;
             if (Math.max(za, zc) <= zb + 0.05) continue;
             for (const s2 of [1, -1]) hdr.quad(P(pa[0], pa[1], zb), P(pb[0], pb[1], zb), P(pb[0], pb[1], Math.max(zc, zb)), P(pa[0], pa[1], Math.max(za, zb)), [ta, zb], [tb, zb], [tb, zc], [ta, za], V3(o[0] * s2, 0, o[1] * s2)); // top follows the vault (no saw-tooth)
           }
@@ -2420,6 +2450,9 @@ function buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, RT, Qy) {
   const CEIL_DEV = new Set(["can", "accent", "flush", "exhaust", "smoke", "smoke_co", "heater", "panel24", "fan", "pendant", "chandelier", "linear"]);
   const ceilMeshes = [];
   for (const g of [G.drywall, G.interior, G.roof, G.exterior]) for (const o of g.children) { const lb = String((o.userData.info && (o.userData.info.label || o.userData.info)) || ""); if (o.isMesh && /ceiling/i.test(lb) && !/header|cricket/i.test(lb)) ceilMeshes.push(o); }
+  // exposed beams: a fan / pendant whose plan symbol lands on a beam (the primary bedroom fan sits on the ridge line)
+  // hangs from the beam's flat underside, not from the ceiling above it (it hung inside the ridge beam, blades buried)
+  const beamMeshes = G.interior.children.filter((o) => o.isMesh && /Exposed wood beams/i.test(String((o.userData.info && (o.userData.info.label || o.userData.info)) || "")));
   const rcUp = new THREE.Raycaster(); rcUp.far = 30;
   let ceilN = null; // face normal of the last ceiling hit (cans and detectors follow a sloped ceiling)
   const ceilHit = (x, y, base) => { rcUp.set(new THREE.Vector3(x, base + 4, y), new THREE.Vector3(0, 1, 0)); const h = rcUp.intersectObjects(ceilMeshes, false)[0]; ceilN = null; if (!(h && h.point.y > base + 6.5)) return null; if (h.face) { ceilN = h.face.normal.clone().transformDirection(h.object.matrixWorld); if (ceilN.y > 0) ceilN.negate(); if (ceilN.y > -0.3) ceilN = null; } return h.point.y; };
@@ -2477,7 +2510,12 @@ function buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, RT, Qy) {
       } else if (air) { const t2 = topHit(d.x, z + 0.6, d.y); if (t2 != null) { z = t2; ex.top = true; }
       } else if (d.t === "rec_ct") { const t2 = topHit(d.x, z + 0.6, d.y); if (t2 != null) z = t2; ex.top = t2 != null; // pop-up: flush on the countertop
       } else if (d.t === "rec_floor") { const t2 = topHit(d.x, bAt(d.x, d.y) + 1, d.y); if (t2 != null && Math.abs(t2 - z) < 0.4) z = t2; // floor box: flush in the finished floor
-      } else if (d.aff == null && CEIL_DEV.has(d.t)) { const c2 = ceilHit(dx, dy, bAt(d.x, d.y)); if (c2 != null) { z = c2 - (d.t === "fan" || d.t === "pendant" || d.t === "chandelier" || PRODUCT_CEIL.has(d.t) ? 0 : 0.08); ex.up = ceilN ? ceilN.clone().negate() : null; } else if (PRODUCT_CEIL.has(d.t)) z += 0.08; } // on the ceiling as built
+      } else if (d.aff == null && CEIL_DEV.has(d.t)) { let c2 = ceilHit(dx, dy, bAt(d.x, d.y));
+        if (c2 != null && (d.t === "fan" || d.t === "pendant" || d.t === "chandelier") && beamMeshes.length) { // under a beam: hang from its soffit
+          rcUp.set(new THREE.Vector3(dx, bAt(d.x, d.y) + 4, dy), new THREE.Vector3(0, 1, 0)); const hb = rcUp.intersectObjects(beamMeshes, false)[0];
+          if (hb && hb.point.y < c2 - 0.02) { c2 = hb.point.y; ceilN = null; }
+        }
+        if (c2 != null) { z = c2 - (d.t === "fan" || d.t === "pendant" || d.t === "chandelier" || PRODUCT_CEIL.has(d.t) ? 0 : 0.08); ex.up = ceilN ? ceilN.clone().negate() : null; } else if (PRODUCT_CEIL.has(d.t)) z += 0.08; } // on the ceiling as built
       const lt = G.exterior.userData.lanternDevs && G.exterior.userData.lanternDevs.has(d) ? "lantern_box" : d.t; // a lantern is already drawn on the facade
       (byType[lt] = byType[lt] || []).push([dx, z, dy, rot, d, ex]);
       const k = KIND(d.t); if (k) counts[k]++;
