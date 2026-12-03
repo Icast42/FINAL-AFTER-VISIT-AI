@@ -1504,7 +1504,8 @@ export function buildHouse(model, opts = {}) {
   if (LS) {
     const R = LS.regions, reg = (k) => (R[k] || []).map((p) => [p.ext, ...(p.holes || [])]);
     const DRV = ["SPOT EL", "contour", "TOS", "BOS"], WALLS = ["TOW", "BOW", "TOS", "BOS", "SPOT EL"];
-    const driveL = (x, y) => { const z = idw(x, y, DRV, 45); if (z == null) return driveZ(x, y); const d = Math.hypot(Math.max(-70 - x, 0, x - 70), Math.max(-53 - y, 0, y - 53)); const k = Math.min(1, Math.max(0, (d - 120) / 60)); return Math.min(0, z) * (1 - k) + driveZ(x, y) * k; };
+    const idwS = (x, y) => { let n = 0, t = 0; for (const [dx, dy] of [[0, 0], [7, 0], [-7, 0], [0, 7], [0, -7]]) { const v = idw(x + dx, y + dy, DRV, 45); if (v != null) { n++; t += v; } } return n ? t / n : null; }; // spot elevations are point values: low-pass them so the slab doesn't dimple around each spot
+    const driveL = (x, y) => { const z = idwS(x, y); if (z == null) return driveZ(x, y); const d = Math.hypot(Math.max(-70 - x, 0, x - 70), Math.max(-53 - y, 0, y - 53)); const k = Math.min(1, Math.max(0, (d - 120) / 60)); return Math.min(0, z) * (1 - k) + driveZ(x, y) * k; };
     const terrace = (rings) => { // rear terraces: flat at the level its boulder walls hold (fill), stepping down to the river
       const pts = rings[0]; const zs = pts.map(([x, y]) => natural(x, y)).sort((a, b) => a - b); const p70 = zs[Math.floor(zs.length * 0.7)] ?? -10;
       const lv = Math.min(-1.0, Math.ceil((p70 + 1.0) * 2) / 2); return () => lv; };
