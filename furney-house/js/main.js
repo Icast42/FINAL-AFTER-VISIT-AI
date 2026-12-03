@@ -7,9 +7,9 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { buildHouse, inPoly } from "./house.js?v=17";
-import { priceIt, money, fmt, SOURCES, cashFlow, SCHEDULE } from "./estimate.js?v=17";
-import * as TX from "./textures.js?v=17";
+import { buildHouse, inPoly } from "./house.js?v=19";
+import { priceIt, money, fmt, SOURCES, cashFlow, SCHEDULE } from "./estimate.js?v=19";
+import * as TX from "./textures.js?v=19";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -132,6 +132,11 @@ const gtao = new GTAOPass(scene, camera, 800, 600);
 gtao.updateGtaoMaterial({ radius: 2.2, distanceExponent: 1.4, thickness: 1.2, scale: 1.0, samples: 12 });
 gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
 gtao.blendIntensity = 0.85;
+{ // GTAO's normal/depth pass uses an override material without the leaf alpha, so every foliage card would darken
+  // what is behind it as a full quad; keep alpha-tested foliage out of that pass (restoreVisibility puts it back)
+  const ov = gtao.overrideVisibility.bind(gtao);
+  gtao.overrideVisibility = () => { ov(); scene.traverse((o) => { if (o.isMesh && o.material && o.material.alphaTest > 0) o.visible = false; }); };
+}
 composer.addPass(gtao); composer.addPass(new OutputPass());
 const AO_OK = !mobile && !/[?&]ao=0/.test(location.search);
 let QUAL = "photo"; // design: fast editing · photo: AO + full shadows + retina (cinematic uses photo)
@@ -461,7 +466,7 @@ function groupOf(o) { let g = o; while (g.parent && g.parent !== H.root) g = g.p
 let xp = null;
 function syncLightsBtn() { if (xp) { $("#lightsBtn").setAttribute("aria-pressed", String(xp.lights.on)); skyFor(skyAlt); } }
 async function loadExperience() {
-  const mod = await import("./experience.js?v=17");
+  const mod = await import("./experience.js?v=19");
   xp = mod.createExperience({
     scene, camera, controls, renderer, H, sun, hemi, mobile, toast, setQuality,
     requestRender: () => { needsRender = true; },
@@ -486,7 +491,7 @@ async function loadExperience() {
   let studio = null;
   $("#matBtn").disabled = false;
   $("#matBtn").addEventListener("click", async () => {
-    if (!studio) { const m = await import("./materials.js?v=17"); studio = m.createMaterialStudio({ H, esc, toast, requestRender: () => { needsRender = true; }, onCompare: () => setCompare(!cmp.on) }); window.__twin.studio = studio; }
+    if (!studio) { const m = await import("./materials.js?v=19"); studio = m.createMaterialStudio({ H, esc, toast, requestRender: () => { needsRender = true; }, onCompare: () => setCompare(!cmp.on) }); window.__twin.studio = studio; }
     studio.open();
   });
   $("#lightsBtn").addEventListener("click", () => { xp.setLights(!xp.lights.on); skyFor(skyAlt); syncLightsBtn(); });
@@ -845,7 +850,7 @@ function toast(msg) {
 let measure = null, sunCtl = null;
 async function loadTools() {
   try {
-    const mod = await import("./measure.js?v=17");
+    const mod = await import("./measure.js?v=19");
     const shown = (o) => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
     measure = mod.createMeasure({
       camera, domElement: canvas, overlay: $("#measureLayer"),
@@ -863,7 +868,7 @@ async function loadTools() {
     });
   } catch (e) { console.warn("measure tool unavailable", e.message); }
   try {
-    const mod = await import("./sun.js?v=17");
+    const mod = await import("./sun.js?v=19");
     sunCtl = mod.createSun({ light: sun, hemi, center: [-25, 0, 0], radius: 320, requestRender: () => { needsRender = true; } });
     $("#sunTools").hidden = false;
     const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -1189,7 +1194,7 @@ let ws = null;
 async function openWorkspace(tabId) {
   if (!H) return;
   if (!ws) {
-    const [mod, intelMod] = await Promise.all([import("./workspace.js?v=17"), import("./intel.js?v=17")]);
+    const [mod, intelMod] = await Promise.all([import("./workspace.js?v=19"), import("./intel.js?v=19")]);
     ws = mod.createWorkspace({
       H, priceIt, money, SOURCES, SCHEDULE, cashFlow, intel: intelMod,
       lineItems: (Q, meta, opt) => priceIt(Q, meta, opt).L,

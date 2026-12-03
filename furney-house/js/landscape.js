@@ -286,7 +286,7 @@ export function buildPool(ctx) {
   // retaining wall (sawn limestone block, as the rest of the L5.2 terrace face), from the coping down to grade; the coping
   // returns over its face (12" sawn limestone, 1" overhang). House.js walls the deck pad itself; the pool hole has no pad edge.
   {
-    const [fx0, , fx1] = pl.featureWall, YN = Math.min(...pl.coping.map((p) => p[1])) - 0.1, XW = Math.min(...pl.coping.map((p) => p[0])), XE = Math.max(...model.site.deck.map((p) => p[0]));
+    const [fx0, , fx1] = pl.featureWall, YN = Math.min(...pl.coping.map((p) => p[1])) - 0.13, XW = Math.min(...pl.coping.map((p) => p[0])), XE = Math.max(...model.site.deck.map((p) => p[0]));
     const face = new Buf(), cop = new Buf(), base = (x) => Math.min(ground(x, YN - 1.5), ground(x, YN), WL - 7) - 0.4;
     const run = (x0, x1, top, T) => {
       const n = Math.max(1, Math.ceil((x1 - x0) / 2));
@@ -478,6 +478,7 @@ function geoOf([pos, nrm, uv, col, idx]) {
   g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
   return g;
 }
+const POOLWALL_Y = -52.23;
 export function buildPlanting(ctx, plants, leafTex, petalTex) {
   const { G, Q, surfZ } = ctx, rnd = rng(1234567);
   const groups = {};
@@ -492,12 +493,15 @@ export function buildPlanting(ctx, plants, leafTex, petalTex) {
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, ...(cardy ? { map: sp === "Texas redbud" ? petalTex : leafTex, alphaTest: 0.45 } : {}) });
     const im = new THREE.InstancedMesh(geo, mat, list.length), tr = trunk ? new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.18, 1, 7), barkM, list.length) : null;
     list.forEach((p, i) => {
-      const R = Math.max(0.5, p.d / 2) * (0.92 + rnd() * 0.16), z0 = surfZ(p.x, p.y), H = trunk ? Math.max(4, R * 1.6) * trunk + R * sq : 0;
+      const R = Math.max(0.5, p.d / 2) * (0.92 + rnd() * 0.16), H = trunk ? Math.max(4, R * 1.6) * trunk + R * sq : 0;
+      // shrubs in the bed under the pool terrace wall (z -52.23) are kept a canopy radius off the stone, not pressed into it
+      const py = !trunk && p.x > -3 && p.x < 54 && p.y > POOLWALL_Y - R && p.y < POOLWALL_Y + 1 ? POOLWALL_Y - R : p.y, z0 = surfZ(p.x, py);
       q4.setFromEuler(e4.set(0, rnd() * Math.PI * 2, 0));
-      m4.compose(v4.set(p.x, z0 + (trunk ? H : cardy ? R * sq * 0.72 : 0), p.y), q4, s4.set(R, R, R)); im.setMatrixAt(i, m4);
-      if (tr) { const th = Math.max(1, R * 0.12); m4.compose(v4.set(p.x, z0 + H / 2, p.y), q4, s4.set(th, H + R * 0.2, th)); tr.setMatrixAt(i, m4); }
+      m4.compose(v4.set(p.x, z0 + (trunk ? H : cardy ? R * sq * 0.72 : 0), py), q4, s4.set(R, R, R)); im.setMatrixAt(i, m4);
+      if (tr) { const th = Math.max(1, R * 0.12); m4.compose(v4.set(p.x, z0 + H / 2, py), q4, s4.set(th, H + R * 0.2, th)); tr.setMatrixAt(i, m4); }
     });
     im.castShadow = cardy; im.receiveShadow = true;
+    if (cardy) im.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: mat.map, alphaTest: 0.45 }); // leaf-shaped shadows, not square cards
     G.landscape.add(ctx.pick(im, `${sp} · ${list.length} (Strata L5.1 / L5.2 planting plan)`));
     if (tr) { tr.castShadow = true; G.landscape.add(ctx.pick(tr, `${sp} trunk`)); }
     if (trunk) Q.trees += list.length; else Q.shrubs += list.length;
