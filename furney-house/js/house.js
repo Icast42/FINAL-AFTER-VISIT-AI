@@ -619,6 +619,14 @@ export function buildHouse(model, opts = {}) {
       const bars = o.kind === "storefront" ? (H > 9 ? [0.36, 0.7] : [0.42]) : (o.sdl ? [0.62] : []);
       for (const b of bars) frameBox(frameBuf, cx, cy, z0 + H * b - 0.06, z0 + H * b + 0.06, u, o.w, d * 0.8);
       if (o.kind === "window" && o.sdl) for (let k = 0; k < panes; k++) { const t = -o.w / 2 + ((k + 0.5) / panes) * o.w; frameBox(frameBuf, cx + u[0] * t, cy + u[1] * t, z0 + H * 0.62, z1, u, 0.08, d * 0.8); }
+      // operable casement sashes read as a second, slimmer frame inside the unit with a crank on the sill (sheet 1 window schedule)
+      if (o.kind === "window") for (let k = 0; k < panes; k++) {
+        if ((o.ops ? o.ops[k] : o.op) !== "csmt") continue;
+        const pw = o.w / panes, t = -o.w / 2 + (k + 0.5) * pw, sx = cx + u[0] * t, sy = cy + u[1] * t, sf = 0.1, dd = d * 1.15, iw = pw - 2 * fw;
+        frameBox(frameBuf, sx, sy, z0 + fw, z0 + fw + sf, u, iw, dd); frameBox(frameBuf, sx, sy, z1 - fw - sf, z1 - fw, u, iw, dd);
+        for (const e of [-1, 1]) frameBox(frameBuf, sx + u[0] * e * (iw / 2 - sf / 2), sy + u[1] * e * (iw / 2 - sf / 2), z0 + fw, z1 - fw, u, sf, dd);
+        frameBox(frameBuf, sx - no[0] * 0.2, sy - no[1] * 0.2, z0 + fw, z0 + fw + 0.12, u, 0.3, 0.12); // crank operator, room side
+      }
       glassAt(cx, cy, u, o.w, z0, z1, glassBuf);
       if (o.transom) {
         const th = base + o.transom.head, tb = th - o.transom.h;
@@ -647,7 +655,7 @@ export function buildHouse(model, opts = {}) {
       }
       if (o.kind === "storefront") { Q.storefronts++; Q.storefrontSF += o.w * H; Q.storefrontLF += o.w; }
       else { Q.windows++; Q.windowUnits += panes; Q.windowSF += o.w * H; }
-      opInfo.push({ c: o.c, lvl, z: (z0 + z1) / 2, info: o.kind === "storefront" ? `Storefront / multi-slide · ${o.w.toFixed(1)}' × ${(o.head - (o.sill || 0)).toFixed(1)}' · black aluminum` : `${panes > 1 ? panes + "-unit mulled " : ""}${o.op === "csmt" ? "casement" : "fixed"} window · ${(o.w / panes).toFixed(1)}' × ${(o.head - o.sill).toFixed(1)}' · head ${o.head.toFixed(1)}'${o.sdl ? " · divided lites" : ""}${o.transom ? " + transoms" : ""}` });
+      opInfo.push({ c: o.c, lvl, z: (z0 + z1) / 2, info: o.kind === "storefront" ? `Storefront / multi-slide · ${o.w.toFixed(1)}' × ${(o.head - (o.sill || 0)).toFixed(1)}' · black aluminum` : `${panes > 1 ? panes + "-unit mulled " : ""}${o.ops ? o.ops.map((q) => (q === "csmt" ? "CSMT" : "FG")).join(" / ") : o.op === "csmt" ? "casement" : "fixed"} window · ${(o.w / panes).toFixed(1)}' × ${(o.head - o.sill).toFixed(1)}' · head ${o.head.toFixed(1)}'${o.sdl ? " · divided lites" : ""}${o.transom ? " + transoms" : ""}` });
     } else if (o.kind === "door" || o.kind === "door2" || o.kind === "pivot2") {
       // each leaf is its own Object3D pivoted at its hinge (H.doors), closed at t = 0
       const leaves = o.kind === "door" ? 1 : 2, lw = o.w / leaves;
@@ -1110,10 +1118,33 @@ export function buildHouse(model, opts = {}) {
   for (const c of model.chimneys) {
     const cx = (c.x0 + c.x1) / 2, cy = (c.y0 + c.y1) / 2, w = c.x1 - c.x0, d = c.y1 - c.y0;
     const zb = c.label.startsWith("Patio") ? 0 : 10;
-    boxFaces(B2.stone, B2.stone, B2.stone, null, cx, cy, [1, 0], w, d, zb, c.top - 0.6, null);
-    boxFaces(B2.stone, B2.stone, B2.stone, null, cx, cy, [0, 1], d, w, zb, c.top - 0.6, null);
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.4, 0.6, d + 0.4), M.chimCap); cap.position.set(cx, c.top - 0.3, cy); cap.castShadow = true; G.exterior.add(pick(cap, `${c.label} · metal chimney cap (sheet 5)`));
-    for (let k = 0; k < 4; k++) { const s = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.08, d + 0.5), M.chimCap); s.position.set(cx, c.top - 0.55 - k * 0.0, cy); }
+    const zs = c.top - 1.85; // stone shaft, then a cast-stone crown and a 1'-6" louvered metal shroud (METAL CHIMNEY CAP, sheets 5-8)
+    boxFaces(B2.stone, B2.stone, B2.stone, null, cx, cy, [1, 0], w, d, zb, zs, null);
+    boxFaces(B2.stone, B2.stone, B2.stone, null, cx, cy, [0, 1], d, w, zb, zs, null);
+    const capLab = `${c.label} · louvered metal chimney cap on cast-stone crown (sheets 5-8)`;
+    const cm = (gw, gh, gd, x, z, y, mat) => { const mm = new THREE.Mesh(new THREE.BoxGeometry(gw, gh, gd), mat); mm.position.set(x, z, y); mm.castShadow = true; G.exterior.add(pick(mm, capLab)); return mm; };
+    cm(w + 0.35, 0.25, d + 0.35, cx, zs + 0.125, cy, M.conc);
+    const sw = w - 0.5, sd = d - 0.5, z0 = zs + 0.25, z1 = c.top - 0.25;
+    for (const [ex, ey] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) cm(0.2, z1 - z0, 0.2, cx + ex * sw / 2, (z0 + z1) / 2, cy + ey * sd / 2, M.chimCap);
+    for (let k = 0; k < 5; k++) { // louver blades, tilted to shed rain
+      const zz = z0 + 0.15 + k * ((z1 - z0 - 0.2) / 5);
+      for (const [gw, gd, ox, oy, ax] of [[sw, 0.32, 0, sd / 2, "x"], [sw, 0.32, 0, -sd / 2, "x"], [0.32, sd, sw / 2, 0, "z"], [0.32, sd, -sw / 2, 0, "z"]]) {
+        const bl = cm(gw, 0.05, gd, cx + ox, zz, cy + oy, M.chimCap);
+        if (ax === "x") bl.rotation.x = 0.5 * Math.sign(oy); else bl.rotation.z = -0.5 * Math.sign(ox);
+      }
+    }
+    cm(w + 0.5, 0.18, d + 0.5, cx, c.top - 0.16, cy, M.chimCap); // hood
+    cm(w - 0.2, 0.1, d - 0.2, cx, c.top - 0.02, cy, M.chimCap);
+    // cricket (saddle) on the upslope face where a chimney stands in a roof plane (sheet 7 CRICKET at the Patio 1 chimney)
+    if (c.label.startsWith("Patio")) {
+      const ya = c.y1, L = 1.8, zr = (x, y) => roofTop(x, y, 6) ?? zb;
+      const zA = zr(c.x0, ya + 0.05), zB = zr(c.x1, ya + 0.05), zT = zr(cx, ya + L);
+      const peak = Math.max(zA, zB) + 1.1, cb = new Buf();
+      const A = P(c.x0, ya, zA + 0.05), Bp = P(c.x1, ya, zB + 0.05), Cp = P(cx, ya, peak), Dp = P(cx, ya + L, zT + 0.05);
+      cb.tri(A, Cp, Dp, [c.x0, ya], [cx, ya], [cx, ya + L], null); cb.tri(Bp, Dp, Cp, [c.x1, ya], [cx, ya + L], [cx, ya], null);
+      cb.tri(A, Dp, Cp, [c.x0, ya], [cx, ya + L], [cx, ya], null); cb.tri(Bp, Cp, Dp, [c.x1, ya], [cx, ya], [cx, ya + L], null);
+      addMesh(G.roof, cb.geo(), M.tile, "Chimney cricket · tile over saddle (sheet 7)");
+    }
     Q.stoneSF += 2 * (w + d) * (c.top - zb); Q.chimneys++;
   }
   // garage gable ends were pushed into B2 above via closure (declared before use at runtime)
