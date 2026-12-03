@@ -221,9 +221,27 @@ function applyXray() {
   const a = S.xray / 100;
   for (const [k, names] of XRAY_TIERS) for (const n of names) {
     const m = H.M[n]; if (!m) continue;
-    const op = 1 - a * k;
-    m.transparent = op < 0.999; m.opacity = op; m.depthWrite = op >= 0.999; m.needsUpdate = true;
+    const u = m.userData; if (u.xr0 == null) u.xr0 = { op: m.opacity, tr: m.transparent, dw: m.depthWrite };
+    if (a === 0) { m.opacity = u.xr0.op; m.transparent = u.xr0.tr; m.depthWrite = u.xr0.dw; m.needsUpdate = true; continue; }
+    const op = u.xr0.op * (1 - a * k); // never more opaque than the finished material (glass, lenses)
+    m.transparent = true; m.opacity = op; m.depthWrite = false; m.needsUpdate = true;
   }
+  // everything else in the finish groups (cloned or module-local materials: fireplace walls, niches, stone clones, built-ins)
+  // ghosts too, so nothing stays solid white in X-ray. Original state is kept on the material and restored at 0%.
+  const tiered = new Set(); for (const [, names] of XRAY_TIERS) for (const n of names) if (H.M[n]) tiered.add(H.M[n]);
+  tiered.add(H.M.glass);
+  const seen = new Set();
+  for (const k of ["exterior", "roof", "drywall", "sheathing", "insulation", "interior", "openings", "doors", "fixtures"]) H.G[k].traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    for (const m of [].concat(o.material)) {
+      if (tiered.has(m) || seen.has(m)) continue; seen.add(m);
+      const u = m.userData; if (u.xr0 == null) u.xr0 = { op: m.opacity, tr: m.transparent, dw: m.depthWrite };
+      if (a === 0) { m.opacity = u.xr0.op; m.transparent = u.xr0.tr; m.depthWrite = u.xr0.dw; m.needsUpdate = true; continue; }
+      const op = Math.min(u.xr0.op, 1 - a * 0.95);
+      m.transparent = true; m.opacity = op; m.depthWrite = false; m.needsUpdate = true;
+    }
+  });
+  for (const g of [H.M.glass, H.M.showerGlass]) { const r = g && g.userData.refl; if (r) { r.uA.value = r.k * (1 - a); r.uB.value = r.boost * (1 - a * 0.9); } }
   if (glassOp == null) glassOp = H.M.glass.opacity;
   H.M.glass.opacity = glassOp * (1 - a * 0.85);
   const finishGroups = ["exterior", "roof", "drywall", "sheathing", "insulation", "interior", "openings", "doors", "fixtures"];
@@ -394,9 +412,11 @@ canvas.addEventListener("pointerup", (e) => {
   const wallHtml = /stone|siding|drywall|cap/.test(matName(hit.object.material)) ? wallReport(hit.point) : "";
   const fixHtml = groupOf(hit.object) === "electrical" ? fixtureReport(hit.point) : "";
   const t = S.tier;
-  card.innerHTML = `<div class="rc-h"><b>${esc(info)}</b><button type="button" class="x" id="infoX" aria-label="Close">✕</button></div><span class="muted">${esc(lvl)}${room && room.name ? " · " + esc(room.name) : ""} · x ${hit.point.x.toFixed(1)}' y ${hit.point.z.toFixed(1)}' z ${hit.point.y.toFixed(1)}'</span>
-    ${lines.length ? `<div class="lines">${lines.map((it) => `<div><span>${esc(it.name)}</span><b>${it.qty.toLocaleString()} ${esc(it.unit)} × $${it.rate[t].toLocaleString()} = ${money(it.qty * it.rate[t])}</b></div>`).join("")}</div>` : ""}
-    ${wallHtml}${fixHtml}
+  const sl = shortLabel(info), more = lines.length > 2 ? lines.length - 2 : 0;
+  const detail = `<div class="muted small">${esc(info)}</div><div class="muted small">x ${hit.point.x.toFixed(1)}' · y ${hit.point.z.toFixed(1)}' · z ${hit.point.y.toFixed(1)}'</div>${wallHtml}${fixHtml}`;
+  card.innerHTML = `<div class="rc-h"><b>${esc(sl.title)}</b><button type="button" class="x" id="infoX" aria-label="Close">✕</button></div>${sl.sub ? `<div class="small">${esc(sl.sub)}</div>` : ""}<span class="muted small">${esc(lvl)}${room && room.name ? " · " + esc(room.name) : ""}</span>
+    ${lines.length ? `<div class="lines"><div class="muted small">Estimate · whole house</div>${lines.slice(0, 2).map((it) => `<div><span>${esc(it.name)}</span><b>${money(it.qty * it.rate[t])}</b></div>`).join("")}${more ? `<div class="muted small">+${more} more line${more > 1 ? "s" : ""}</div>` : ""}</div>` : ""}
+    <details class="more"><summary>Details</summary>${detail}</details>
     <div class="act">${keys.length ? `<button type="button" class="chip sm" id="infoShow">Light up all of it</button>` : ""}${room && room.name ? `<button type="button" class="chip sm" id="infoRoom">Room details</button>` : ""}</div>`;
   card.hidden = false;
   $("#infoX").addEventListener("click", () => { card.hidden = true; });
@@ -405,6 +425,15 @@ canvas.addEventListener("pointerup", (e) => {
 });
 
 
+// pop-up headline: the part's name and one short descriptor; sheet references and notes go under "Details"
+function shortLabel(info) {
+  const clean = (t) => String(t).replace(/\s*\([^)]*\)/g, "").replace(/\s*[—–]\s.*$/, "").replace(/\s+/g, " ").trim();
+  const parts = String(info || "").split(" · ").map(clean).filter(Boolean);
+  const title = parts[0] || "Selected part";
+  let sub = parts.slice(1, 3).join(" · ");
+  if (sub.length > 64) sub = sub.slice(0, 62).replace(/[ ,·]+[^ ,·]*$/, "") + "…";
+  return { title: title.length > 48 ? title.slice(0, 46).replace(/[ ,]+[^ ,]*$/, "") + "…" : title, sub };
+}
 /* ───────── inspect: a wall's assembly and a fixture's specification, from the model ───────── */
 function matName(m) { if (!H || !m) return ""; for (const [k, v] of Object.entries(H.M)) if (v === m) return k; return ""; }
 function nearestWall(p) {
