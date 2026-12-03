@@ -38,7 +38,7 @@ export function prodMats(M) {
     grille: std({ color: 0x1d1f21, roughness: 0.5, metalness: 0.5 }),
     meter: std({ color: 0x8e938f, roughness: 0.45, metalness: 0.5 }),
     pipeY: std({ color: 0xd9b43a, roughness: 0.5, metalness: 0.2 }), // gas riser, yellow-painted steel
-    gutter: std({ color: 0x1c1d1f, roughness: 0.45, metalness: 0.35 }), // prefinished charcoal aluminium (matches the fascia)
+    gutter: std({ color: 0x3a3129, roughness: 0.45, metalness: 0.35 }), // prefinished aluminium, DARK BRONZE (Selections p1: gutters)
     glassDark: std({ color: 0x20252a, roughness: 0.15, metalness: 0.3 }),
   };
   return MATS;
