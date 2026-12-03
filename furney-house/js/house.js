@@ -653,7 +653,16 @@ export function buildHouse(model, opts = {}) {
         const hingeT = k === 0 ? -o.w / 2 : o.w / 2, dirU = k === 0 ? [u[0], u[1]] : [-u[0], -u[1]];
         hinges.push([[cx + u[0] * hingeT, cy + u[1] * hingeT], dirU, lw]);
       }
-      const swing = ext ? [-no[0], -no[1]] : chooseSwing(C, Qy, o, hinges); // exterior doors swing in
+      let swing = ext ? [-no[0], -no[1]] : chooseSwing(C, Qy, o, hinges); // exterior doors swing in
+      if (leaves === 1) { // hinge on the end whose open leaf clears the walls
+        const blocked = (hp, sw) => [0.5, 0.9].some((f2) => Qy.inWall(hp[0] + sw[0] * lw * f2, hp[1] + sw[1] * lw * f2, lvl, 0.02));
+        if (blocked(hinges[0][0], swing)) {
+          const alt = [[cx + u[0] * o.w / 2, cy + u[1] * o.w / 2], [-u[0], -u[1]], lw];
+          const sw2 = ext ? swing : chooseSwing(C, Qy, o, [alt]);
+          if (!blocked(alt[0], sw2)) { hinges[0] = alt; swing = sw2; }
+          else if (ext && !blocked(hinges[0][0], [no[0], no[1]])) swing = [no[0], no[1]]; // too tight inside: out-swing
+        }
+      }
       const glassLeaf = ext && o.glass !== false, wood = ext || o.kind === "pivot2";
       const info = `${o.tag ? o.tag + " · " : ""}${ext ? (glassLeaf ? "Exterior steel-framed glass door" : "Exterior wood door") : o.kind === "pivot2" ? "Double pivot door · wood" : "Interior door · 8'-0\" solid core, paint grade"}`;
       for (const [hp, dirU] of hinges) {

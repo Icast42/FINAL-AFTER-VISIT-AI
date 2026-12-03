@@ -331,7 +331,7 @@ export function tgCeilSet(seed = 6, base = "#b88a5c") { return plankSet({ base, 
 // Hand-hewn / wire-brushed timber for exposed beams.
 export function timberSet() { return plankSet({ base: "#8a6442", board: 12, rows: 6, run: 16, len: [16, 16], seed: 13, vary: 0.06, grain: 0.32, rift: 0.0, knots: 0.15, gloss: 0.7, res: 1024, nk: 4, bevel: 0.5 }); }
 // Rift-sawn white oak veneer for cabinetry: tight straight vertical grain, veneer leaves 5"–7" (grain along v).
-export function riftOakSet(base = "#c7a77f", seed = 41) { return plankSet({ base, board: 4, rows: 12, run: 4, len: [4, 4], seed, vary: 0.025, grain: 0.1, rift: 1, knots: 0, gloss: 0.5, res: 1024, nk: 0.6, bevel: 0.05, vertical: true }); }
+export function riftOakSet(base = "#c7a77f", seed = 41) { return plankSet({ base, board: 4, rows: 12, run: 4, len: [4, 4], seed, vary: 0.012, grain: 0.08, rift: 1, knots: 0, gloss: 0.5, res: 1024, nk: 0.6, bevel: 0.0, vertical: true }); }
 // Exterior wood door: vertical planks.
 export function doorWoodSet() { return plankSet({ base: "#9c7049", board: 6, rows: 8, run: 8, len: [8, 8], seed: 17, vary: 0.06, grain: 0.25, rift: 0.6, knots: 0.02, gloss: 0.5, res: 1024, nk: 1.6, vertical: true }); }
 // Vertical cedar-tone siding: 1x8 boards (7¼" face) with ½" reveal grooves, occasional butt joints.
