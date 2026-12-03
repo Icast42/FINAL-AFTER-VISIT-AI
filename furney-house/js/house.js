@@ -565,7 +565,7 @@ export function buildHouse(model, opts = {}) {
       const top = ext ? wallTop(host, x + no[0] * T / 2, y + no[1] * T / 2) : Math.min(base + Math.min(host.h || 11, 14), rIn != null ? rIn - 0.62 : 1e9);
       const ven = ext ? (host.mat === "siding" ? VEN_SIDING : VEN_STONE) : 0, vx = x + no[0] * ven / 2, vy = y + no[1] * ven / 2;
       const trB = o.transom ? base + o.transom.head - o.transom.h : null; // wall band between the window head and its transom
-      if (trB != null && trB > head0 + 0.05) boxFaces(null, ext ? (host.mat === "siding" ? B.siding : B.stone) : B.dry, B.dry, B.cap, vx, vy, u, t1 - t0, T + ven, head0, trB, host.n || [no[0], no[1]]);
+      if (trB != null && trB > head0 + 0.05) boxFaces(null, ext ? (host.mat === "siding" ? B.siding : B.stone) : B.dry, host.stoneInner ? B.stone : B.dry, B.cap, vx, vy, u, t1 - t0, T + ven, head0, trB, host.n || [no[0], no[1]]);
       const hd = o.transom ? Math.max(head0, base + o.transom.head) : head0; // the infill starts above the transom
       if (top > hd + 0.05 && !(o.kind === "cased" && o.w > 9)) {
         const extBuf = ext ? (host.mat === "siding" ? B.siding : B.stone) : B.dry; const hostMat = host.mat === "siding" ? "siding" : "stone";
@@ -574,7 +574,7 @@ export function buildHouse(model, opts = {}) {
           const za = Math.max(hd, wallTop(host, p0[0] + no[0] * T / 2, p0[1] + no[1] * T / 2)), zb = Math.max(hd, wallTop(host, p1[0] + no[0] * T / 2, p1[1] + no[1] * T / 2));
           const vo = [no[0] * (T / 2 + ven), no[1] * (T / 2 + ven)], vi = [-no[0] * T / 2, -no[1] * T / 2];
           const face = (off, buf, nn) => buf.quad(P(p0[0] + off[0], p0[1] + off[1], hd), P(p1[0] + off[0], p1[1] + off[1], hd), P(p1[0] + off[0], p1[1] + off[1], zb), P(p0[0] + off[0], p0[1] + off[1], za), [sA0 + t0, hd], [sA0 + t1, hd], [sA0 + t1, zb], [sA0 + t0, za], nn);
-          face(vo, extBuf, V3(no[0], 0, no[1])); face(vi, B.dry, V3(-no[0], 0, -no[1]));
+          face(vo, extBuf, V3(no[0], 0, no[1])); face(vi, host.stoneInner ? B.stone : B.dry, V3(-no[0], 0, -no[1]));
           B.cap.quad(P(p0[0] + vo[0], p0[1] + vo[1], hd), P(p1[0] + vo[0], p1[1] + vo[1], hd), P(p1[0] + vi[0], p1[1] + vi[1], hd), P(p0[0] + vi[0], p0[1] + vi[1], hd), [0, 0], [1, 0], [1, 1], [0, 1], V3(0, -1, 0));
           B.cap.quad(P(p0[0] + vo[0], p0[1] + vo[1], za), P(p1[0] + vo[0], p1[1] + vo[1], zb), P(p1[0] + vi[0], p1[1] + vi[1], zb), P(p0[0] + vi[0], p0[1] + vi[1], za), [0, 0], [1, 0], [1, 1], [0, 1], V3(0, 1, 0));
           if (hostMat === "siding") Q.sidingSF += (t1 - t0) * ((za + zb) / 2 - hd); else Q.stoneSF += (t1 - t0) * ((za + zb) / 2 - hd);
@@ -617,7 +617,7 @@ export function buildHouse(model, opts = {}) {
       for (let k = 0; k <= panes; k++) { const t = -o.w / 2 + (k / panes) * o.w; frameBox(frameBuf, cx + u[0] * t, cy + u[1] * t, z0, z1, u, k === 0 || k === panes ? fw : fw * 0.9, d); }
       // divided lites / transom bars
       const H = z1 - z0;
-      const bars = o.kind === "storefront" ? (H > 9 ? [0.36, 0.7] : [0.42]) : (o.sdl ? [0.62] : []);
+      const bars = o.kind === "storefront" ? (o.lites ? Array.from({ length: o.lites - 1 }, (_, k) => (k + 1) / o.lites) : H > 9 ? [0.36, 0.7] : [0.42]) : (o.sdl ? [0.62] : []);
       for (const b of bars) frameBox(frameBuf, cx, cy, z0 + H * b - 0.06, z0 + H * b + 0.06, u, o.w, d * 0.8);
       if (o.kind === "window" && o.sdl) for (let k = 0; k < panes; k++) { const t = -o.w / 2 + ((k + 0.5) / panes) * o.w; frameBox(frameBuf, cx + u[0] * t, cy + u[1] * t, z0 + H * 0.62, z1, u, 0.08, d * 0.8); }
       // operable casement sashes read as a second, slimmer frame inside the unit with a crank on the sill (sheet 1 window schedule)
@@ -627,6 +627,10 @@ export function buildHouse(model, opts = {}) {
         frameBox(frameBuf, sx, sy, z0 + fw, z0 + fw + sf, u, iw, dd); frameBox(frameBuf, sx, sy, z1 - fw - sf, z1 - fw, u, iw, dd);
         for (const e of [-1, 1]) frameBox(frameBuf, sx + u[0] * e * (iw / 2 - sf / 2), sy + u[1] * e * (iw / 2 - sf / 2), z0 + fw, z1 - fw, u, sf, dd);
         frameBox(frameBuf, sx - no[0] * 0.2, sy - no[1] * 0.2, z0 + fw, z0 + fw + 0.12, u, 0.3, 0.12); // crank operator, room side
+      }
+      if (o.kind === "storefront" && o.doorBay != null) { // one operable swing door in the storefront: pulls both faces
+        const pw = o.w / panes, t = -o.w / 2 + (o.doorBay + 1) * pw - 0.45;
+        for (const sg of [1, -1]) frameBox(frameBuf, cx + u[0] * t + no[0] * sg * 0.2, cy + u[1] * t + no[1] * sg * 0.2, z0 + 2.6, z0 + 5.4, u, 0.08, 0.08);
       }
       glassAt(cx, cy, u, o.w, z0, z1, glassBuf);
       if (o.transom) {
@@ -1062,7 +1066,8 @@ export function buildHouse(model, opts = {}) {
           let bp = null;
           for (const q of roofs) { if (q === r0 || q.id === "Garage" || q.type === "flat") continue; const z = roofZ(q, x, y); if (z != null && z < top - 0.3 && (bp == null || z > bp)) bp = z; }
           if (bp != null && below != null && bp < below && below - bp < 1.5) below = bp;
-          const cur = below != null && top - below > 0.3 && !wallCloses(x, y, top) ? [x, y, below - 0.35, top, t] : null;
+          const ix = r.axis === "x" ? x - sg * 1.0 : x, iy = r.axis === "x" ? y : y - sg * 1.0, openUnder = /balcony/i.test(roomAt(ix, iy, 2)?.name || ""); // a covered balcony stays open at its gable end (42" rail, sheet 4)
+          const cur = below != null && top - below > 0.3 && !openUnder && !wallCloses(x, y, top) ? [x, y, below - 0.35, top, t] : null;
           if (prev && cur) {
             const nrm = r.axis === "x" ? V3(sg, 0, 0) : V3(0, 0, sg);
             clad.quad(P(prev[0], prev[1], prev[2]), P(cur[0], cur[1], cur[2]), P(cur[0], cur[1], cur[3]), P(prev[0], prev[1], prev[3]), [prev[4], prev[2]], [cur[4], cur[2]], [cur[4], cur[3]], [prev[4], prev[3]], nrm);
@@ -1120,8 +1125,22 @@ export function buildHouse(model, opts = {}) {
     const cx = (c.x0 + c.x1) / 2, cy = (c.y0 + c.y1) / 2, w = c.x1 - c.x0, d = c.y1 - c.y0;
     const zb = c.label.startsWith("Patio") ? 0 : 10;
     const zs = c.top - 1.85; // stone shaft, then a cast-stone crown and a 1'-6" louvered metal shroud (METAL CHIMNEY CAP, sheets 5-8)
-    boxFaces(B2.stone, B2.stone, B2.stone, null, cx, cy, [1, 0], w, d, zb, zs, null);
-    boxFaces(B2.stone, B2.stone, B2.stone, null, cx, cy, [0, 1], d, w, zb, zs, null);
+    if (c.label.startsWith("Patio")) { // outdoor fireplace: firebox opening in the patio (east) face, y -45..-40.6, 4'-0" high (sheet 3 / grill elevation)
+      const fo0 = -45.0, fo1 = -40.6, fh = zb + 4.0, dep = 0.65;
+      boxFaces(B2.stone, B2.stone, B2.stone, null, cx, cy, [1, 0], w, d, zb, zs, null); // north / south faces
+      boxFaces(B2.stone, null, null, null, c.x0 + 0.0, cy, [0, 1], d, 0, zb, zs, [-1, 0]); // west face
+      boxFaces(null, B2.stone, null, null, c.x1, (c.y0 + fo0) / 2, [0, 1], fo0 - c.y0, 0, zb, zs, [1, 0]);
+      boxFaces(null, B2.stone, null, null, c.x1, (fo1 + c.y1) / 2, [0, 1], c.y1 - fo1, 0, zb, zs, [1, 0]);
+      boxFaces(null, B2.stone, null, null, c.x1, (fo0 + fo1) / 2, [0, 1], fo1 - fo0, 0, fh, zs, [1, 0]);
+      // opening returns (jambs + lintel soffit) and a dark refractory back
+      for (const yy of [fo0, fo1]) boxFaces(null, B2.stone, B2.stone, null, c.x1 - dep / 2, yy, [1, 0], dep, 0, zb, fh, [0, yy === fo0 ? 1 : -1]);
+      B2.stone.quad(P(c.x1, fo0, fh), P(c.x1, fo1, fh), P(c.x1 - dep, fo1, fh), P(c.x1 - dep, fo0, fh), [fo0, 0], [fo1, 0], [fo1, dep], [fo0, dep], V3(0, -1, 0));
+      const fbk = new THREE.Mesh(new THREE.PlaneGeometry(fo1 - fo0, 4.0), new THREE.MeshStandardMaterial({ color: 0x1a1816, roughness: 0.95 }));
+      fbk.rotation.y = Math.PI / 2; fbk.position.set(c.x1 - dep, zb + 2.0, (fo0 + fo1) / 2); G.exterior.add(pick(fbk, "Patio 1 outdoor fireplace · firebox (sheet 3)"));
+    } else {
+      boxFaces(B2.stone, B2.stone, B2.stone, null, cx, cy, [1, 0], w, d, zb, zs, null);
+      boxFaces(B2.stone, B2.stone, B2.stone, null, cx, cy, [0, 1], d, w, zb, zs, null);
+    }
     const capLab = `${c.label} · louvered metal chimney cap on cast-stone crown (sheets 5-8)`;
     const cm = (gw, gh, gd, x, z, y, mat) => { const mm = new THREE.Mesh(new THREE.BoxGeometry(gw, gh, gd), mat); mm.position.set(x, z, y); mm.castShadow = true; G.exterior.add(pick(mm, capLab)); return mm; };
     cm(w + 0.35, 0.25, d + 0.35, cx, zs + 0.125, cy, M.conc);
@@ -1266,7 +1285,7 @@ export function buildHouse(model, opts = {}) {
       const base = baseAt(r.lvl, rcx, rcy);
       const t = tri(r.poly);
       const buf = bufs[r.finish] || bufs.wood;
-      const cz = base + fieldOf(r), cb = r.woodClg ? ceilW : ceil;
+      const cz = base + fieldOf(r), cb = r.woodClg && !["Game Room + Golf Sim", "Den"].includes(r.name) ? ceilW : ceil; // game room / den: 10'-8" gypsum border, wood only in the raised 11'-0" panels (sheet 9)
       const czAt = (x, y) => { const rr = roofAtVis(x, y, base + 6); return rr != null ? Math.min(cz, rr - 0.62) : cz; };
       for (const [a, b, c] of t) {
         const A = r.poly[a], Bp = r.poly[b], C = r.poly[c];
@@ -1327,23 +1346,27 @@ export function buildHouse(model, opts = {}) {
     { // covered outdoor ceilings drawn flat on the plans (sheet 9 labels, Section A): wood T&G at 12'-0", a band closing up to
       // the roof at the open edges, and the beam on the Patio 2 post line
       const oc = new Buf(), ob = new Buf();
-      const OUTC = [[6.4, -22.6, 34.0, -1.3, 12.0], [-8.4, -21.7, 6.4, -14.3, 12.0]];
-      for (const [x0, y0, x1, y1, z] of OUTC) {
+      const OUTC = [[6.4, -22.6, 34.0, -1.3, 12.0, 99], [-8.4, -21.7, 6.4, -14.3, 12.0, FFL2 + 0.15], // under the balcony the band is only the floor fascia
+        // Patio 1: flat 11'-0" wood ceiling (Section C) around the storage closet / chimney, beam on the outer edge
+        [-60.3, -51.6, -21.6, -28.6, 11.0, 99, [[-60.3, -51.6, -21.6, -51.6], [-21.6, -51.6, -21.6, -28.6]]],
+        [-68.9, -36.3, -60.3, -28.6, 11.0, 99, [[-68.9, -36.3, -64.1, -36.3], [-68.9, -36.3, -68.9, -28.6]]]];
+      for (const [x0, y0, x1, y1, z, cap, edges] of OUTC) {
         oc.quad(P(x0, y0, z), P(x1, y0, z), P(x1, y1, z), P(x0, y1, z), [x0, y0], [x1, y0], [x1, y1], [x0, y1], V3(0, -1, 0));
         oc.quad(P(x0, y1, z + 0.02), P(x1, y1, z + 0.02), P(x1, y0, z + 0.02), P(x0, y0, z + 0.02), [x0, y1], [x1, y1], [x1, y0], [x0, y0], V3(0, 1, 0));
-        for (const [ax, ay, bx2, by] of [[x0, y0, x1, y0], [x0, y0, x0, y1], [x1, y0, x1, y1]]) { // open edges (the house side is a wall)
+        for (const [ax, ay, bx2, by] of edges || [[x0, y0, x1, y0], [x0, y0, x0, y1], [x1, y0, x1, y1]]) { // open edges (the house side is a wall)
           const L = Math.hypot(bx2 - ax, by - ay), n = Math.max(1, Math.ceil(L));
           for (let k = 0; k < n; k++) {
             const t0 = k / n, t1 = (k + 1) / n, pa = [ax + (bx2 - ax) * t0, ay + (by - ay) * t0], pb = [ax + (bx2 - ax) * t1, ay + (by - ay) * t1];
             const za = roofAtVis(pa[0], pa[1], z) , zb = roofAtVis(pb[0], pb[1], z); if (za == null || zb == null) continue;
-            const ta = Math.max(z, za - 0.62), tb = Math.max(z, zb - 0.62); if (ta <= z + 0.05 && tb <= z + 0.05) continue;
+            const ta = Math.min(cap, Math.max(z, za - 0.62)), tb = Math.min(cap, Math.max(z, zb - 0.62)); if (ta <= z + 0.05 && tb <= z + 0.05) continue;
             for (const sg of [1, -1]) ob.quad(P(pa[0], pa[1], z), P(pb[0], pb[1], z), P(pb[0], pb[1], tb), P(pa[0], pa[1], ta), [t0 * L, z], [t1 * L, z], [t1 * L, tb], [t0 * L, ta], ay === by ? V3(0, 0, sg) : V3(sg, 0, 0));
           }
         }
         Q.woodCeilSF += (x1 - x0) * (y1 - y0);
       }
       boxFaces(ob, ob, ob, ob, 29.0, -21.0, [1, 0], 47.4, 0.67, 12.0 - 1.33, 12.0, null); // 6×16 wood beam on the post line (Section A)
-      const om = addMesh(G.exterior, oc.geo(), M.ceilWood, "Covered patio · 12'-0\" wood T&G ceiling (sheet 9, Section A)", { cast: false });
+      boxFaces(ob, ob, ob, ob, -40.95, -52.3, [1, 0], 38.7, 0.67, 11.0 - 1.33, 11.0, null); // Patio 1 edge beam (Section C)
+      const om = addMesh(G.exterior, oc.geo(), M.ceilWood, "Covered patio · wood T&G ceiling, 12'-0\" Patio 2 / 11'-0\" Patio 1 (sheet 9, Sections A, C)", { cast: false });
       addMesh(G.exterior, ob.geo(), M.beam, "Covered patio · wood beam + fascia band to the roof (Section A)");
       void om;
     }
@@ -1745,7 +1768,7 @@ export function buildHouse(model, opts = {}) {
     if (LS) {
       const tL0 = performance.now();
       LSX.buildBands(lctx, landPads.filter((p) => p.land === "band"), bSegs);
-      LSX.buildPlanting(lctx, LS.plants || [], TX.leaves(77), TX.leaves(91, true));
+      LSX.buildPlanting(lctx, (LS.plants || []).filter((q) => !model.hvac.condensers.some(([cx, cy]) => Math.abs(q.x - cx) < 2.4 && Math.abs(q.y - cy) < 2.4)), TX.leaves(77), TX.leaves(91, true)); // nothing planted on an A/C pad
       LSX.buildMeadow(lctx, landPads.filter((p) => p.land === "meadow"), TX.leaves(91, true));
       LSX.buildFeatures(lctx);
       Q.tLand = Math.round(performance.now() - tL0);
@@ -1762,18 +1785,19 @@ export function buildHouse(model, opts = {}) {
   {
     const eqZ = (x, y) => { for (const pd of landPads) if (ringsIn(pd.rings, x, y)) return pd.z(x, y) + 0.02; return ground(x, y); };
     const scr = new Buf(), padB = new Buf();
-    const screenWall = (x0, y0, x1, y1, h, label) => {
+    const screenWall = (x0, y0, x1, y1, h, label, baseZ = null) => { // height above the equipment pad it screens (or average grade)
       const L = Math.hypot(x1 - x0, y1 - y0), u = [(x1 - x0) / L, (y1 - y0) / L], cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
       let zlo = 1e9, zsum = 0; for (let k = 0; k <= 4; k++) { const z = eqZ(x0 + (x1 - x0) * k / 4, y0 + (y1 - y0) * k / 4); zlo = Math.min(zlo, z); zsum += z / 5; }
-      boxFaces(scr, scr, scr, scr, cx, cy, u, L, 0.67, zlo - 0.4, zsum + h, null, true, scr);
+      boxFaces(scr, scr, scr, scr, cx, cy, u, L, 0.67, zlo - 0.4, (baseZ ?? zsum) + h, null, true, scr);
       Q.screenWallLF = (Q.screenWallLF || 0) + L;
     };
     const pad = (x, y, w, d, t = 0.33) => { let z = -1e9, lo = 1e9; for (const [i, j] of [[0, 0], [-1, -1], [-1, 1], [1, -1], [1, 1]]) { const g = eqZ(x + i * w / 2, y + j * d / 2); z = Math.max(z, g); lo = Math.min(lo, g); } boxFaces(padB, padB, padB, padB, x, y, [1, 0], w, d, lo - 0.4, z + t, null, true, padB); return z + t; }; // a pad on a slope stands on a formed concrete base down to grade
     const dark = new THREE.MeshStandardMaterial({ color: 0x2b2e31, roughness: 0.7, metalness: 0.4 });
     const add = (geo, mat, x, z, y, label, ry = 0) => { const mm = new THREE.Mesh(geo, mat); mm.position.set(x, z, y); mm.rotation.y = ry; mm.castShadow = true; mm.receiveShadow = true; G.exterior.add(pick(mm, label)); return mm; };
     // condensers: louvered coil box, corner posts, top with fan guard
+    const padTops = [];
     model.hvac.condensers.forEach(([x, y], i) => {
-      const z = pad(x, y, 3.6, 3.6), lab = `A/C condenser ${i + 1} · heat pump on 4" concrete pad (sheet 3; unit size assumed)`;
+      const z = pad(x, y, 3.6, 3.6); padTops[i] = z; const lab = `A/C condenser ${i + 1} · heat pump on 4" concrete pad (sheet 3; unit size assumed)`;
       add(new THREE.BoxGeometry(2.8, 2.9, 2.8), dark, x, z + 1.6, y, lab);
       for (const [dx, dy] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) add(new THREE.BoxGeometry(0.22, 3.0, 0.22), M.unit, x + dx * 1.42, z + 1.6, y + dy * 1.42, lab);
       add(new THREE.BoxGeometry(3.06, 0.22, 3.06), M.unit, x, z + 3.18, y, lab);
@@ -1782,7 +1806,7 @@ export function buildHouse(model, opts = {}) {
       add(new THREE.CylinderGeometry(0.35, 0.35, 0.16, 16), M.unit, x, z + 3.36, y, lab);
     });
     // west A/C: the freestanding limestone utility screen wall is built with the landscape (L5.1), not here
-    screenWall(64.4, 27.6, 70.8, 27.6, 4, "east A/C");
+    screenWall(64.4, 27.6, 70.8, 27.6, 4, "east A/C", padTops[3]);
     // pool equipment pad (sheet 3: x -76.6..-69.5) between two 5' stone screen walls; equipment by the pool contractor
     {
       const z = pad(-73.1, -44.1, 7.2, 12.6), lab = "Pool equipment · pumps, filter, heater, automation (selection by pool contractor; sizes assumed)";
@@ -1799,7 +1823,7 @@ export function buildHouse(model, opts = {}) {
       const pvc = new THREE.MeshStandardMaterial({ color: 0xf0f0ec, roughness: 0.6 });
       for (const [y0, y1] of [[-48.6, -44.2], [-44.2, -40.2]]) { const pp = add(new THREE.CylinderGeometry(0.11, 0.11, y1 - y0, 10), pvc, -74.9, z + 0.9, (y0 + y1) / 2, lab); pp.rotation.x = Math.PI / 2; }
       const pp = add(new THREE.CylinderGeometry(0.11, 0.11, 7.0, 10), pvc, -70.8, z + 0.9, -44.6, lab); pp.rotation.x = Math.PI / 2;
-      screenWall(-77.2, -51.3, -67.9, -51.3, 5, "pool equipment"); screenWall(-77.2, -37.2, -67.9, -37.2, 5, "pool equipment");
+      screenWall(-77.2, -51.3, -67.9, -51.3, 5, "pool equipment", z); screenWall(-77.2, -37.2, -67.9, -37.2, 5, "pool equipment", z);
     }
     // generator pad on the north side of the garage (sheet 4 GENERATOR AREA; WP/GFI + disconnect at -125, 19.6)
     {
@@ -1858,6 +1882,7 @@ function buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, RT) {
         const inR = ([x0, y0, x1, y1]) => x > x0 && x < x1 && y > y0 && y < y1;
         if (inR([34.0, -22.3, 53.5, -11.5])) { const v = RT.vaultAt(x, y, 0); if (v != null) return v - 0.08; } // NE porch vault
         if (inR([6.4, -22.6, 34.0, -1.3]) || inR([-8.4, -21.7, 6.4, -14.3]) || inR([12.6, 38.9, 26.6, 46.0])) return 12.0 - 0.08; // Patio 2, under balcony, entry: 12'-0"
+        if (inR([-60.3, -51.6, -21.6, -28.6]) || inR([-68.9, -36.3, -60.3, -28.6])) return 11.0 - 0.08; // Patio 1: 11'-0" flat (Section C)
       }
       return base + (r ? Math.min(RT.clgAbove ? RT.clgAbove(x, y, r) : r.clg, 14) : L.lvl === 1 ? 11 : 10) - 0.08;
     };
