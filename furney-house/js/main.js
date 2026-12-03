@@ -815,7 +815,7 @@ function showRoom(r) {
   card.hidden = false;
   $("#rcX").addEventListener("click", () => { card.hidden = true; S.room = null; });
   const rl = $("#rcLight"); if (rl) rl.addEventListener("click", () => { const on = xp.toggleRoom(sp.key); rl.setAttribute("aria-pressed", String(on)); syncLightsBtn(); });
-  const rw = $("#rcWalk"); if (rw) rw.addEventListener("click", () => { card.hidden = true; if (!walk.on) walkStart(); walkTo(sp.lvl); camera.position.x = sp.c[0]; camera.position.z = sp.c[1]; walkApply(); });
+  const rw = $("#rcWalk"); if (rw) rw.addEventListener("click", () => { card.hidden = true; if (!walk.on) walkStart(); walkTo(sp.lvl); const [wx, wy] = walkPlace(sp.c[0], sp.c[1], sp.lvl); camera.position.x = wx; camera.position.z = wy; const f = walkFloor(wx, wy, sp.lvl, sp.lvl === 2 ? H.FFL2 : 0); if (f) walk.fz = walk.z = f.z; walk.where = ""; walkApply(); });
 }
 
 /* ───────── share link + snapshot ───────── */
@@ -1077,7 +1077,8 @@ const MOMENTS = [
   { id: "garage", label: "Walk: garage → kitchen", tour: [[-120, 25.7], [-112, 25.5], [-80, 25.4], [-50.5, 25.4], [-40, 24.06], [-36.5, 23.2], [-20, 23], [-8, 23], [-7, 20], [-6.8, 14.6], [-1, 14.6], [3.4, 13.2], [3.4, 9.2]], endYaw: Math.PI / 2, dur: 26 },
 ];
 function setPose([x, y, lvl, yaw, pitch, eye]) {
-  walk.lvl = lvl; walk.z = lvl === 2 ? H.FFL2 : 0; walk.eye = eye || 5.6; walk.tour = null;
+  walk.lvl = lvl; walk.eye = eye || 5.6; walk.tour = null;
+  const f = walkFloor(x, y, lvl, lvl === 2 ? H.FFL2 : 0); walk.fz = walk.z = f ? f.z : lvl === 2 ? H.FFL2 : 0;
   camera.position.set(x, 0, y); walk.yaw = yaw; walk.pitch = pitch;
   $$("[data-wl]").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.wl === lvl)));
   setFloor("all"); // a walk-through is the whole house: no cutaway, so the stair and the floor below stay real
@@ -1107,21 +1108,125 @@ function tickTour(now) {
 }
 
 /* ───────── walk-through (first person, wall collision, doors passable) ───────── */
-const walk = { on: false, sx: 0, sy: 0, yaw: 0, pitch: 0, lvl: 1, keys: new Set(), pad: null, last: 0, saved: null, vx: 0, vz: 0, bob: 0, z: 0, where: "" };
-// stair (sheet 3): 20 risers @ 7.5", climbing toward -y between x -30.0 and -26.7, foot at y 20.43, landing at y 4.6
-const STAIR = { x0: -30.0, x1: -26.7, yFoot: 20.43, yTop: 4.6 };
-function stairZ(x, y) { if (x < STAIR.x0 - 0.2 || x > STAIR.x1 + 0.2 || y > STAIR.yFoot + 0.6 || y < STAIR.yTop - 0.4) return null; return Math.max(0, Math.min(1, (STAIR.yFoot + 0.6 - y) / (STAIR.yFoot + 0.6 - STAIR.yTop))) * H.FFL2; }
+const walk = { on: false, sx: 0, sy: 0, yaw: 0, pitch: 0, lvl: 1, keys: new Set(), pad: null, last: 0, saved: null, vx: 0, vz: 0, bob: 0, z: 0, fz: 0, where: "" };
+// stair (sheets 3/4, built by interior.js buildStair): 4'-2" wide x -29.4..-25.2; risers 1-2 enter from the east
+// (riser 1 at x -23.6) onto a landing y 17.1..21.4, then a straight run north from riser 3 (y 17.1) to riser 20 (y 2.8).
+// The walk rides that geometry (it used to ride a straight ramp 0.6'-1.5' west of the real treads, floating above them).
+const STAIR = { x0: -29.4, x1: -25.2, yL0: 17.1, yL1: 21.4, yTop: 2.8, xBot: -23.6, n: 20 };
+STAIR.run = (STAIR.yL0 - STAIR.yTop) / (STAIR.n - 3); STAIR.runB = (STAIR.xBot - STAIR.x1) / 2; STAIR.yB0 = Math.max(STAIR.yL0 + 0.6, STAIR.yL1 - 3.2);
+function stairZ(x, y) {
+  const S_ = STAIR, rise = H.FFL2 / S_.n, zl = 2 * rise;
+  if (x >= S_.x0 - 0.05 && x <= S_.x1 + 0.05 && y >= S_.yTop && y <= S_.yL1) return y >= S_.yL0 ? zl : Math.min(S_.n * rise, zl + ((S_.yL0 - y) / S_.run + 0.5) * rise);
+  if (x > S_.x1 && x <= S_.xBot + 0.4 && y >= S_.yB0 && y <= S_.yL1) return Math.max(0, Math.min(zl, ((S_.xBot - x) / S_.runB + 0.5) * rise)); // the two bottom treads
+  return null;
+}
+// L2 floor cut-out (house.js HOLES) beside the stairwell: the open-to-below over the stair hall, kept 0.5' back from its guard
+// (the stairwell itself is all stair, above)
+const L2HOLES = [[-25.2, 4.2, -19.2, 21.4]];
+const STEP = 1.4; // the most the walker steps up or down in one stride (a 15" landing edge is fine, a terrace wall is not)
+let surfMemo = new Map(), surfRay = null;
+// first walkable surface below a point (patios, pool deck, terrace steps, lawn, balcony), 0.5' cells, memoised; pool and
+// spa water read as no floor; trees and shrubs are looked through
+function surfaceAt(x, y, z0) {
+  const key = Math.round(x * 2) + "," + Math.round(y * 2) + "," + Math.round(z0);
+  if (surfMemo.has(key)) return surfMemo.get(key);
+  if (!surfRay) surfRay = new THREE.Raycaster();
+  surfRay.set(new THREE.Vector3(x, z0, y), new THREE.Vector3(0, -1, 0)); surfRay.far = 40;
+  const skip = new Set([H.M.leaf, H.M.trunk].filter(Boolean)), shown = (o) => { for (let q = o; q; q = q.parent) if (!q.visible) return false; return true; };
+  let z = null;
+  for (const h of surfRay.intersectObjects([H.G.site, H.G.landscape, H.G.exterior, H.G.foundation, H.G.interior], true)) {
+    const m = h.object.material; if (skip.has(m) || !shown(h.object) || (m && m.transparent && m.opacity < 0.2)) continue;
+    z = m === H.M.water || /\bwater\b/i.test(h.object.userData.info || "") ? NaN : h.point.y; break;
+  }
+  if (surfMemo.size > 20000) surfMemo = new Map();
+  surfMemo.set(key, z); return z;
+}
+const inL2Hole = (x, y, m = 0.5) => L2HOLES.some(([x0, y0, x1, y1]) => x > x0 - m && x < x1 + m && y > y0 - m && y < y1 + m);
+// the floor the walker would stand on at (x, y) coming from level lvl at height cur: { z, lvl, stair } or null (no floor /
+// water). On the first floor with full headroom under the high end of the run (the under-stair closet), the slab is the floor.
+function walkFloor(x, y, lvl, cur = walk.fz ?? walk.z) {
+  const sz = stairZ(x, y);
+  if (sz != null && !(lvl === 1 && cur < 1 && sz > 7.5)) return { z: sz, lvl: sz > H.FFL2 / 2 ? 2 : 1, stair: true };
+  if (lvl === 2) {
+    if (inL2Hole(x, y)) return null;
+    const r = H.roomAt(x, y, 2), dk = H.model.l2deck || [];
+    for (const d of dk.slice().sort((a, b) => b.z - a.z)) if (d.polys.some((pp) => inPoly(x, y, pp.ext) && !(pp.holes || []).some((hh) => inPoly(x, y, hh)))) return { z: d.z, lvl: 2 };
+    if (!r) return null; // off the second floor (over a roof or the yard)
+    const z = surfaceAt(x, y, H.FFL2 + 3); return z == null || Number.isNaN(z) || Math.abs(z - H.FFL2) > 3 ? { z: H.ffl2At(x, y), lvl: 2 } : { z, lvl: 2 };
+  }
+  if (H.roomAt(x, y, 1)) return { z: 0, lvl: 1 };
+  const z = surfaceAt(x, y, cur + STEP + 0.2);
+  if (Number.isNaN(z)) return null;
+  return { z: z == null ? cur : z, lvl: 1 };
+}
 const PASS = new Set(["door", "cased", "open", "pocket", "pivot2", "hidden"]);
-function walkBlocked(x, y) {
-  for (const w of H.model.walls) {
-    if (w.lvl !== walk.lvl && !(walk.lvl === 1 && w.lvl === 0)) continue;
-    const [ax, ay, ux, uy, L, t] = w.r;
+// storefronts: the swing door bay (doorBay), the centred pair (SF09 doorPair), or the whole multi-slide opens for the walk
+let sfPass = null;
+function storefrontPasses() { // the openings the walk passes through (cached)
+  if (sfPass) return sfPass;
+  sfPass = H.model.openings.slice(); // every opening, plus the storefront door spans as walk-through doors
+  for (const o of H.model.openings) {
+    if (o.kind !== "storefront" || !o.u) continue;
+    const panes = Math.max(1, o.panes || 1), bw = o.bays && o.bays.length === panes ? o.bays : null, bs = bw ? bw.reduce((a, b) => a + b, 0) : 1;
+    const edgeT = (k) => { if (!bw) return -o.w / 2 + (k / panes) * o.w; let a = 0; for (let j = 0; j < k; j++) a += bw[j]; return -o.w / 2 + (a / bs) * o.w; };
+    const [ta, tb] = o.doorPair != null ? [edgeT(o.doorPair), edgeT(o.doorPair + 2)] : o.doorBay != null ? [edgeT(o.doorBay), edgeT(o.doorBay + 1)] : [-o.w / 2, o.w / 2];
+    const tc = (ta + tb) / 2; sfPass.push({ lvl: o.lvl, kind: "door", u: o.u, c: [o.c[0] + o.u[0] * tc, o.c[1] + o.u[1] * tc], w: tb - ta });
+  }
+  return sfPass;
+}
+// standing in a doorway's throat (between its jambs, within a stride of its wall line) the walls it opens through don't block:
+// its own wall line (with any glass beside it) and walls meeting the jambs at right angles; a parallel wall behind it still does
+const inThroat = (o, x, y) => { const dx = x - o.c[0], dy = y - o.c[1]; return Math.abs(dx * o.u[0] + dy * o.u[1]) < o.w / 2 - 0.4 && Math.abs(-dx * o.u[1] + dy * o.u[0]) < 1.3; };
+const opensThrough = (o, r) => Math.abs(r[2] * o.u[0] + r[3] * o.u[1]) < 0.3 || Math.abs(-(o.c[0] - r[0]) * r[3] + (o.c[1] - r[1]) * r[2]) < 0.35;
+let barCache = null;
+// everything the walker can't pass: wall pieces and glass (some windows sit in a gap between two wall pieces), per level
+function barriers(lvl) {
+  if (!barCache) barCache = new Map();
+  if (!barCache.has(lvl)) barCache.set(lvl, H.model.walls.filter((w) => w.lvl === lvl || (lvl === 1 && w.lvl === 0)).map((w) => w.r)
+    .concat(H.model.openings.filter((o) => o.lvl === lvl && o.u && (o.kind === "window" || o.kind === "storefront")).map((o) => [o.c[0], o.c[1], o.u[0], o.u[1], o.w + 0.2, o.t || 0.5])));
+  return barCache.get(lvl);
+}
+const passes = (lvl) => storefrontPasses().filter((o) => o.lvl === lvl && PASS.has(o.kind) && o.u);
+function wallBlocked(x, y, lvl) {
+  const th = passes(lvl).filter((o) => inThroat(o, x, y));
+  for (const r of barriers(lvl)) {
+    const [ax, ay, ux, uy, L, t] = r;
     const al = (x - ax) * ux + (y - ay) * uy, pe = Math.abs(-(x - ax) * uy + (y - ay) * ux);
     if (Math.abs(al) > L / 2 + 0.8 || pe > t / 2 + 0.8) continue;
-    const door = H.model.openings.some((o) => o.lvl === walk.lvl && PASS.has(o.kind) && o.u && Math.abs(-(o.c[0] - ax) * uy + (o.c[1] - ay) * ux) < 1 && Math.abs((x - o.c[0]) * o.u[0] + (y - o.c[1]) * o.u[1]) < o.w / 2 - 0.4);
-    if (!door) return true;
+    if (!th.some((o) => opensThrough(o, r))) return true;
   }
   return false;
+}
+// does the step a → b cross a wall or glass (outside a doorway)? used to walk out of a bad spot without passing through walls
+function crossesWall(ax0, ay0, bx, by, lvl) {
+  const ops = passes(lvl);
+  for (const r of barriers(lvl)) {
+    const [cx, cy, ux, uy, L] = r, pa = -(ax0 - cx) * uy + (ay0 - cy) * ux, pb = -(bx - cx) * uy + (by - cy) * ux;
+    if (pa * pb > 0) continue;
+    const k = pa / (pa - pb || 1), mx = ax0 + (bx - ax0) * k, my = ay0 + (by - ay0) * k;
+    if (Math.abs((mx - cx) * ux + (my - cy) * uy) > L / 2 + 0.1 || ops.some((o) => inThroat(o, mx, my) && opensThrough(o, r))) continue;
+    return true;
+  }
+  return false;
+}
+// a step is blocked by a wall, by no floor (stairwell, open-to-below, off the balcony, the pool), or by a rise or drop
+// bigger than a stair step (the stair's closed side, the guard, a terrace wall)
+function walkBlocked(x, y) {
+  const f = walkFloor(x, y, walk.lvl), cx = camera.position.x, cy = camera.position.z;
+  // never stuck: from a bad spot (teleported against a wall, onto an island) any step that crosses no wall and lands on a floor is allowed
+  if (!spotOK(cx, cy)) return !f || crossesWall(cx, cy, x, y, f.lvl);
+  if (!f || Math.abs(f.z - (walk.fz ?? walk.z)) > STEP) return true;
+  return wallBlocked(x, y, f.lvl);
+}
+function spotOK(x, y, lvl = walk.lvl, cur) { const f = walkFloor(x, y, lvl, cur); return !!f && !wallBlocked(x, y, f.lvl); }
+// nearest spot to (x, y) on level lvl the walker can stand on (a room's centre can be open air, a wall, an island)
+function walkPlace(x, y, lvl) {
+  const cur = lvl === 2 ? H.FFL2 : 0;
+  for (let r = 0; r <= 8; r += 0.5) for (let k = 0, n = r ? Math.round(r * 8) : 1; k < n; k++) {
+    const a = (k / n) * Math.PI * 2, qx = x + Math.cos(a) * r, qy = y + Math.sin(a) * r;
+    if (spotOK(qx, qy, lvl, cur) && H.roomAt(qx, qy, lvl)) return [qx, qy];
+  }
+  return [x, y];
 }
 function walkEye() { return walk.z + (walk.eye || 5.6) + Math.sin(walk.bob) * 0.035; }
 function walkApply() {
@@ -1130,14 +1235,19 @@ function walkApply() {
   camera.lookAt(camera.position.clone().add(d)); needsRender = true;
 }
 function walkTo(lvl) {
-  walk.lvl = lvl; walk.z = lvl === 2 ? H.FFL2 : 0; walk.eye = 5.6; walk.tour = null;
-  const r = H.model.rooms.find((q) => q.lvl === lvl && (lvl === 1 ? /Foyer/i : /Landing/i).test(q.name)) || H.model.rooms.find((q) => q.lvl === lvl && q.name);
-  const xs = r.poly.map((p) => p[0]), ys = r.poly.map((p) => p[1]); let c = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
-  if (!inPoly(c[0], c[1], r.poly)) c = r.poly.reduce((a, p) => [a[0] + p[0] / r.poly.length, a[1] + p[1] / r.poly.length], [0, 0]);
+  walk.lvl = lvl; walk.eye = 5.6; walk.tour = null;
+  let c;
+  if (lvl === 2) { c = [-27.3, 0.6]; walk.yaw = Math.PI; walk.pitch = -0.22; } // top of the stair, looking down the run (the landing hall's centre is open air over the stair hall)
+  else {
+    const r = H.model.rooms.find((q) => q.lvl === lvl && /Foyer/i.test(q.name)) || H.model.rooms.find((q) => q.lvl === lvl && q.name);
+    const xs = r.poly.map((p) => p[0]), ys = r.poly.map((p) => p[1]); c = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+    if (!inPoly(c[0], c[1], r.poly)) c = r.poly.reduce((a, p) => [a[0] + p[0] / r.poly.length, a[1] + p[1] / r.poly.length], [0, 0]);
+  }
+  const f = walkFloor(c[0], c[1], lvl, lvl === 2 ? H.FFL2 : 0); walk.fz = walk.z = f ? f.z : lvl === 2 ? H.FFL2 : 0;
   camera.position.set(c[0], walkEye(), c[1]);
   $$("[data-wl]").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.wl === lvl)));
   setFloor("all"); // a walk-through is the whole house: no cutaway, so the stair and the floor below stay real
-  walkApply();
+  walk.where = ""; walkApply();
 }
 function walkStart() {
   if (!H || walk.on) return;
@@ -1194,18 +1304,17 @@ function tickWalk(now) {
     else { walk.vx = 0; walk.vz = 0; }
     walk.bob += Math.hypot(dx, dz) * 2.4;
   } else { walk.vx = 0; walk.vz = 0; }
-  // stairs: the eye rides the stair run; past half way the walk switches floors
-  const px = camera.position.x, py = camera.position.z, sz = stairZ(px, py);
-  const floorZ = sz != null ? sz : walk.lvl === 2 ? H.FFL2 : 0;
+  // floor under the walker: stair treads, the split-level second floor (13.5' zones), patios and terraces outdoors;
+  // past half way up the stair the walk switches floors
+  const px = camera.position.x, py = camera.position.z, fl = walkFloor(px, py, walk.lvl);
+  if (fl) { walk.fz = fl.z; if (fl.lvl !== walk.lvl) { walk.lvl = fl.lvl; $$("[data-wl]").forEach((bt) => bt.setAttribute("aria-pressed", String(+bt.dataset.wl === fl.lvl))); } }
+  const floorZ = walk.fz ?? (walk.lvl === 2 ? H.FFL2 : 0), onStair = !!(fl && fl.stair);
   walk.z += (floorZ - walk.z) * (1 - Math.exp(-dt * 10));
-  if (sz != null) {
-    const lv = sz > H.FFL2 / 2 ? 2 : 1;
-    if (lv !== walk.lvl) { walk.lvl = lv; $$("[data-wl]").forEach((bt) => bt.setAttribute("aria-pressed", String(+bt.dataset.wl === lv))); }
-    if (floorMode !== "all") setFloor("all");
-  } else if (floorMode !== "all") setFloor("all");
+  if (floorMode !== "all") setFloor("all");
   // where am I + automatic exposure (eyes adjust between a bright terrace and an interior room)
-  const sp = xp ? xp.spaceAt(px, py, walk.lvl) : null, indoor = !!(sp && !sp.outdoor);
-  const where = sp ? `${sp.name} · Level ${walk.lvl}` : sz != null ? "Stair" : H.roomAt(px, py, walk.lvl) ? `Level ${walk.lvl}` : "Outdoors";
+  const sp = xp ? xp.spaceAt(px, py, walk.lvl) : null, rm = sp || onStair ? null : H.roomAt(px, py, walk.lvl);
+  const indoor = onStair || (sp ? !sp.outdoor : !!rm); // halls, showers and closets are indoors too (they have no named space)
+  const where = onStair ? "Stair" : sp ? `${sp.name} · Level ${walk.lvl}` : rm ? `${rm.name || nearName(px, py, walk.lvl) || "Hall"} · Level ${walk.lvl}` : "Outdoors";
   if (where !== walk.where) {
     walk.where = where; $("#walkWhere").textContent = where;
     const rl = sp && xp.lights.rooms.get(sp.key); $("#walkLight").disabled = !rl;
@@ -1214,7 +1323,12 @@ function tickWalk(now) {
   const night = sunCtl && sunCtl.get().altitudeDeg < 0;
   const tExp = indoor ? (night ? 1.15 : 1.22) : night ? 1.3 : 0.92;
   if (Math.abs(renderer.toneMappingExposure - tExp) > 0.004) { renderer.toneMappingExposure += (tExp - renderer.toneMappingExposure) * (1 - Math.exp(-dt * 1.6)); needsRender = true; }
-  if (moving || sz != null || Math.abs(walk.z - floorZ) > 0.01) walkApply();
+  if (moving || onStair || Math.abs(walk.z - floorZ) > 0.01) walkApply();
+}
+// an unnamed plan room (a hall, a shower, a closet) takes the name of the named room it opens off, if one is within 4'
+function nearName(x, y, lvl) {
+  for (const d of [2, 4]) for (let k = 0; k < 8; k++) { const r = H.roomAt(x + Math.cos(k * Math.PI / 4) * d, y + Math.sin(k * Math.PI / 4) * d, lvl); if (r && r.name && r.area < 400) return r.name; }
+  return "";
 }
 {
   let drag = null;
@@ -1224,6 +1338,7 @@ function tickWalk(now) {
   addEventListener("keydown", (e) => { if (!walk.on || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return; if (e.code === "Escape") return walkStop(); walk.keys.add(e.code); if (/Arrow/.test(e.code)) e.preventDefault(); });
   addEventListener("keyup", (e) => walk.keys.delete(e.code));
   addEventListener("blur", () => walk.keys.clear());
+  addEventListener("resize", () => { if (walk.on) requestAnimationFrame(() => document.documentElement.style.setProperty("--walkhud", $("#walkHud").offsetHeight + "px")); }); // rotating a phone re-wraps the walk bar: keep the stick above it
   $("#walkBtn").addEventListener("click", () => (walk.on ? walkStop() : walkStart()));
   $("#walkExit").addEventListener("click", walkStop);
   $$("[data-wl]").forEach((b) => b.addEventListener("click", () => walkTo(+b.dataset.wl)));
@@ -1303,7 +1418,7 @@ async function boot() {
   });
   for (const g of ["electrical", "plumbing", "hvac"]) H.G[g].traverse((o) => { if (o.material) for (const m of [].concat(o.material)) m.clippingPlanes = [sysPlane, lowPlane]; });
   H.M.underlay.clippingPlanes = [clipPlane, lowPlane];
-  window.__twin = { H, S, scene, camera, controls, renderer, frames: () => frames, buildMs: Math.round(performance.now() - t0), highlight: (k, l) => highlight(new Set(k), l), clearHighlight: () => clearHighlight(true), showRoom: (r) => showRoom(r), lastR: () => lastR, walk, walkStart: () => walkStart() };
+  window.__twin = { H, S, scene, camera, controls, renderer, frames: () => frames, buildMs: Math.round(performance.now() - t0), highlight: (k, l) => highlight(new Set(k), l), clearHighlight: () => clearHighlight(true), showRoom: (r) => showRoom(r), lastR: () => lastR, walk, walkStart: () => walkStart(), walkApply: () => walkApply(), walkTo: (l) => walkTo(l), walkStop: () => walkStop(), walkBlocked: (x, y) => walkBlocked(x, y), walkFloor: (x, y, l, c) => walkFloor(x, y, l, c), spotOK: (x, y, l, c) => spotOK(x, y, l, c) };
   const sf = model.meta.sf;
   $("#stats").innerHTML = [`${sf.living.toLocaleString()} SF living`, `${sf.covered.toLocaleString()} SF under roof`, "5 bed · 6 bath · 2 powder", `${model.meta.windows} windows · ${model.meta.storefronts} storefronts`].map((t, i) => `<span class="pill ${i ? "" : "c"}">${t}</span>`).join("");
   tagMeshes();
