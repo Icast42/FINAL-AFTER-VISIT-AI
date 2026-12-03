@@ -693,3 +693,145 @@ export function glassify(mat, { boost = 2.4, k = 1.4, cap = 1.0 } = {}) {
   mat.customProgramCacheKey = () => "glassify" + cap;
   return mat;
 }
+
+/* ───────── interior selections (Final Selections book, 12/2026): stone slabs, wall / backsplash tile, herringbone
+   refractory, the lit interiors of glass-door coolers. Interior-only block, kept separate from the exterior sets. ───────── */
+const SEL = new Map(); // cache: several rooms share a slab or tile
+const selKey = (n, o) => n + JSON.stringify(o);
+// Natural stone slab (quartzite / marble / granite): a base tone with soft cloud, a main vein family and a fine one,
+// optional mineral flecks (granite), all periodic in the tile. Colours are hex strings.
+export function slabStoneSet(o = {}) {
+  const k0 = selKey("slab", o); if (SEL.has(k0)) return SEL.get(k0);
+  const { seed = 61, ft = 8, base = "#e9e7e2", vein = "#8d8f92", vein2 = null, veinK = 1, fineK = 0.55, cloudK = 0.07, cloud2 = null,
+    flecks = 0, fleckCol = "#f2f2f0", rough = 0.18, res = 1024, d1 = [3, 2], d2 = [-2, 5], s1 = 26, s2 = 60, warp = 1.5, leather = 0 } = o;
+  const W = RES(res), rnd = rng(seed), n1 = field(seed, 256, 6, 4), n2 = field(seed + 1, 256, 6, 8), n3 = field(seed + 2, 256, 4, 32), k = 256 / W;
+  const [c, x] = canvas(W, W), img = x.createImageData(W, W), d = img.data;
+  const Hgt = new Float32Array(W * W), AO = new Float32Array(W * W).fill(1), Rg = new Float32Array(W * W);
+  const B = hex3(base), V = hex3(vein), V2 = hex3(vein2 || vein), C2 = hex3(cloud2 || base), F = hex3(fleckCol), a1 = rnd() * 3, a2 = rnd() * 3;
+  for (let r = 0; r < W; r++) for (let q = 0; q < W; q++) {
+    const w1 = samp(n1, q * k, r * k), w2 = samp(n2, q * k * 2, r * k * 2), cl = samp(n2, q * k * 0.5 + 40, r * k * 0.5);
+    const p1 = (q / W) * d1[0] + (r / W) * d1[1] + w1 * warp + a1, p2 = (q / W) * d2[0] + (r / W) * d2[1] + w2 * warp * 0.7 + a2;
+    const v1 = Math.pow(1 - Math.abs(Math.sin(p1 * Math.PI)), s1) * veinK, v2 = Math.pow(1 - Math.abs(Math.sin(p2 * Math.PI)), s2) * fineK;
+    const cm = cloud2 ? clamp01((cl - 0.35) * 1.6) : 0;
+    let rr = B[0] + (C2[0] - B[0]) * cm, gg = B[1] + (C2[1] - B[1]) * cm, bb = B[2] + (C2[2] - B[2]) * cm;
+    const sh = 1 - (cl - 0.5) * cloudK * 2; rr *= sh; gg *= sh; bb *= sh;
+    const t1 = clamp01(v1), t2 = clamp01(v2) * (1 - t1);
+    rr += (V[0] - rr) * t1 + (V2[0] - rr) * t2; gg += (V[1] - gg) * t1 + (V2[1] - gg) * t2; bb += (V[2] - bb) * t1 + (V2[2] - bb) * t2;
+    let fl = 0;
+    if (flecks) {
+      const s = samp(n3, q * k * 6, r * k * 6), sb = samp(n3, q * k * 6 + 91, r * k * 6 + 37);
+      if (s > 1 - flecks) fl = clamp01((s - (1 - flecks)) / (flecks * 0.5));
+      if (sb < flecks * 0.6) { const m = 0.55 + sb; rr *= m; gg *= m; bb *= m; }
+    }
+    rr += (F[0] - rr) * fl; gg += (F[1] - gg) * fl; bb += (F[2] - bb) * fl;
+    const o4 = (r * W + q) * 4; d[o4] = rr; d[o4 + 1] = gg; d[o4 + 2] = bb; d[o4 + 3] = 255;
+    const i = r * W + q, lt = leather ? samp(n3, q * k * 3, r * k * 3) : 0;
+    Hgt[i] = w2 * 0.02 + lt * leather; Rg[i] = rough + t1 * 0.05 + cl * 0.04 + lt * leather * 2;
+  }
+  x.putImageData(img, 0, 0);
+  const s = pack(c, Hgt, AO, Rg, W, W, [ft, ft], leather ? 3 : 1); SEL.set(k0, s); return s;
+}
+// Rectangular wall / backsplash tile (field tile, subway, zellige): w × h inches, running bond `bond` (0 stacked,
+// 0.5 half offset), grout width gw in inches. Zellige: strong per-tile tone and a wavy glazed face. `vein` adds marble
+// veining (honed marble tile).
+export function wallTileSet(o = {}) {
+  const k0 = selKey("wt", o); if (SEL.has(k0)) return SEL.get(k0);
+  const { w = 12, h = 3, ft = 4, base = "#ece9e2", grout = "#e4e1da", bond = 0.5, gw = 0.0625, seed = 5, tone = 0.05, gloss = 0.3, zellige = 0, vein = null, veinK = 0.6, res = 1024 } = o;
+  const W = RES(res), ppi = W / (ft * 12), rnd = rng(seed), n1 = field(seed, 256, 6, 4), n2 = field(seed + 3, 256, 5, 16), k = 256 / W, G = Math.max(1, gw * ppi);
+  const nx = Math.round((ft * 12) / w), ny = Math.round((ft * 12) / h), tw = W / nx, th = W / ny;
+  const tones = Array.from({ length: nx * ny + nx }, () => [1 + (rnd() - 0.5) * 2 * tone, rnd() * 200, rnd() * 200]);
+  const [br, bg, bb] = hex3(base), [gr, gg, gb] = hex3(grout), V = vein ? hex3(vein) : null;
+  const [c, x] = canvas(W, W), img = x.createImageData(W, W), d = img.data;
+  const Hgt = new Float32Array(W * W), AO = new Float32Array(W * W), Rg = new Float32Array(W * W);
+  for (let r = 0; r < W; r++) {
+    const tj = Math.floor(r / th), lr = r - tj * th, off = ((tj * bond) % 1) * tw;
+    for (let q = 0; q < W; q++) {
+      const qq = (q + off) % W, ti = Math.floor(qq / tw), lq = qq - ti * tw, e = Math.min(lq, lr, tw - 1 - lq, th - 1 - lr), [tf, ox, oy] = tones[tj * nx + ti];
+      const o4 = (r * W + q) * 4, i = r * W + q;
+      if (e < G / 2) { const g = 0.95 + samp(n2, q * k * 4, r * k * 4) * 0.08; d[o4] = gr * g; d[o4 + 1] = gg * g; d[o4 + 2] = gb * g; Hgt[i] = 0; AO[i] = 0.7; Rg[i] = 0.9; }
+      else {
+        const cl = samp(n1, q * k + ox, r * k + oy), ee = clamp01((e - G / 2) / (ppi * (zellige ? 0.5 : 0.1)));
+        let f = tf * (0.97 + (cl - 0.5) * (0.06 + zellige * 0.25));
+        if (zellige) f *= 1 - 0.12 * zellige * (1 - ee); // glaze pools darker at the hand-cut edge
+        let rr = br * f, g2 = bg * f, b2 = bb * f;
+        if (V) { const p = (q / W) * 3 + (r / W) * 2 + samp(n1, q * k * 1.5 + ox, r * k * 1.5) * 3.2, v = Math.pow(1 - Math.abs(Math.sin(p * Math.PI)), 30) * veinK; rr += (V[0] - rr) * v; g2 += (V[1] - g2) * v; b2 += (V[2] - b2) * v; }
+        d[o4] = rr; d[o4 + 1] = g2; d[o4 + 2] = b2;
+        Hgt[i] = 0.5 * Math.sqrt(ee) + (zellige ? (samp(n2, q * k * 2 + ox, r * k * 2) - 0.5) * 0.25 * zellige : 0); AO[i] = 0.88 + 0.12 * ee; Rg[i] = gloss + (cl - 0.5) * 0.06;
+      }
+      d[o4 + 3] = 255;
+    }
+  }
+  x.putImageData(img, 0, 0);
+  const s = pack(c, Hgt, AO, Rg, W, W, [ft, ft], zellige ? 4 : 2.5); SEL.set(k0, s); return s;
+}
+// 1" round (penny) mosaic: shower floors
+export function roundsSet(o = {}) {
+  const k0 = selKey("rd", o); if (SEL.has(k0)) return SEL.get(k0);
+  const { ft = 1, base = "#8e9294", grout = "#b9bbbb", seed = 8, tone = 0.12, res = 512 } = o;
+  const W = RES(res), n = Math.round(ft * 12), cell = W / n, rnd = rng(seed);
+  const [c, x] = canvas(W, W), [, hx] = canvas(W, W);
+  x.fillStyle = grout; x.fillRect(0, 0, W, W); hx.fillStyle = "#000"; hx.fillRect(0, 0, W, W);
+  const [br, bg, bb] = hex3(base);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const t = 1 + (rnd() - 0.5) * 2 * tone, cx = (i + 0.5 + (j % 2) * 0.5) * cell, cy = (j + 0.5) * cell;
+    for (const dx of [-W, 0, W]) {
+      x.fillStyle = `rgb(${(br * t) | 0},${(bg * t) | 0},${(bb * t) | 0})`; x.beginPath(); x.arc(cx + dx, cy, cell * 0.44, 0, 7); x.fill();
+      hx.fillStyle = "#fff"; hx.beginPath(); hx.arc(cx + dx, cy, cell * 0.42, 0, 7); hx.fill();
+    }
+  }
+  const Hgt = readF(hx, W, W), AO = Hgt.map((v) => 0.75 + 0.25 * v), Rg = Hgt.map((v) => 0.85 - v * 0.7);
+  const s = pack(c, Hgt, AO, Rg, W, W, [ft, ft], 2); SEL.set(k0, s); return s;
+}
+// Herringbone refractory (fireplace lining): bricks L = kk·W laid in herringbone with the strips running vertically.
+// Periodic: one cell is √2·W wide and kk·√2·W tall (W = brick width), m × n cells per tile.
+export function herringboneSet(o = {}) {
+  const k0 = selKey("hb", o); if (SEL.has(k0)) return SEL.get(k0);
+  const { Win = 2.25, kk = 4, base = "#b98e66", mortar = "#6d5848", seed = 12, tone = 0.12, m = 6, n = 2, soot = 0, px = 40 } = o;
+  const s2 = Math.SQRT2, Wc = Math.round(m * s2 * px), Hc = Math.round(n * kk * s2 * px), rnd = rng(seed), [br, bg, bb] = hex3(base);
+  const [c, x] = canvas(Wc, Hc), [, hx] = canvas(Wc, Hc);
+  x.fillStyle = mortar; x.fillRect(0, 0, Wc, Hc); hx.fillStyle = "#000"; hx.fillRect(0, 0, Wc, Hc);
+  // brick space (u, v) in brick widths → canvas: rotated 45° so the lattice vector (1, 1) runs along +x
+  const toC = (u, v) => [((u + v) / s2) * px, ((v - u) / s2) * px];
+  const quad = (u0, v0, u1, v1) => [toC(u0, v0), toC(u1, v0), toC(u1, v1), toC(u0, v1)];
+  const R = Math.ceil((Wc + Hc) / px) + kk * 2;
+  for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) {
+    const u = a + b * kk, v = a - b * kk;
+    for (const [q, kind] of [[quad(u, v, u + kk, v + 1), 0], [quad(u, v + 1, u + 1, v + 1 + kk), 1]]) {
+      const cx = (q[0][0] + q[2][0]) / 2, cy = (q[0][1] + q[2][1]) / 2;
+      if (cx < -px * kk || cx > Wc + px * kk || cy < -px * kk || cy > Hc + px * kk) continue;
+      const t = 1 + (rnd() - 0.5) * 2 * tone + (kind ? 0.02 : -0.02);
+      const ins = 0.07 * px, pts = q.map(([X, Y]) => { const dx = cx - X, dy = cy - Y, L = Math.hypot(dx, dy) || 1; return [X + (dx / L) * ins, Y + (dy / L) * ins]; });
+      for (const dx of [-Wc, 0, Wc]) for (const dy of [-Hc, 0, Hc]) {
+        x.fillStyle = `rgb(${Math.min(255, br * t) | 0},${Math.min(255, bg * t) | 0},${Math.min(255, bb * t) | 0})`;
+        x.beginPath(); pts.forEach(([X, Y], i) => (i ? x.lineTo(X + dx, Y + dy) : x.moveTo(X + dx, Y + dy))); x.closePath(); x.fill();
+        hx.fillStyle = "#fff"; hx.beginPath(); pts.forEach(([X, Y], i) => (i ? hx.lineTo(X + dx, Y + dy) : hx.moveTo(X + dx, Y + dy))); hx.closePath(); hx.fill();
+      }
+    }
+  }
+  if (soot) { const g = x.createLinearGradient(0, 0, 0, Hc); g.addColorStop(0, `rgba(20,14,10,${soot})`); g.addColorStop(1, "rgba(20,14,10,0)"); x.fillStyle = g; x.fillRect(0, 0, Wc, Hc); }
+  const ftW = (m * s2 * Win) / 12, ftH = (n * kk * s2 * Win) / 12;
+  const Hgt = readF(hx, Wc, Hc), AO = Hgt.map((v) => 0.7 + 0.3 * v), Rg = Hgt.map(() => 0.95);
+  const s = pack(c, Hgt, AO, Rg, Wc, Hc, [ftW, ftH], 2); SEL.set(k0, s); return s;
+}
+// What shows through a glass-door cooler: lit cavity, racks and bottle ends (wine) or rows of cans (beverage).
+export function coolerTex(kind = "wine") {
+  const k0 = "cool" + kind; if (SEL.has(k0)) return SEL.get(k0);
+  const W = 128, H = 384, rnd = rng(kind === "wine" ? 3 : 4), [c, x] = canvas(W, H);
+  const g = x.createLinearGradient(0, 0, W, 0); g.addColorStop(0, "#1b1e22"); g.addColorStop(0.5, "#2c3238"); g.addColorStop(1, "#1b1e22"); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  const rows = kind === "wine" ? 9 : 5, rh = H / rows;
+  for (let j = 0; j < rows; j++) {
+    const y0 = j * rh;
+    x.fillStyle = kind === "wine" ? "#9a7a55" : "#b9bec4"; x.fillRect(4, y0 + rh - 5, W - 8, 4); // shelf front
+    if (kind === "wine") for (let i = 0; i < 4; i++) {
+      const cx = 18 + i * 30, cy = y0 + rh * 0.5, cr = ["#2a3a24", "#3b1c22", "#2b2f23", "#4a2a1c"][(i + j + ((rnd() * 4) | 0)) % 4];
+      x.fillStyle = cr; x.beginPath(); x.arc(cx, cy, 12, 0, 7); x.fill(); x.fillStyle = "rgba(255,255,255,0.35)"; x.beginPath(); x.arc(cx - 4, cy - 4, 4, 0, 7); x.fill();
+      x.fillStyle = "#d9c9a3"; x.beginPath(); x.arc(cx, cy, 4, 0, 7); x.fill();
+    }
+    else for (let i = 0; i < 5; i++) {
+      const cx = 8 + i * 24, col = ["#a8463f", "#4a74a0", "#d6d6d2", "#5b8a6c", "#c09a4c"][(j + (i > 2 ? 1 : 0)) % 5];
+      x.fillStyle = col; x.fillRect(cx, y0 + rh * 0.25, 20, rh * 0.62); x.fillStyle = "rgba(255,255,255,0.3)"; x.fillRect(cx + 3, y0 + rh * 0.25, 4, rh * 0.62); x.fillStyle = "#c9ccd0"; x.fillRect(cx, y0 + rh * 0.22, 20, 4);
+    }
+  }
+  const lg = x.createLinearGradient(0, 0, 0, H); lg.addColorStop(0, "rgba(210,230,255,0.25)"); lg.addColorStop(0.3, "rgba(210,230,255,0)"); x.fillStyle = lg; x.fillRect(0, 0, W, H); // LED strip at the top
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; SEL.set(k0, t); return t;
+}
