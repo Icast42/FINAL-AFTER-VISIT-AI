@@ -205,9 +205,9 @@ function renderChips() {
 // X-ray fades the building in three tiers so systems read clearly: the shell almost disappears, floors stay as a
 // faint plan, fixtures stay as light context. Systems (pipes, wires, ducts, devices) are drawn on top (see render()).
 const XRAY_TIERS = [
-  [0.965, ["chimCap", "stone", "siding", "tile", "metal", "fascia", "drywall", "trim", "ceil", "ceilWood", "soffit", "soffitWood", "wrap", "batt", "foam", "underlay", "doorPaint", "door", "osb", "beam", "frame", "frost"]],
+  [0.965, ["chimCap", "stone", "siding", "tile", "metal", "fascia", "drywall", "trim", "ceil", "ceilWood", "soffit", "soffitWood", "wrap", "batt", "foam", "underlay", "doorPaint", "door", "osb", "beam", "frame", "frost", "plaster", "trimWhite", "devicePlate", "grille"]],
   [0.86, ["wood", "tileFloor", "conc", "rubber", "epoxy", "slab", "beamConc"]],
-  [0.6, ["porcelain", "vanity", "counter", "steel", "cab"]],
+  [0.6, ["porcelain", "vanity", "counter", "steel", "cab", "hw", "chrome", "basin", "mirror", "canLens", "fire", "showerGlass"]],
 ];
 const SYS_GROUPS = ["electrical", "plumbing", "hvac"];
 let glassOp = null;
@@ -1116,6 +1116,16 @@ function walkStop() {
 }
 function tickWalk(now) {
   const dt = Math.min(0.1, (now - (walk.last || now)) / 1000); walk.last = now;
+  // doors in the walk-through open as you come up to them and close behind you (H.doors from the realism pass)
+  if (H && H.doors) {
+    const cx = camera.position.x, cz = camera.position.z, lvl = walk.on ? walk.lvl : 0; let moving = false;
+    for (const d of H.doors) {
+      const near = walk.on && d.lvl === lvl && Math.hypot(d.c[0] - cx, d.c[1] - cz) < 6;
+      const goal = near ? 1 : 0, t = d._t || 0;
+      if (Math.abs(goal - t) > 1e-3) { d._t = t + Math.sign(goal - t) * Math.min(Math.abs(goal - t), dt * 1.6); d.set(d._t); moving = true; }
+    }
+    if (moving) needsRender = true;
+  }
   if (!walk.on) return;
   const k = walk.keys, f = (k.has("KeyW") || k.has("ArrowUp") || walk.pad === "f" ? 1 : 0) - (k.has("KeyS") || k.has("ArrowDown") || walk.pad === "b" ? 1 : 0);
   const sd = (k.has("KeyD") || walk.pad === "r" ? 1 : 0) - (k.has("KeyA") || walk.pad === "l" ? 1 : 0);
@@ -1214,7 +1224,9 @@ async function boot() {
   for (const m of H.G.roof.userData.finishMeshes) m.userData.finishMat = m.material;
   // the baked sky is bright (it is the real sky radiance): give it a measured share of the light, more on metal and glass,
   // little on matte finishes, so interiors keep their colour instead of washing out to the sky's blue-white
-  const envK = (m) => (m.metalness > 0.3 ? 0.5 : m.transparent ? 0.45 : 0.13);
+  const REFL = { glass: 1.0, showerGlass: 1.0, mirror: 0.8, chrome: 0.8 }; // glass and polished metal reflect the sky
+  const reflOf = (m) => { for (const [k, v] of Object.entries(REFL)) if (H.M[k] === m) return v; return null; };
+  const envK = (m) => reflOf(m) ?? (m.metalness > 0.3 ? 0.5 : m.transparent ? 0.45 : 0.13);
   for (const m of Object.values(H.M)) if (m.isMeshStandardMaterial) m.envMapIntensity = envK(m);
   scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m && m.isMeshStandardMaterial && !Object.values(H.M).includes(m)) m.envMapIntensity = envK(m); });
   scene.add(H.root);
@@ -1226,7 +1238,7 @@ async function boot() {
   });
   for (const g of ["electrical", "plumbing", "hvac"]) H.G[g].traverse((o) => { if (o.material) for (const m of [].concat(o.material)) m.clippingPlanes = [sysPlane, lowPlane]; });
   H.M.underlay.clippingPlanes = [clipPlane, lowPlane];
-  window.__twin = { H, S, scene, camera, controls, renderer, frames: () => frames, buildMs: Math.round(performance.now() - t0), highlight: (k, l) => highlight(new Set(k), l), clearHighlight: () => clearHighlight(true), showRoom: (r) => showRoom(r), lastR: () => lastR };
+  window.__twin = { H, S, scene, camera, controls, renderer, frames: () => frames, buildMs: Math.round(performance.now() - t0), highlight: (k, l) => highlight(new Set(k), l), clearHighlight: () => clearHighlight(true), showRoom: (r) => showRoom(r), lastR: () => lastR, walk, walkStart: () => walkStart() };
   const sf = model.meta.sf;
   $("#stats").innerHTML = [`${sf.living.toLocaleString()} SF living`, `${sf.covered.toLocaleString()} SF under roof`, "5 bed · 6 bath · 2 powder", `${model.meta.windows} windows · ${model.meta.storefronts} storefronts`].map((t, i) => `<span class="pill ${i ? "" : "c"}">${t}</span>`).join("");
   tagMeshes();
