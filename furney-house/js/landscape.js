@@ -627,7 +627,11 @@ export function buildPlanting(ctx, plants, leafTex, petalTex) {
     list.forEach((p, i) => {
       const R = Math.max(0.5, p.d / 2) * (0.92 + rnd() * 0.16), H = trunk ? Math.max(4, R * 1.6) * trunk + R * sq : 0;
       // shrubs in the bed under the pool terrace wall (z -52.23) are kept a canopy radius off the stone, not pressed into it
-      const py = !trunk && p.x > -3 && p.x < 54 && p.y > POOLWALL_Y - R && p.y < POOLWALL_Y + 1 ? POOLWALL_Y - R : p.y, z0 = p.zOn != null ? p.zOn - 0.1 : surfZ(p.x, py);
+      let py = !trunk && p.x > -3 && p.x < 54 && p.y > POOLWALL_Y - R && p.y < POOLWALL_Y + 1 ? POOLWALL_Y - R : p.y;
+      // ...and the bed along the detached garage's front gable: the shrubs lean on the stone, they do not grow through it into the garage
+      const GBp = ctx.model.garage && ctx.model.garage.bbox, gFace = GBp ? GBp[3] + 5.5 / 12 : 0;
+      if (!trunk && GBp && p.x > GBp[0] && p.x < GBp[2] && p.y > gFace && py < gFace + R * 0.8) py = gFace + R * 0.8;
+      const z0 = p.zOn != null ? p.zOn - 0.1 : surfZ(p.x, py);
       q4.setFromEuler(e4.set(0, rnd() * Math.PI * 2, 0));
       m4.compose(v4.set(p.x, z0 + (trunk ? H : cardy ? R * sq * 0.72 : 0), py), q4, s4.set(R, R, R));
       // a tree's canopy may overhang the roof but not grow through the walls: narrow its spread until no leaf is indoors

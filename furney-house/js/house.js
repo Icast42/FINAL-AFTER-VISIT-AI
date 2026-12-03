@@ -119,13 +119,14 @@ function makeMaterials() {
     stone: TX.macro(pbr(stoneS, {}, 1.15), { scale: 22, amt: 0.07, scale2: 5, amt2: 0.04 }),
     siding: TX.macro(pbr(sid, {}, 1.0), { scale: 16, amt: 0.08 }),
     tile: TX.macro(pbr(TX.roofTileSet(), {}, 1.2), { scale: 26, amt: 0.08 }),
-    metal: TX.macro(pbr(TX.metalSet(), { color: 0xc4c8cd, metalness: 0.3 }), { scale: 30, amt: 0.04 }), // painted (Kynar) charcoal standing seam: a satin sheen, not a mirror (sheets 5-6 METAL ROOF)
+    metal: TX.macro(pbr(TX.metalSet(), { color: 0xd2ccc6, metalness: 0.3 }), { scale: 30, amt: 0.04 }), // United standing seam, DARK BRONZE Kynar (Selections p1-2): a satin sheen, not a mirror
     underlay: std({ color: 0x24262a, roughness: 1 }),
     wrap: std({ color: 0xe9eef2, roughness: 0.9 }),
     drywall: TX.macro(std({ color: 0xefebe3, roughness: 0.93 }), { scale: 14, amt: 0.018, scale2: 3, amt2: 0.008 }),
     trim: std({ color: 0xf3f0ea, roughness: 0.55 }),
-    fascia: std({ color: 0x2b2a28, roughness: 0.55 }),
-    soffitWood: pbr(ceilT, { color: 0xf0e4d8 }, 0.8),
+    fascia: std({ color: 0x434341, roughness: 0.6 }), // Sherwin-Williams IRON ORE SW 7069 (Selections p1-2: fascia & soffit)
+    soffit: std({ color: 0x434341, roughness: 0.75, side: THREE.DoubleSide }), // painted soffit, Iron Ore SW 7069
+    soffitWood: pbr(TX.tgCeilSet(7, "#80705f"), {}, 0.8), // porch / patio ceilings: stained T&G, ALMOND CHARCOAL (Selections p1)
     ceilWood: pbr(ceilT, { side: THREE.DoubleSide }, 0.8),
     ceil: std({ color: 0xf6f4ef, roughness: 1, side: THREE.DoubleSide }),
     wood: TX.macro(pbr(oak, {}, 0.7), { scale: 20, amt: 0.05 }),
@@ -134,7 +135,7 @@ function makeMaterials() {
     slab: TX.macro(pbr(slabS, {}, 0.8), { scale: 24, amt: 0.06 }),
     // recycled-rubber gym flooring: dark charcoal with a fine speckle and faint 4' seams, matte (not a flat black void)
     rubber: TX.macro(pbr(TX.concreteSet({ base: "#8e8a85", ft: 4, seed: 57, joints: true }), { color: 0xe6e1da }, 0.6), { scale: 12, amt: 0.05 }),
-    epoxy: std({ color: 0x8f9499, roughness: 0.3, metalness: 0.1 }),
+    epoxy: pbr(TX.flakeFloorSet(), { roughness: 1 }, 0.4), // garage floor WHITE GRANITE (Selections p1): flake coating, satin clear coat (interpretation)
     drive: std({ map: TX.concrete("#d3d0c8", [10, 10], 35, true), roughness: 0.9 }),
     grass: TX.groundShader(std({ map: grassS.map, roughness: 1 }), 0),            // native field (terrain): world-space patchwork, no tiling
     lawn: TX.groundShader(std({ map: grassS.map, roughness: 0.95 }), 1, { stripe: 0.35 }), // mown zoysia lawn with mowing stripes
@@ -142,7 +143,12 @@ function makeMaterials() {
     poolTile: std({ color: 0x2a8fb3, roughness: 0.3 }),
     beam: pbr(TX.timberSet(), {}, 1.0),
     frame: std({ color: 0x17181a, roughness: 0.38, metalness: 0.7 }),
-    metalPanel: std({ color: 0x2a2d31, roughness: 0.5, metalness: 0.55 }),
+    metalPanel: std({ color: 0x3b3229, roughness: 0.5, metalness: 0.45 }), // front metal panel & awnings: DARK BRONZE to match the roof (Selections p1)
+    garAlu: std({ color: 0x3a3129, roughness: 0.42, metalness: 0.55 }), // CHI 3297 aluminium sections, DARK BRONZE anodised/painted finish
+    garJoint: std({ color: 0x15120f, roughness: 0.7 }), // section joints, EPDM, perimeter weather seal (PWS) black
+    fgBlack: std({ color: 0x29292a, roughness: 0.5 }),
+    galv: std({ color: 0xa8acaf, roughness: 0.45, metalness: 0.6 }), // galvanised track, struts, torsion tube // painted fiberglass slab, black (garage man door)
+    doorTan: std({ color: 0xd6c9b3, roughness: 0.5 }), // smooth flush fiberglass, painted SW 7567 NATURAL TAN (Selections p1, p26)
     turf: TX.groundShader(std({ map: grassS.map, roughness: 0.8 }), 2, { stripe: 0.2 }),
     putting: TX.groundShader(std({ map: grassS.map, roughness: 0.7 }), 3),
     meadow: std({ map: grassS.map, color: 0xc8c08a, roughness: 1 }),
@@ -153,7 +159,7 @@ function makeMaterials() {
     lanternGlass: std({ color: 0xfff1d0, emissive: 0xffc870, emissiveIntensity: 0.9, roughness: 0.3 }),
     // clear low-iron glass: nearly transparent head-on, reflective (sky, trees, house) at grazing angles
     glass: TX.glassify(new THREE.MeshPhysicalMaterial({ color: 0x3a4a50, roughness: 0.02, metalness: 0.0, reflectivity: 0.5, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }), { boost: 1.0, k: 0.7, cap: 0.55 }),
-    frost: std({ color: 0x8f9ba2, roughness: 0.5, metalness: 0.1, transparent: true, opacity: 0.82, envMapIntensity: 0.25 }), // satin-etched glass: reads grey-translucent, not a white panel,
+    frost: pbr(TX.frostSet(), { roughness: 1, envMapIntensity: 0.55, side: THREE.DoubleSide }, 0.3), // ½" frosted tempered glass (CHI): milky light gray, diffusing (opaque to view), not a lit white panel
     door: pbr(TX.doorWoodSet(), {}, 0.7),
     doorPaint: std({ color: 0xf1eee8, roughness: 0.5 }),
     lumber: std({ color: 0xd9b98a, roughness: 0.85 }),
@@ -172,7 +178,7 @@ function makeMaterials() {
     cab: pbr(rift, {}, 0.5), // rift white oak slab fronts (sheet 2 kitchen perspective)
     leaf: std({ color: 0x4f6b35, roughness: 1, flatShading: true }),
     trunk: std({ color: 0x5b4632, roughness: 1 }),
-    chimCap: std({ color: 0x1d1f22, roughness: 0.4, metalness: 0.7 }),
+    chimCap: std({ color: 0x3a3129, roughness: 0.45, metalness: 0.6 }), // chimney shroud in the metal roof colour, DARK BRONZE (Selections p1)
     // installed-product details (interior.js)
     hw: std({ color: 0x1b1a19, roughness: 0.42, metalness: 0.75 }), // matte black hardware, steel surrounds
     chrome: std({ color: 0xaeb3b8, roughness: 0.14, metalness: 1.0 }),
@@ -655,7 +661,7 @@ export function buildHouse(model, opts = {}) {
   mark("walls");
   /* ---- openings: headers, sills, windows, doors ---- */
   const winGroup = new THREE.Group(); G.openings.add(winGroup);
-  const frameBuf = new Buf(), glassBuf = new Buf(), frostBuf = new Buf();
+  const frameBuf = new Buf(), glassBuf = new Buf(), frostBuf = new Buf(), garAluBuf = new Buf(), garJointBuf = new Buf(), galvBuf = new Buf(), openerBuf = new Buf(), fgBuf = new Buf(), hingeBuf = new Buf();
   const doorBufs = { wood: new Buf(), paint: new Buf() };
   const opInfo = [];
   const frameBox = (buf, x, y, z0, z1, u, len, depth) => boxFaces(buf, buf, buf, buf, x, y, u, len, depth, z0, z1, null);
@@ -857,9 +863,9 @@ export function buildHouse(model, opts = {}) {
         }
       }
       const glassLeaf = ext && o.glass !== false, wood = ext || o.kind === "pivot2";
-      const info = `${o.tag ? o.tag + " · " : ""}${ext ? (glassLeaf ? "Exterior steel-framed glass door" : "Exterior wood door") : o.kind === "pivot2" ? "Double pivot door · wood" : "Interior door · 8'-0\" solid core, paint grade"}`;
+      const info = `${o.tag ? o.tag + " · " : ""}${ext ? (glassLeaf ? "Exterior door · Weather Shield, black, clear glass (Selections p1, p25)" : "Storage closet / water heater door · 1¾\" flush smooth fiberglass, painted SW 7567 Natural Tan (Selections p1, p26)") : o.kind === "pivot2" ? "Double pivot door · wood" : "Interior door · 8'-0\" solid core, paint grade"}`;
       for (const [hp, dirU] of hinges) {
-        doors.push(swingLeaf(C, { i: oi, o, hinge: hp, dirU, lw, base, T, swing, mat: wood ? M.door : M.doorPaint, glass: glassLeaf, info, group: ext ? G.openings : G.doors, h: Math.min(head - base, 10) }));
+        doors.push(swingLeaf(C, { i: oi, o, hinge: hp, dirU, lw, base, T, swing, mat: ext && !glassLeaf ? M.doorTan : wood ? M.door : M.doorPaint, glass: glassLeaf, info, group: ext ? G.openings : G.doors, h: Math.min(head - base, 10) }));
       }
       if (ext) Q.extDoors += leaves; else Q.intDoors += 1;
       opInfo.push({ c: o.c, lvl, z: base + 4, info: `${o.tag ? o.tag + " · " : ""}${ext ? "Exterior" : "Interior"} ${o.kind === "pivot2" ? "double pivot " : leaves === 2 ? "double " : ""}door · ${o.w.toFixed(1)}' × 8'-0"` });
@@ -1012,45 +1018,114 @@ export function buildHouse(model, opts = {}) {
       if (sill > gz + 0.5) plateInst.push([cx, cy, sill - 0.0625, o.w, u[0], u[1], 0.46, 0.125]);
       const ox = cx + outN[0] * 0.05, oy = cy + outN[1] * 0.05;
       const pane = (px, py, w, z0, z1) => { const p0 = [px - u[0] * w / 2, py - u[1] * w / 2], p1 = [px + u[0] * w / 2, py + u[1] * w / 2]; glassBuf.quad(P(...p0, z0), P(...p1, z0), P(...p1, z1), P(...p0, z1), [0, 0], [1, 0], [1, 1], [0, 1], V3(outN[0], 0, outN[1])); };
-      if (o.kind === "garage") { // D01: full-view aluminum + frosted glass sectional door, 18'-0" x 8'-0"
-        frameBox(frameBuf, ox, oy, gz, gz + 0.17, u, o.w, 0.2); frameBox(frameBuf, ox, oy, head - 0.17, head, u, o.w, 0.2);
-        for (let k = 1; k < 4; k++) frameBox(frameBuf, ox, oy, gz + (8 * k) / 4 - 0.07, gz + (8 * k) / 4 + 0.07, u, o.w, 0.2);
-        for (let k = 0; k <= 6; k++) frameBox(frameBuf, ox + u[0] * (-o.w / 2 + (k * o.w) / 6), oy + u[1] * (-o.w / 2 + (k * o.w) / 6), gz, head, u, 0.14, 0.2);
-        const p0 = [ox - u[0] * o.w / 2, oy - u[1] * o.w / 2], p1 = [ox + u[0] * o.w / 2, oy + u[1] * o.w / 2];
-        frostBuf.quad(P(...p0, gz), P(...p1, gz), P(...p1, head), P(...p0, head), [0, 0], [1, 0], [1, 1], [0, 1], V3(outN[0], 0, outN[1]));
-        hwKit.putAll(XP.garageDoorHW(HWM, o.w), ox + outN[0] * 0.1, oy + outN[1] * 0.1, gz, outN);
+      if (o.kind === "garage") {
+        // D01 · CHI 3297 full-view aluminum sectional, 18'-0" × 8'-0" (TexDoor order, Selections p26): DARK BRONZE,
+        // ½" FROSTED tempered glass, four 24" sections (1 top, 2 intermediate, 1 bottom), 6 lites across on an 18' door,
+        // double end stiles, wide bottom rail, 1¾" sections; inside: 4 × 3" struts, 3" track on wood jambs, torsion
+        // spring, LiftMaster 98022 wall-mount (jackshaft) opener at the G.D.O. receptacle; black perimeter weather seal.
+        const IN = 1 / 12, W = o.w, D = 1.75 * IN, pc = 0.02; // panel thickness, panel plane just outboard of the wall centre
+        const px = cx + outN[0] * pc, py = cy + outN[1] * pc, at2 = (t, n) => [px + u[0] * t + outN[0] * n, py + u[1] * t + outN[1] * n];
+        const endS = 4.5 * IN, midS = 2.5 * IN, lites = 6, liteW = (W - 2 * endS - (lites - 1) * midS) / lites;
+        for (const sg of [-1, 1]) frameBox(garAluBuf, ...at2(sg * (W / 2 - endS / 2), 0), gz, head, u, endS, D); // double end stiles
+        for (let k = 1; k < lites; k++) { const t = -W / 2 + endS + k * liteW + (k - 0.5) * midS; frameBox(garAluBuf, ...at2(t, 0), gz, head, u, midS, D); }
+        for (let k = 0; k < 4; k++) { // rails: each section has its own top and bottom rail; the joint between sections is a dark line
+          const z0 = gz + 2 * k, z1 = z0 + 2, rb = k === 0 ? 5.5 * IN : 2.25 * IN, rt = k === 3 ? 2.75 * IN : 2.25 * IN;
+          frameBox(garAluBuf, px, py, z0, z0 + rb, u, W - 2 * endS, D); frameBox(garAluBuf, px, py, z1 - rt, z1, u, W - 2 * endS, D);
+          if (k) frameBox(garJointBuf, ...at2(0, 0.004), z0 - 0.012, z0 + 0.012, u, W - 0.02, D); // section joint (tongue & groove meeting rails)
+          // inside: one 3" aluminum strut per section (4-3" struts)
+          frameBox(galvBuf, ...at2(0, -D / 2 - 0.06), z1 - rt - 0.32, z1 - rt - 0.07, u, W - 0.7, 0.12);
+        }
+        { const t0 = -W / 2 + endS, t1 = W / 2 - endS, q0 = at2(t0, 0), q1 = at2(t1, 0); // frosted glass, UVs in feet along the door
+          frostBuf.quad(P(...q0, gz), P(...q1, gz), P(...q1, head), P(...q0, head), [t0, gz], [t1, gz], [t1, head], [t0, head], V3(outN[0], 0, outN[1])); }
+        // perimeter weather seal (PWS, black) on the jambs and head, outside the door face
+        for (const sg of [-1, 1]) frameBox(garJointBuf, ...at2(sg * (W / 2 - 0.03), D / 2 + 0.03), gz, head, u, 0.07, 0.06);
+        frameBox(garJointBuf, ...at2(0, D / 2 + 0.03), head - 0.07, head, u, W, 0.06);
+        hwKit.putAll(XP.garageDoorHW(HWM, W), ...at2(0, D / 2), gz, outN);
+        // inside: 3" vertical tracks with flag brackets, horizontal tracks to the ceiling hangers (punched angle), torsion tube + springs
+        const inN = [-outN[0], -outN[1]], tz = head + 0.55, trackOff = D / 2 + 0.12, run = 9.6;
+        for (const sg of [-1, 1]) {
+          const t = sg * (W / 2 - 0.12);
+          frameBox(galvBuf, ...at2(t, -trackOff), gz + 0.05, tz, u, 0.06, 0.25);
+          frameBox(galvBuf, ...at2(sg * (W / 2 + 0.08), -trackOff), gz + 0.3, tz, u, 0.22, 0.04); // jamb bracket angle
+          const h0 = at2(t, -trackOff - run / 2);
+          boxFaces(galvBuf, galvBuf, galvBuf, galvBuf, h0[0], h0[1], inN, run, 0.06, tz - 0.25, tz, null);
+          const hA = at2(t, -trackOff - run + 0.1);
+          boxFaces(garJointBuf, garJointBuf, garJointBuf, garJointBuf, hA[0], hA[1], u, 0.12, 0.12, tz, Math.min(GT, PLATE) - 0.05, null); // punched angle hanger
+          frameBox(garJointBuf, ...at2(t, -trackOff), gz + 0.4, gz + 0.62, u, 0.18, 0.2); // safety-reversing photo-eye
+        }
+        const ts = at2(0, -0.34);
+        frameBox(galvBuf, ts[0], ts[1], tz + 0.32, tz + 0.42, u, W + 0.4, 0.1); // 1" torsion tube
+        for (const sg of [-1, 1]) frameBox(garJointBuf, ...at2(sg * 1.6, -0.34), tz + 0.25, tz + 0.49, u, 2.6, 0.24); // torsion springs
+        for (const sg of [-1, 0, 1]) frameBox(galvBuf, ...at2(sg * (W / 2 + 0.05) || 0, -0.2), tz + 0.15, tz + 0.6, u, 0.4, 0.04); // bearing plates
+        // LiftMaster 98022: wall-mount opener on the torsion tube at the high-Y end of each door (G.D.O. receptacle, sheet 7)
+        { const tO = W / 2 + 0.58, b0 = at2(tO, -T / 2 - 0.3);
+          frameBox(openerBuf, b0[0], b0[1], tz - 0.45, tz + 0.62, u, 0.74, 0.55); // body (black housing)
+          frameBox(garAluBuf, ...at2(tO, -T / 2 - 0.58), tz - 0.32, tz + 0.5, u, 0.6, 0.02); // front cover panel
+          frameBox(garJointBuf, ...at2(tO, -T / 2 - 0.6), tz - 0.24, tz - 0.16, u, 0.08, 0.03); // camera / LED window
+          frameBox(galvBuf, ...at2(W / 2 + 0.2, -0.34), tz + 0.32, tz + 0.42, u, 0.45, 0.1); } // tube into the opener
         Q.garageDoors++;
-        opInfo.push({ c: o.c, lvl: 1, z: gz + 4, info: "D01 · Full-view aluminum/glass sectional garage door · 18'-0\" × 8'-0\" (sheet 4)" });
-      } else if (o.kind === "door") { // D02: 3'-0" x 8'-0" half-lite door
-        const dw = Math.min(o.w, 3.0), W = doorBufs.wood, at = (d) => [ox + u[0] * d, oy + u[1] * d];
-        for (const sg of [-1, 1]) frameBox(frameBuf, ...at(sg * (o.w / 2 - 0.09)), gz, head, u, 0.18, 0.3); // jambs
-        frameBox(frameBuf, ox, oy, head - 0.18, head, u, o.w, 0.3); // head jamb
-        const top = head - 0.18, lite0 = gz + 4.1, lite1 = top - 0.4, st = 0.35; // slab: lower panel, top rail, stiles
-        boxFaces(W, W, W, W, ox, oy, u, dw - 0.1, 0.15, gz, lite0, null);
-        boxFaces(W, W, W, W, ox, oy, u, dw - 0.1, 0.15, lite1, top, null);
-        for (const sg of [-1, 1]) boxFaces(W, W, W, W, ...at(sg * ((dw - 0.1) / 2 - st / 2)), u, st, 0.15, lite0, lite1, null);
-        frameBox(frameBuf, ox, oy, lite0, lite1, u, dw - 0.1 - 2 * st, 0.06); // the dark garage seen through the lite
-        pane(ox + outN[0] * 0.08, oy + outN[1] * 0.08, dw - 0.1 - 2 * st, lite0, lite1);
-        { const hx = ox + u[0] * (dw / 2 - 0.3) + outN[0] * 0.075, hy = oy + u[1] * (dw / 2 - 0.3) + outN[1] * 0.075; hwKit.putAll(XP.leverSetParts(HWM, -1), hx, hy, gz + 3.0, outN); } // lever + deadbolt, latch side
+        opInfo.push({ c: o.c, lvl: 1, z: gz + 4, info: "D01 · CHI 3297 Full View Aluminum sectional door · 18'-0\" × 8'-0\" · Dark Bronze, ½\" frosted tempered glass, 4 × 24\" sections, 6 lites across · LiftMaster 98022 wall-mount opener (Selections p26; sheets 4, 7)" });
+      } else if (o.kind === "door") {
+        // D02 · garage man door, 3080 LHOO (Selections p26): 1¾" fiberglass, ½ LITE OVER 2-PANEL, painted black, clear
+        // glass, 4⅝" FrameSaver jambs with brickmould, double bore (lever + deadbolt), bronze weatherstrip + threshold,
+        // Emtek flat black square-corner hinges (out-swing: the hinges show outside; hinge on the low-Y end, sheet 7).
+        const IN = 1 / 12, dw = Math.min(o.w, 3.0), th = 1.75 * IN, at = (d, n = 0) => [ox + u[0] * d + outN[0] * n, oy + u[1] * d + outN[1] * n];
+        for (const sg of [-1, 1]) frameBox(fgBuf, ...at(sg * (o.w / 2 - 0.09)), gz, head, u, 0.18, 0.38); // jambs
+        frameBox(fgBuf, ox, oy, head - 0.18, head, u, o.w, 0.38); // head jamb
+        for (const sg of [-1, 1]) frameBox(fgBuf, ...at(sg * (o.w / 2 + 0.06), 0.16), gz, head + 0.2, u, 0.2, 0.1); // brickmould
+        frameBox(fgBuf, ...at(0, 0.16), head, head + 0.2, u, o.w + 0.52, 0.1);
+        frameBox(garAluBuf, ...at(0, 0.02), gz, gz + 0.06, u, o.w, 0.42); // bronze threshold
+        const top = head - 0.18, sw = dw - 0.12, st = 4.75 * IN, ltB = gz + 4.0, ltT = top - 5 * IN, lr = gz + 3.25, br = gz + 0.85;
+        const slab = (t, w, z0, z1, dd = th) => frameBox(fgBuf, ...at(t, 0.12), z0, z1, u, w, dd);
+        for (const sg of [-1, 1]) slab(sg * (sw / 2 - st / 2), st, gz + 0.06, top); // stiles
+        slab(0, sw - 2 * st, ltT, top); slab(0, sw - 2 * st, lr, ltB); slab(0, sw - 2 * st, gz + 0.06, br); // top, lock, bottom rails
+        slab(0, st, br, lr); // centre mullion between the two panels
+        const pw = (sw - 3 * st) / 2;
+        for (const sg of [-1, 1]) { const t = sg * (st / 2 + pw / 2); slab(t, pw, br, lr, th * 0.6); slab(t, pw - 3 * IN, br + 1.5 * IN, lr - 1.5 * IN, th * 0.85); } // raised panels
+        // the ½ lite: clear tempered insulated glass in a black lite frame
+        frameBox(fgBuf, ...at(0, 0.12), ltB, ltB + 0.08, u, sw - 2 * st, th * 1.15); frameBox(fgBuf, ...at(0, 0.12), ltT - 0.08, ltT, u, sw - 2 * st, th * 1.15);
+        for (const sg of [-1, 1]) frameBox(fgBuf, ...at(sg * ((sw - 2 * st) / 2 - 0.04), 0.12), ltB, ltT, u, 0.08, th * 1.15);
+        { const g0 = at(-(sw - 2 * st) / 2 + 0.05, 0.12), g1 = at((sw - 2 * st) / 2 - 0.05, 0.12); glassBuf.quad(P(...g0, ltB + 0.05), P(...g1, ltB + 0.05), P(...g1, ltT - 0.05), P(...g0, ltT - 0.05), [0, 0], [1, 0], [1, 1], [0, 1], V3(outN[0], 0, outN[1])); }
+        for (const zh of [gz + 0.8, gz + 3.9, top - 0.95]) { const hp = at(-sw / 2 - 0.02, 0.2); frameBox(hingeBuf, hp[0], hp[1], zh - 0.17, zh + 0.17, u, 0.12, 0.05); frameBox(hingeBuf, ...at(-sw / 2 - 0.03, 0.235), zh - 0.17, zh + 0.17, u, 0.05, 0.05); } // Emtek hinges + knuckle
+        { const hx = ox + u[0] * (dw / 2 - 0.3) + outN[0] * 0.21, hy = oy + u[1] * (dw / 2 - 0.3) + outN[1] * 0.21; hwKit.putAll(XP.leverSetParts(HWM, -1), hx, hy, gz + 3.0, outN); } // lever + deadbolt, latch side
         Q.extDoors++;
-        opInfo.push({ c: o.c, lvl: 1, z: gz + 4, info: "D02 · Garage man door · 3'-0\" × 8'-0\" half-lite (sheet 4)" });
-      } else { // windows: west 3'-0" x 4'-0" FG/DL @ 8'-0", south 3 × 3'-0" x 5'-0" mulled @ 9'-8"
-        const n = o.panes || 1, H = head - sill;
-        frameBox(frameBuf, ox, oy, sill, sill + 0.15, u, o.w, 0.2); frameBox(frameBuf, ox, oy, head - 0.15, head, u, o.w, 0.2);
-        for (let k = 0; k <= n; k++) frameBox(frameBuf, ox + u[0] * (-o.w / 2 + (k * o.w) / n), oy + u[1] * (-o.w / 2 + (k * o.w) / n), sill, head, u, 0.15, 0.2);
-        if (o.sdl) frameBox(frameBuf, ox, oy, sill + H * 0.5 - 0.05, sill + H * 0.5 + 0.05, u, o.w, 0.16);
-        pane(ox, oy, o.w - 0.2, sill + 0.15, head - 0.15);
+        opInfo.push({ c: o.c, lvl: 1, z: gz + 4, info: "D02 · Garage man door · 3'-0\" × 8'-0\" LH out-swing · ½-lite over 2-panel fiberglass, black, clear glass · Emtek flat black hinges (Selections p26; sheet 4)" });
+      } else {
+        // Weather Shield Signature Series casement STATIONARY units, black anodized outside, pine inside (Selections p24):
+        // west wall 3 × 35½" × 47½"; front gable 106⅝" × 59½" stationary / stationary / stationary (three units mulled).
+        // Each unit: 2" frame + 2¼" sash set back ½". Sheet 7 draws a mid-height bar in each lite: kept as a slim SDL
+        // (the selection is silent on grilles; drop `sdl` in model.json if the order has none).
+        const n = o.panes || 1, H = head - sill, uw = o.w / n, fr = 2 / 12, sa = 2.25 / 12;
+        for (let k = 0; k < n; k++) {
+          const t = -o.w / 2 + (k + 0.5) * uw, x = ox + u[0] * t, y = oy + u[1] * t;
+          frameBox(frameBuf, x, y, sill, sill + fr, u, uw, 0.22); frameBox(frameBuf, x, y, head - fr, head, u, uw, 0.22);
+          for (const sg of [-1, 1]) frameBox(frameBuf, x + u[0] * sg * (uw / 2 - fr / 2), y + u[1] * sg * (uw / 2 - fr / 2), sill, head, u, fr, 0.22);
+          const sx = x - outN[0] * 0.04, sy = y - outN[1] * 0.04, iw = uw - 2 * fr; // sash, set back
+          frameBox(frameBuf, sx, sy, sill + fr, sill + fr + sa, u, iw, 0.18); frameBox(frameBuf, sx, sy, head - fr - sa, head - fr, u, iw, 0.18);
+          for (const sg of [-1, 1]) frameBox(frameBuf, sx + u[0] * sg * (iw / 2 - sa / 2), sy + u[1] * sg * (iw / 2 - sa / 2), sill + fr, head - fr, u, sa, 0.18);
+          if (o.sdl) frameBox(frameBuf, sx, sy, sill + H * 0.5 - 0.04, sill + H * 0.5 + 0.04, u, iw, 0.2);
+        }
+        pane(ox - outN[0] * 0.04, oy - outN[1] * 0.04, o.w - 0.2, sill + 0.15, head - 0.15);
+        { // sill under the unit: cast stone in the stone walls, a black sill nosing in the siding bay (sheet 7)
+          const sid = horiz && outN[1] > 0, ven = sid ? VEN_SIDING : VEN_STONE, d = T / 2 + ven + 0.16, sc = [cx + outN[0] * (d / 2), cy + outN[1] * (d / 2)];
+          boxFaces(sid ? frameBuf : B.castS, sid ? frameBuf : B.castS, null, sid ? frameBuf : B.castS, sc[0], sc[1], u, o.w + (sid ? 0.1 : 0.5), d, sill - (sid ? 0.1 : 0.25), sill, outN, true, sid ? frameBuf : B.castS); }
         Q.windows++; Q.windowUnits += n; Q.windowSF += o.w * H;
-        opInfo.push({ c: o.c, lvl: 1, z: (sill + head) / 2, info: `Garage window · ${n > 1 ? n + " × " : ""}3'-0" × ${H.toFixed(0)}'-0" fixed, divided lite · head ${(o.head).toFixed(2).replace(/\.?0+$/, "")}' (sheet 4)` });
+        opInfo.push({ c: o.c, lvl: 1, z: (sill + head) / 2, info: `Garage window · Weather Shield Signature Series casement ${n > 1 ? "stationary / stationary / stationary, 106⅝\" × 59½\"" : "stationary, 35½\" × 47½\""} · black anodized ext., pine int. · head ${(o.head).toFixed(2).replace(/\.?0+$/, "")}' (Selections p24; sheets 4, 7)` });
       }
     }
+    // LiftMaster 878MAX wireless keypad on the stone pier between the two doors (Selections p26), 5'-0" a.f.f.
+    { const gd = model.garage.openings.filter((o) => o.kind === "garage").sort((a, b) => a.c[1] - b.c[1]);
+      if (gd.length === 2) { const ky = (gd[0].c[1] + gd[0].w / 2 + gd[1].c[1] - gd[1].w / 2) / 2, kx = GB[2] + VEN_STONE + 0.05;
+        boxFaces(fgBuf, fgBuf, fgBuf, fgBuf, kx, ky, [0, 1], 0.27, 0.1, gz + 4.6, gz + 5.05, null);
+        boxFaces(garJointBuf, garJointBuf, garJointBuf, garJointBuf, kx + 0.055, ky, [0, 1], 0.2, 0.02, gz + 4.68, gz + 4.98, null); } }
     hwKit.meshes(pick, "Door hardware · satin black", G.openings);
     // garage slab
     const gs = new Buf();
     gs.quad(P(GB[0], GB[1], gz), P(GB[2], GB[1], gz), P(GB[2], GB[3], gz), P(GB[0], GB[3], gz), [GB[0], GB[1]], [GB[2], GB[1]], [GB[2], GB[3]], [GB[0], GB[3]], V3(0, 1, 0));
     addMesh(G.foundation, gs.geo(), M.slab, "Garage slab-on-grade · 1,148 SF");
-    const ge = new Buf(); ge.quad(P(GB[0] + 0.5, GB[1] + 0.5, gz + 0.02), P(GB[2] - 0.5, GB[1] + 0.5, gz + 0.02), P(GB[2] - 0.5, GB[3] - 0.5, gz + 0.02), P(GB[0] + 0.5, GB[3] - 0.5, gz + 0.02), [0, 0], [1, 0], [1, 1], [0, 1], V3(0, 1, 0));
-    addMesh(G.interior, ge.geo(), M.epoxy, "Garage · epoxy floor · 10'-0\" clg");
+    const ge = new Buf(); { const x0 = GB[0] + 0.17, y0 = GB[1] + 0.17, x1 = GB[2] - 0.17, y1 = GB[3] - 0.17; // wall to wall (inside faces)
+      ge.quad(P(x0, y0, gz + 0.02), P(x1, y0, gz + 0.02), P(x1, y1, gz + 0.02), P(x0, y1, gz + 0.02), [x0, y0], [x1, y0], [x1, y1], [x0, y1], V3(0, 1, 0)); }
+    addMesh(G.interior, ge.geo(), M.epoxy, "Garage floor · \"White Granite\" (Selections p1) · shown as a white-granite flake coating with satin clear coat (system not specified) · 10'-0\" clg");
     const gc = new Buf(), cz = Math.min(GT, gz + 10.0) - 0.05; // 10'-0" flat gypsum ceiling at the plate (sheets 4, 7)
     gc.quad(P(GB[0] + 0.25, GB[1] + 0.25, cz), P(GB[2] - 0.25, GB[1] + 0.25, cz), P(GB[2] - 0.25, GB[3] - 0.25, cz), P(GB[0] + 0.25, GB[3] - 0.25, cz), [0, 0], [1, 0], [1, 1], [0, 1], V3(0, -1, 0));
     addMesh(G.drywall, gc.geo(), M.ceil, "Garage ceiling · gypsum board, 10'-0\" (sheets 4, 7)", { cast: false });
@@ -1058,8 +1133,8 @@ export function buildHouse(model, opts = {}) {
     Q.slabSF += (GB[2] - GB[0]) * (GB[3] - GB[1]);
   }
 
-  addMesh(G.exterior, B.stone.geo(), M.stone, "Stone veneer · chopped Texas limestone (≈78% of exterior per sheet 5)");
-  addMesh(G.exterior, B.siding.geo(), M.siding, "Vertical wood siding · cedar tone (≈22% of exterior)");
+  addMesh(G.exterior, B.stone.geo(), M.stone, "Stone veneer · White Limestone, 2/4/6 coursing (2s in a straight line every 3rd row), flush mortar to match (Selections p1-2)");
+  addMesh(G.exterior, B.siding.geo(), M.siding, "Vertical wood siding · CMG Crestmoor (Selections p1)");
   addMesh(G.sheathing, B.wrap.geo(), M.wrap, "Sheathing + weather barrier (WRB) · sheet 10 details 05/06");
   addMesh(G.insulation, B.batt.geo(), M.batt, "Wall insulation · glass fiber batts per IECC Table R402.1.3 (sheet 10 wall sections)", { cast: false });
   const dry = addMesh(G.drywall, B.dry.geo(), M.drywall, "Gypsum board · ½\" (level 4/5 finish)");
@@ -1068,7 +1143,13 @@ export function buildHouse(model, opts = {}) {
   void dry;
   addMesh(G.openings, frameBuf.geo(), M.frame, "Black aluminum frames · steel-look windows & storefront (sheet 1 schedules)");
   const gl = addMesh(G.openings, glassBuf.geo(), M.glass, null, { cast: false }); if (gl) gl.renderOrder = 5;
-  addMesh(G.openings, frostBuf.geo(), M.frost, "Full-view aluminum/glass sectional garage doors · 18'-0\" × 8'-0\" (D01 × 2)");
+  addMesh(G.openings, frostBuf.geo(), M.frost, "CHI 3297 full-view garage doors · ½\" frosted tempered glass · 18'-0\" × 8'-0\" (D01 × 2, Selections p26)");
+  addMesh(G.openings, garAluBuf.geo(), M.garAlu, "CHI 3297 full-view aluminum sections · Dark Bronze (D01, Selections p26)");
+  addMesh(G.openings, garJointBuf.geo(), M.garJoint, "Garage door section joints, perimeter weather seal, track hangers (black)");
+  addMesh(G.openings, galvBuf.geo(), M.galv, "Garage door hardware · 3\" track, 3\" aluminum struts, torsion tube");
+  addMesh(G.openings, openerBuf.geo(), M.fgBlack, "LiftMaster 98022 wall-mount garage door opener (Selections p26)");
+  addMesh(G.openings, fgBuf.geo(), M.fgBlack, "D02 · ½-lite over 2-panel fiberglass door, black, FrameSaver jambs + brickmould (Selections p26)");
+  addMesh(G.openings, hingeBuf.geo(), M.lantern, "Emtek flat black square-corner hinges");
   addMesh(G.doors, doorBufs.paint.geo(), M.doorPaint, "Interior doors · 8'-0\" solid core (door schedule, sheet 1)");
   addMesh(G.drywall, trimB.trim.geo(), M.trim, "Door casing · 3½\" flat stock, jamb liners (paint grade)", { cast: false });
   addMesh(G.drywall, trimB.ret.geo(), M.drywall, "Drywall return at window / door jambs", { cast: false });
@@ -1206,7 +1287,8 @@ export function buildHouse(model, opts = {}) {
           Q.roofPlanSF += (r.x1 - r.x0) * (r.y1 - r.y0);
           for (const e of r.ends || []) { // garage gable ends: sit on the 10'-0" plate, in the cladding face, up under the roof
             const ven = e.mat === "siding" ? VEN_SIDING : VEN_STONE;
-            const yy = e.side === "s" ? r.y1 - 1.2 + ven : r.y0 + 1.2 - ven, zb = r.id === "Garage" ? garageTop ?? 10.0 : zW + k * 1.2;
+            const GBe = r.id === "Garage" ? model.garage.bbox : null; // the garage gable sits on its framing line, whatever the rake overhang
+            const yy = e.side === "s" ? (GBe ? GBe[3] : r.y1 - 1.2) + ven : (GBe ? GBe[1] : r.y0 + 1.2) - ven, zb = r.id === "Garage" ? garageTop ?? 10.0 : zW + k * 1.2;
             const d = Math.max(0.5, (r.zr - 0.12 - zb) / k), zt = r.zr - 0.12;
             const nz = V3(0, 0, e.side === "s" ? 1 : -1);
             const bay = r.id === "Garage" && e.side === "s" ? garageBay : null;
@@ -1329,11 +1411,11 @@ export function buildHouse(model, opts = {}) {
         }
       }
     }
-    const roofMeshTile = addMesh(G.roof, tile.geo(), M.tile, "Roof · flat concrete tile, charcoal (sheets 5–7)");
-    const roofMeshMetal = addMesh(G.roof, metal.geo(), M.metal, "Roof · standing-seam metal on low-slope sheds & awning");
+    const roofMeshTile = addMesh(G.roof, tile.geo(), M.tile, "Roof · Eagle Roofing Bel Air flat concrete tile, 4591 Dark Gray Range (Selections p1-2; sheets 5–7)");
+    const roofMeshMetal = addMesh(G.roof, metal.geo(), M.metal, "Roof · United standing-seam metal, Dark Bronze, on low-slope sheds & awning (Selections p1-2)");
     G.roof.userData.finishMeshes = [roofMeshTile, roofMeshMetal].filter(Boolean);
     addMesh(G.roof, ridge.geo(), M.fascia, "Ridge cap");
-    addMesh(G.roof, fascia.geo(), M.fascia, "Fascia · painted charcoal");
+    addMesh(G.roof, fascia.geo(), M.fascia, "Fascia · painted Sherwin-Williams Iron Ore SW 7069 (Selections p1-2)");
     { // 6" K-style gutters on every open eave, 3"x4" downspouts back to the wall and down to grade (or the roof below)
       const MT = XP.prodMats(M), gk = new XP.Kit(), extW = walls.filter((w) => w.ext && !w.post && w.n);
       for (const e of eaves) {
@@ -1367,8 +1449,8 @@ export function buildHouse(model, opts = {}) {
       }
       gk.meshes(pick, "Gutter & downspout · aluminum", G.roof);
     }
-    addMesh(G.roof, soffit.geo(), M.ceil, "Soffit / attic side of roof deck", { cast: false });
-    addMesh(G.roof, soffitW.geo(), M.soffitWood, "Wood T&G ceiling at covered patio / carport");
+    addMesh(G.roof, soffit.geo(), M.soffit, "Soffit · painted Sherwin-Williams Iron Ore SW 7069 (Selections p1-2)", { cast: false });
+    addMesh(G.roof, soffitW.geo(), M.soffitWood, "Wood T&G ceiling at covered porch / patio / carport · Almond Charcoal stain (Selections p1)");
     void foam; // the plans call for a vented attic (cover note 7): no roof-deck insulation is drawn
     // rafters: a rafter of a roof piece stops at the valley where that piece runs under another roof
     {
@@ -1467,7 +1549,7 @@ export function buildHouse(model, opts = {}) {
   }
   // garage gable ends were pushed into B2 above via closure (declared before use at runtime)
   addMesh(G.exterior, B2.stone.geo(), M.stone, "Stone chimney / gable veneer");
-  addMesh(G.exterior, B2.siding.geo(), M.siding, "Vertical wood siding · garage gable");
+  addMesh(G.exterior, B2.siding.geo(), M.siding, "Vertical wood siding · CMG Crestmoor · garage gable (Selections p1; sheet 7)");
 
   /* ---- foundation ---- */
   const slabPolys = (model.site.slab || []).filter((p) => polyArea(p) > 100);
@@ -1686,7 +1768,7 @@ export function buildHouse(model, opts = {}) {
         const pg = roofs.find((r) => r.id === "Primary gable");
         if (pg) boxFaces(ob, ob, ob, ob, pg.ridge, pg.y0 + 1.0 - 0.3, [1, 0], 0.55, 0.5, 12.0, pg.zr - 0.17 - 0.55 - 0.05, null);
       }
-      const om = addMesh(G.exterior, oc.geo(), M.ceilWood, "Covered patio · wood T&G ceiling, 12'-0\" Patio 2 / 11'-0\" Patio 1 (sheet 9, Sections A, C)", { cast: false });
+      const om = addMesh(G.exterior, oc.geo(), M.soffitWood, "Covered patio · wood T&G ceiling, Almond Charcoal stain (Selections p1), 12'-0\" Patio 2 / 11'-0\" Patio 1 (sheet 9, Sections A, C)", { cast: false });
       addMesh(G.exterior, ob.geo(), M.beam, "Covered patio · wood beam + fascia band to the roof (Section A)");
       addMesh(G.exterior, osd.geo(), M.siding, "Patio 1 gable ends · vertical wood siding");
       void om;

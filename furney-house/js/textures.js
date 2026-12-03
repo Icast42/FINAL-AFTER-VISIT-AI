@@ -102,14 +102,14 @@ function wrap9(W, H, fn) { for (const dy of [-H, 0, H]) for (const dx of [-W, 0,
 // pillowed faces with chopped facets, recessed mortar. One tile is `ft` feet square.
 function masonry({ seed = 7, ft = 10, res = 2048, hres = 1024, courses = [3.5, 5, 5, 7, 7, 9, 11], len = [9, 34], tall = 0.12,
   tones = ["#e2d8c4", "#dcd1bb", "#d5c8ae", "#e8e0cf", "#cfc1a5", "#ddd3c0", "#c9bb9f", "#d9d2c6", "#c4b89f", "#e5dccb"],
-  mortar = "#c8bea9", joint = 0.42, gapDark = 0, nk = 3.2, rough = 0.9 } = {}) {
+  mortar = "#c8bea9", joint = 0.42, gapDark = 0, nk = 3.2, rough = 0.9, layout = null, flush = false, pillow = 1 } = {}) {
   const W = RES(res), HW = RES(hres), rnd = rng(seed);
   // layout in inches on an (ft*12)² torus
   const S = ft * 12, rows = [];
   let y = 0;
-  while (y < S - 2.5) { let h = courses[Math.floor(rnd() * courses.length)]; if (S - (y + h) < 3) h = S - y; rows.push([y, h]); y += h; }
-  if (y < S) rows[rows.length - 1][1] += S - y;
-  const stones = [], taken = rows.map(() => []);
+  if (!layout) while (y < S - 2.5) { let h = courses[Math.floor(rnd() * courses.length)]; if (S - (y + h) < 3) h = S - y; rows.push([y, h]); y += h; }
+  if (!layout && y < S) rows[rows.length - 1][1] += S - y;
+  const stones = layout ? layout(S, rnd, tones) : [], taken = rows.map(() => []);
   const occ = (k, a, b) => taken[k].some(([p, q]) => a < q && b > p);
   rows.forEach(([ry, rh], k) => {
     let x0 = rnd() * S, x = 0;
@@ -148,7 +148,8 @@ function masonry({ seed = 7, ft = 10, res = 2048, hres = 1024, courses = [3.5, 5
       for (let q = 0; q < k; q++) { const a = a0 + (q / k) * 6.28 + r2() * 0.6, rr = R * (0.6 + r2() * 0.5); q ? x.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * 0.6) : x.moveTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * 0.6); }
       x.closePath();
       const v = r2();
-      x.fillStyle = colour ? (v < 0.5 ? `rgba(70,55,35,${0.03 + r2() * 0.05})` : `rgba(255,252,240,${0.04 + r2() * 0.07})`) : (v < 0.5 ? `rgba(0,0,0,${0.08 + r2() * 0.1})` : `rgba(255,255,255,${0.08 + r2() * 0.1})`);
+      const ka = colour && flush ? 0.45 : 1;
+      x.fillStyle = colour ? (v < 0.5 ? `rgba(70,55,35,${(0.03 + r2() * 0.05) * ka})` : `rgba(255,252,240,${(0.04 + r2() * 0.07) * ka})`) : (v < 0.5 ? `rgba(0,0,0,${0.08 + r2() * 0.1})` : `rgba(255,255,255,${0.08 + r2() * 0.1})`);
       x.fill();
     }
   };
@@ -186,7 +187,7 @@ function masonry({ seed = 7, ft = 10, res = 2048, hres = 1024, courses = [3.5, 5
     });
   }
   // pillow the faces: blur the height so the arrises roll off into the joint
-  const [bc, bx2] = canvas(HW, HW); bx2.filter = `blur(${Math.max(1, ppiH * 0.45).toFixed(1)}px)`;
+  const [bc, bx2] = canvas(HW, HW); bx2.filter = `blur(${Math.max(1, ppiH * 0.45 * pillow).toFixed(1)}px)`;
   for (const dy of [-HW, 0, HW]) for (const dx of [-HW, 0, HW]) bx2.drawImage(hc, dx, dy);
   const Hb = readF(bx2, HW, HW), Hs = readF(hx, HW, HW), Mk = readF(mx, HW, HW);
   const n1 = field(seed + 1, 256, 6, 4), n2 = field(seed + 2, 256, 6, 8);
@@ -195,9 +196,10 @@ function masonry({ seed = 7, ft = 10, res = 2048, hres = 1024, courses = [3.5, 5
   for (let r = 0; r < HW; r++) for (let q = 0; q < HW; q++) {
     const i = r * HW + q, m = Mk[i];
     const rn = samp(n2, q * kf * 4, r * kf * 4), mid = samp(n1, q * kf * 2, r * kf * 2);
-    const hh = m > 0.5 ? 0.35 + Math.min(Hb[i], Hs[i]) * 0.55 + (rn - 0.5) * 0.22 + (mid - 0.5) * 0.12 : 0.08 + (rn - 0.5) * 0.06;
+    // flush joint: the mortar is struck off level with the stone faces (only the chopped arrises dip into it)
+    const hh = m > 0.5 ? 0.35 + Math.min(Hb[i], Hs[i]) * 0.55 + (rn - 0.5) * 0.22 + (mid - 0.5) * 0.12 : (flush ? 0.4 : 0.08) + (rn - 0.5) * 0.06;
     Hgt[i] = hh;
-    AO[i] = m > 0.5 ? 0.78 + 0.22 * clamp01((Hb[i] - 0.25) * 2.2) : 0.45 + gapDark * -0.2;
+    AO[i] = m > 0.5 ? (flush ? 0.88 : 0.78) + (flush ? 0.12 : 0.22) * clamp01((Hb[i] - 0.25) * 2.2) : flush ? 0.86 : 0.45 + gapDark * -0.2;
     Rg[i] = m > 0.5 ? 0.86 + (mid - 0.5) * 0.1 + (rn - 0.5) * 0.06 : 0.97;
   }
   // colour detail pass: speckle, mid-scale mottling, joint shading (scaled from the height grid)
@@ -208,11 +210,11 @@ function masonry({ seed = 7, ft = 10, res = 2048, hres = 1024, courses = [3.5, 5
       const o = (r * W + q) * 4, ih = rh * HW + Math.min(HW - 1, (q * kh) | 0);
       const sp = samp(n3, q * kc * 8, r * kc * 8), mo = samp(n1, q * kc * 2, r * kc * 2);
       const stone = Mk[ih] > 0.5;
-      let f = stone ? 0.9 + (sp - 0.5) * 0.16 + (mo - 0.5) * 0.14 : 0.97 + (sp - 0.5) * 0.12;
-      if (stone) f *= 0.86 + 0.14 * clamp01((Hb[ih] - 0.2) * 2.5); // edges roll into shadow
-      else f *= 0.92 - gapDark;
+      let f = stone ? 0.9 + (sp - 0.5) * (flush ? 0.1 : 0.16) + (mo - 0.5) * (flush ? 0.08 : 0.14) : (flush ? 0.9 : 0.97) + (sp - 0.5) * 0.12;
+      if (stone) f *= (flush ? 0.93 : 0.86) + (flush ? 0.07 : 0.14) * clamp01((Hb[ih] - 0.2) * 2.5); // edges roll into shadow
+      else f *= flush ? 0.985 : 0.92 - gapDark;
       d[o] = d[o] * f; d[o + 1] = d[o + 1] * f; d[o + 2] = d[o + 2] * f * (stone ? 0.985 : 1);
-      if (stone && sp > 0.82) { d[o] *= 0.86; d[o + 1] *= 0.86; d[o + 2] *= 0.84; } // pits
+      if (stone && sp > (flush ? 0.9 : 0.82)) { d[o] *= 0.86; d[o + 1] *= 0.86; d[o + 2] *= 0.84; } // pits
     }
   }
   cx.putImageData(img, 0, 0);
@@ -220,8 +222,34 @@ function masonry({ seed = 7, ft = 10, res = 2048, hres = 1024, courses = [3.5, 5
   return pack(cc, Hgt, AO, Rg, HW, HW, [ft, ft], nk);
 }
 
-// Chopped Texas limestone veneer, random ashlar with soft cream mortar (house walls, chimneys, interior accent walls).
-export function stoneSet() { return masonry({}); }
+// Owner's final selection (Selections p1-2, mock-up approved 6/15/26): WHITE LIMESTONE, 2/4/6 coursing "with the 2s
+// creating a straight line every 3 rows", mortar to match the stone, flush joint, the smallest joint possible.
+// Layout: a continuous 2" course every 12"; between two of them a 10" band of 4" and 6" courses whose order flips
+// from stone group to stone group (4 over 6 next to 6 over 4), so only the 2" lines run straight across the wall.
+function layout246(S, rnd, tones) {
+  const fill = (minL, maxL, even = false) => { // lengths summing to S
+    const ls = []; let x = 0;
+    while (x < S) { let l = minL + Math.pow(rnd(), 1.15) * (maxL - minL); if (S - (x + l) < minL) l = S - x; ls.push(l); x += l; }
+    if (even && ls.length % 2) { const a = ls.pop(); ls[ls.length - 1] += a; }
+    return ls;
+  };
+  const out = [], put = (x, y, w, h) => out.push({ x, y, w, h, tone: tones[Math.floor(rnd() * tones.length)], v: 0.95 + rnd() * 0.09, seed: Math.floor(rnd() * 1e9) });
+  for (let y = 0; y < S - 0.01; y += 12) {
+    let x = rnd() * S; for (const l of fill(14, 38)) { put(x, y, l, 2); x += l; } // the 2" line
+    let sx = rnd() * S, flip = rnd() < 0.5;
+    for (const sl of fill(18, 54, true)) { // groups: 4 over 6, then 6 over 4, ...
+      const hs = flip ? [6, 4] : [4, 6]; flip = !flip;
+      let yy = y + 2;
+      for (const h of hs) { let xx = sx; const ls = []; let a = 0; while (a < sl) { let l = 9 + rnd() * 22; if (sl - (a + l) < 8) l = sl - a; ls.push(l); a += l; } for (const l of ls) { put(xx, yy, l, h); xx += l; } yy += h; }
+      sx += sl;
+    }
+  }
+  return out;
+}
+export function stoneSet() {
+  return masonry({ seed: 7, ft: 10, layout: layout246, flush: true, joint: 0.3, pillow: 0.7, nk: 2.6, rough: 0.92,
+    tones: ["#ece6da", "#e7e0d0", "#f0ebe1", "#e2dac8", "#eae3d4", "#ded5c2", "#f2eee6", "#e5ddcc", "#e9e4da", "#dcd4c4"], mortar: "#e3dccd" });
+}
 // Dry-stacked limestone blocks for site retaining walls: larger flat-bedded blocks, dark open joints, more tone range.
 export function wallStoneSet() {
   return masonry({ seed: 23, ft: 12, res: 1024, hres: 512, courses: [6, 8, 8, 10, 12, 14], len: [16, 42], tall: 0.06, joint: 0.8, mortar: "#5d5649", gapDark: 0.25,
@@ -334,12 +362,14 @@ export function timberSet() { return plankSet({ base: "#8a6442", board: 12, rows
 export function riftOakSet(base = "#c7a77f", seed = 41) { return plankSet({ base, board: 8, rows: 6, run: 4, len: [4, 4], seed, vary: 0.012, grain: 0.08, rift: 1, knots: 0, gloss: 0.5, res: 1024, nk: 0.6, bevel: 0.0, vertical: true }); }
 // Exterior wood door: vertical planks.
 export function doorWoodSet() { return plankSet({ base: "#9c7049", board: 6, rows: 8, run: 8, len: [8, 8], seed: 17, vary: 0.06, grain: 0.25, rift: 0.6, knots: 0.02, gloss: 0.5, res: 1024, nk: 1.6, vertical: true }); }
-// Vertical cedar-tone siding: 1x8 boards (7¼" face) with ½" reveal grooves, occasional butt joints.
+// Vertical wood siding, CMG CRESTMOOR (owner's final selection, mock-up approved 6/15/26): factory-finished
+// tongue-and-groove boards, ~5¼" face with a tight V reveal, long lengths (few butt joints), an even mid-brown stain
+// where the grain reads but the boards do not jump in tone.
 export function sidingSet() {
-  const s = plankSet({ base: "#a2836a", board: 7.75, rows: 8, run: 12, len: [5, 12], seed: 11, vary: 0.1, grain: 0.28, rift: 0.5, knots: 0.05, gloss: 0.72, res: 1536, nk: 3.5, bevel: 0.9, vertical: true });
-  // deepen the reveal: draw a dark groove along each board edge in the colour map
-  const img = s.map.image, x = img.getContext("2d"), bw = img.width / 8;
-  for (let k = 0; k < 8; k++) { x.fillStyle = "rgba(30,20,12,0.75)"; x.fillRect(Math.round(k * bw) - 2, 0, 4, img.height); }
+  const N = 12, s = plankSet({ base: "#8f705a", board: 5.5, rows: N, run: 12, len: [8, 12], seed: 11, vary: 0.045, grain: 0.18, rift: 0.6, knots: 0.015, gloss: 0.6, res: 1536, nk: 2.8, bevel: 0.7, vertical: true });
+  // the V reveal between boards: a narrow dark line in the colour map
+  const img = s.map.image, x = img.getContext("2d"), bw = img.width / N;
+  for (let k = 0; k < N; k++) { x.fillStyle = "rgba(28,18,10,0.7)"; x.fillRect(Math.round(k * bw) - 1.5, 0, 3, img.height); }
   s.map.needsUpdate = true;
   return s;
 }
@@ -452,32 +482,84 @@ export function concreteSet({ base = "#c4c1ba", ft = 10, seed = 31, joints = tru
 }
 export function concrete(base = "#c4c1ba", ft = [10, 10], seed = 31, joints = true) { return concreteSet({ base, ft: ft[0], seed, joints }).map; }
 
-/* ───────── roofing ───────── */
-// Flat concrete roof tile, charcoal: 13" exposure, 13" wide, staggered; each butt casts a shadow line.
-export function roofTileSet() {
-  const ft = 6.5, W = RES(1024), ppi = W / (ft * 12), ch = 13 * ppi, tw = 13 * ppi, rnd = rng(5), rows = Math.round(W / ch);
-  const n1 = field(5, 256, 6, 4), n2 = field(6, 256, 5, 32), k = 256 / W;
-  const tones = Array.from({ length: rows * 8 }, () => 0.86 + rnd() * 0.24);
+/* ───────── garage ───────── */
+// Satin-etched ("frosted") tempered glass for the CHI 3297 full-view door: a milky, even light gray with a very fine
+// etch grain and faint cloudiness; it diffuses, so nothing behind it reads.
+export function frostSet() {
+  const W = RES(256), n1 = field(91, 256, 5, 4), n2 = field(92, 256, 4, 64), k = 256 / W;
   const [c, x] = canvas(W, W), img = x.createImageData(W, W), d = img.data;
   const Hgt = new Float32Array(W * W), AO = new Float32Array(W * W), Rg = new Float32Array(W * W);
-  for (let r = 0; r < W; r++) {
-    const row = Math.floor(r / ch) % rows, lr = r - Math.floor(r / ch) * ch; // lr: 0 = butt (downslope edge at canvas top → v high = up-slope?)
+  for (let r = 0; r < W; r++) for (let q = 0; q < W; q++) {
+    const a = samp(n1, q * k, r * k), g = samp(n2, q * k, r * k), o = (r * W + q) * 4, i = r * W + q, f = 0.96 + (a - 0.5) * 0.06 + (g - 0.5) * 0.05;
+    d[o] = 196 * f; d[o + 1] = 202 * f; d[o + 2] = 204 * f; d[o + 3] = 255;
+    Hgt[i] = g * 0.25; AO[i] = 1; Rg[i] = 0.32 + (g - 0.5) * 0.08;
+  }
+  x.putImageData(img, 0, 0);
+  return pack(c, Hgt, AO, Rg, W, W, [3, 3], 0.6);
+}
+// Garage floor "WHITE GRANITE" (Selections p1). Read as a broadcast-flake epoxy / polyaspartic system in a white-granite
+// blend (white, light gray, charcoal and black chips over a white base coat) under a satin clear coat; the selection
+// names only the colour, so the system is an interpretation.
+export function flakeFloorSet() {
+  const ft = 3, W = RES(1024), ppi = W / (ft * 12), rnd = rng(77);
+  const [c, x] = canvas(W, W);
+  x.fillStyle = "#e9e8e4"; x.fillRect(0, 0, W, W);
+  const cols = ["#f6f6f3", "#f6f6f3", "#ecebe7", "#d9d8d4", "#c4c3bf", "#a9a8a4", "#8a8986", "#5c5b59", "#2e2e2d", "#1c1c1c", "#d8d2c6"];
+  const wt = [9, 9, 9, 8, 7, 5, 4, 3, 3, 2, 2], tot = wt.reduce((a, b) => a + b, 0);
+  const pickC = () => { let t = rnd() * tot; for (let i = 0; i < cols.length; i++) { t -= wt[i]; if (t <= 0) return cols[i]; } return cols[0]; };
+  const n = Math.round(W * W / (ppi * ppi) * 9); // ~9 chips per square inch (full broadcast)
+  for (let i = 0; i < n; i++) {
+    const cx = rnd() * W, cy = rnd() * W, R = (0.06 + Math.pow(rnd(), 2) * 0.16) * ppi, k = 4 + Math.floor(rnd() * 3), a0 = rnd() * 6.28;
+    x.fillStyle = pickC();
+    wrap9(W, W, (dx, dy) => {
+      if (cx + dx < -R || cx + dx > W + R || cy + dy < -R || cy + dy > W + R) return;
+      x.beginPath(); for (let j = 0; j < k; j++) { const a = a0 + (j / k) * 6.28 + rnd() * 0.5, rr = R * (0.55 + rnd() * 0.6); j ? x.lineTo(cx + dx + Math.cos(a) * rr, cy + dy + Math.sin(a) * rr) : x.moveTo(cx + dx + Math.cos(a) * rr, cy + dy + Math.sin(a) * rr); } x.closePath(); x.fill();
+    });
+  }
+  const HW = RES(256), n1 = field(93, 256, 5, 4), Hgt = new Float32Array(HW * HW), AO = new Float32Array(HW * HW), Rg = new Float32Array(HW * HW);
+  for (let i = 0; i < Hgt.length; i++) { const v = samp(n1, (i % HW) * 256 / HW, Math.floor(i / HW) * 256 / HW); Hgt[i] = v * 0.08; AO[i] = 1; Rg[i] = 0.3 + (v - 0.5) * 0.1; }
+  return pack(c, Hgt, AO, Rg, HW, HW, [ft, ft], 0.5);
+}
+
+/* ───────── roofing ───────── */
+// Eagle Roofing BEL AIR (flat concrete tile), colour 4591 DARK GRAY RANGE (owner's final selection, Selections p1-2):
+// ~16½" × 13" tiles laid at ~13" exposure, ~12⅓" cover width, broken bond (half-lap stagger, as drawn on sheet 7).
+// "Range" = a factory blend: every tile its own charcoal / slate / mid-gray tone, a fine sand-cast surface, a ¾"-1"
+// thick square butt that throws a crisp shadow line on the course below, and hairline side laps.
+export function roofTileSet() {
+  const ftX = 12.33 * 6 / 12, ftY = 13 * 6 / 12; // 6 tiles across × 6 courses per texture tile
+  const W = RES(1024), H = Math.round(W * ftY / ftX), ppi = W / (ftX * 12), ch = H / 6, tw = W / 6, rnd = rng(5);
+  const n1 = field(5, 256, 6, 4), n2 = field(6, 256, 5, 32), n3 = field(8, 256, 4, 64), ku = 256 / W, kv = 256 / H;
+  // blend of the range: charcoal, dark slate, mid gray, a few lighter "flash" pieces
+  const blend = [[62, 64, 67], [57, 59, 62], [70, 72, 74], [66, 67, 69], [54, 56, 59], [76, 77, 79], [60, 61, 63], [68, 68, 69]];
+  const tl = Array.from({ length: 6 * 7 }, () => { const c = blend[Math.floor(rnd() * blend.length)], f = 0.96 + rnd() * 0.08, w = (rnd() - 0.5) * 3; return [c[0] * f + w, c[1] * f + w * 0.5, c[2] * f]; });
+  const [c, x] = canvas(W, H), img = x.createImageData(W, H), d = img.data;
+  const Hgt = new Float32Array(W * H), AO = new Float32Array(W * H), Rg = new Float32Array(W * H);
+  const butt = 0.9 * ppi, shadow = 1.3 * ppi, lap = Math.max(1, 0.12 * ppi);
+  for (let r = 0; r < H; r++) {
+    const row = Math.floor(r / ch), lr = r - row * ch; // canvas top = up-slope (v grows uphill): lr = 0 just under the butt of the course above
     for (let q = 0; q < W; q++) {
-      const off = (row % 2) * tw / 2, tq = Math.floor((q + off) / tw), lq = q + off - tq * tw, t = tones[row * 8 + (tq % 8)];
-      const sp = samp(n2, q * k * 2, r * k * 2), cl = samp(n1, q * k, r * k);
-      const side = Math.min(lq, tw - lq) < 1.2 ? 0.55 : 1;
-      const slope = lr / ch; // thickness ramps toward the butt
-      let f = t * (0.9 + (sp - 0.5) * 0.18 + (cl - 0.5) * 0.1) * side * (0.75 + 0.25 * Math.min(1, slope * 6));
-      const o = (r * W + q) * 4, i = r * W + q; const g = 58 * f;
-      d[o] = g; d[o + 1] = g * 1.02; d[o + 2] = g * 1.08; d[o + 3] = 255;
-      Hgt[i] = (1 - slope) * 0.5 + (side < 1 ? -0.1 : 0) + (sp - 0.5) * 0.03; AO[i] = 0.55 + 0.45 * Math.min(1, slope * 5); Rg[i] = 0.8 + (sp - 0.5) * 0.15;
+      const off = (row % 2) * tw / 2, qq = (q + off) % W, tq = Math.floor(qq / tw), lq = qq - tq * tw, col = tl[row * 7 + tq];
+      const sand = samp(n3, q * ku, r * kv), cl = samp(n1, q * ku, r * kv), sp = samp(n2, q * ku, r * kv);
+      const sideLap = Math.min(lq, tw - lq) < lap; // hairline joint between tiles in a course
+      const inButt = lr > ch - butt; // the thick leading edge at the down-slope end: a lighter face
+      const inShadow = lr < shadow; // shadow the course above throws on this one
+      let f = 0.93 + (sand - 0.5) * 0.16 + (cl - 0.5) * 0.08 + (sp > 0.8 ? -0.05 : 0);
+      if (inButt) f *= 1.1; else if (inShadow) f *= 0.42 + 0.58 * Math.pow(lr / shadow, 0.7);
+      if (sideLap) f *= 0.45;
+      const o = (r * W + q) * 4, i = r * W + q;
+      d[o] = col[0] * f; d[o + 1] = col[1] * f; d[o + 2] = col[2] * f; d[o + 3] = 255;
+      const slope = lr / ch;
+      Hgt[i] = 0.15 + 0.7 * slope + (sideLap ? -0.12 : 0) + (sand - 0.5) * 0.02; // each tile rides up onto the head of the one below: thickest at its butt
+      AO[i] = inShadow ? 0.6 + 0.4 * (lr / shadow) : sideLap ? 0.6 : 1;
+      Rg[i] = 0.78 + (sand - 0.5) * 0.14;
     }
   }
   x.putImageData(img, 0, 0);
-  return pack(c, Hgt, AO, Rg, W, W, [ft, ft], 3);
+  return pack(c, Hgt, AO, Rg, W, H, [ftX, ftY], 3);
 }
 export function tile() { return roofTileSet().map; }
-// Standing-seam metal, dark bronze/charcoal, 16" pans with 1" seams and faint oil-canning.
+// Standing-seam metal, United DARK BRONZE, 16" pans with 1" seams and faint oil-canning.
 export function metalSet() {
   const ft = 8, W = RES(512), ppi = W / (ft * 12), pw = 16 * ppi, n1 = field(3, 256, 6, 4), k = 256 / W;
   const [c, x] = canvas(W, W), img = x.createImageData(W, W), d = img.data;
@@ -485,7 +567,7 @@ export function metalSet() {
   for (let r = 0; r < W; r++) for (let q = 0; q < W; q++) {
     const lq = q % pw, ds = Math.min(lq, pw - lq), seam = ds < ppi * 0.6, cl = samp(n1, q * k * 0.5, r * k * 2);
     const f = (seam ? 1.25 : 1) * (0.94 + (cl - 0.5) * 0.12), o = (r * W + q) * 4, i = r * W + q;
-    d[o] = 46 * f; d[o + 1] = 48 * f; d[o + 2] = 52 * f; d[o + 3] = 255;
+    d[o] = 64 * f; d[o + 1] = 54 * f; d[o + 2] = 44 * f; d[o + 3] = 255; // United Metal DARK BRONZE (Selections p1-2)
     Hgt[i] = seam ? 1 - ds / (ppi * 0.6) * 0.5 : 0.2 + (cl - 0.5) * 0.04; AO[i] = seam ? 1 : 0.92 + 0.08 * Math.min(1, ds / (ppi * 2)); Rg[i] = 0.42 + (cl - 0.5) * 0.12;
   }
   x.putImageData(img, 0, 0);
