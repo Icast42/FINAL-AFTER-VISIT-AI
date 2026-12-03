@@ -8,6 +8,7 @@ import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import * as TX from "./textures.js?v=20";
 import * as LSX from "./landscape.js?v=20";
 import { finishDeviceProducts } from "./devices.js?v=20";
+import * as XP from "./extprod.js?v=20";
 import { makeQueries, buildCasework, buildFixtures, buildBaseboards, trimOpening, swingLeaf, slideLeaf, chooseSwing, buildDevices, buildCeilingFixtures, buildStair, buildGuards, buildClosets, hvacZone } from "./interior.js?v=20";
 
 /* ───────────────────────── helpers ───────────────────────── */
@@ -377,7 +378,7 @@ export function buildHouse(model, opts = {}) {
 
   mark("roofHelpers");
   /* ---- walls ---- */
-  const B = { stone: new Buf(), siding: new Buf(), dry: new Buf(), wrap: new Buf(), batt: new Buf(), cap: new Buf() };
+  const B = { stone: new Buf(), siding: new Buf(), dry: new Buf(), wrap: new Buf(), batt: new Buf(), cap: new Buf(), castS: new Buf() };
   const B2 = { stone: new Buf(), siding: new Buf() };
   const walls = model.walls;
   const wallTop = (w, x, y) => {
@@ -443,6 +444,9 @@ export function buildHouse(model, opts = {}) {
       boxFaces(B.stone, B.stone, B.stone, B.cap, cx, cy, [ux, uy], L, T, base, top, null, false);
       boxFaces(B.stone, null, null, null, cx, cy, [-uy, ux], T, L, base, top, null);
       boxFaces(null, null, B.stone, null, cx, cy, [-uy, ux], T, L, base, top, null);
+      // cast-stone plinth at the foot (water table, 1" proud, eased top) and a cast-stone cap under the beam
+      for (const [z0, z1, pr] of [[base, base + 0.75, 1 / 12], [base + 0.75, base + 0.83, 0.5 / 12], [top - 0.42, top - 0.06, 1 / 12], [top - 0.5, top - 0.42, 0.5 / 12]])
+        boxFaces(B.castS, B.castS, B.castS, B.castS, cx, cy, [ux, uy], L + 2 * pr, T + 2 * pr, z0, z1, null, true, B.castS);
       Q.stoneSF += 2 * (L + T) * (top - base);
       continue;
     }
@@ -506,6 +510,17 @@ export function buildHouse(model, opts = {}) {
     if (w.ext) {
       const buf = w.mat === "siding" ? B.siding : B.stone;
       const before = buf.area; strip(buf, outer, nOut); const sf = buf.area - before;
+      if (w.lvl === 2) { // an upper wall standing on a lower roof: run its cladding down behind that roof (no open slot
+        // under the floor framing where the roof meets the wall); never where a first-floor wall carries it
+        for (let i = 0; i < outer.length - 1; i++) {
+          const p0 = outer[i], p1 = outer[i + 1], mx = (p0[0] + p1[0]) / 2 + no[0] * 0.35, my = (p0[1] + p1[1]) / 2 + no[1] * 0.35;
+          const rz = [p0, p1].map((p) => roofAt(p[0] + no[0] * 0.35, p[1] + no[1] * 0.35, base - 6));
+          if (rz.some((z) => z == null || z > base + 0.3) || abutsWall({ lvl: 1 }, mx - no[0] * 0.6, my - no[1] * 0.6)) continue;
+          const zb = Math.max(base - 3, Math.min(...rz) - 0.5); if (zb >= base - 0.02) continue;
+          const t0 = sA + prof[i][0], t1 = sA + prof[i + 1][0];
+          buf.quad(P(p0[0], p0[1], zb), P(p1[0], p1[1], zb), P(p1[0], p1[1], base), P(p0[0], p0[1], base), [t0, zb], [t1, zb], [t1, base], [t0, base], nOut);
+        }
+      }
       if (w.mat === "siding") Q.sidingSF += sf; else Q.stoneSF += sf;
       strip(B.wrap, outer0, nOut, base, [no[0] * 0.02, no[1] * 0.02]);
       strip(B.batt, inner, nOut, base, [no[0] * 0.25, no[1] * 0.25]);
@@ -561,7 +576,8 @@ export function buildHouse(model, opts = {}) {
         stepClad((p0[0] + q1[0]) / 2, (p0[1] + q1[1]) / 2).quad(P(p0[0], p0[1], p0[2]), P(p1[0], p1[1], p1[2]), P(q1[0], q1[1], q1[2]), P(q0[0], q0[1], q0[2]), [0, p0[2]], [0, p1[2]], [T, q1[2]], [T, q0[2]], V3(ux, 0, uy).multiplyScalar(p1[2] < p0[2] ? 1 : -1));
         continue;
       }
-      B.cap.quad(P(p0[0], p0[1], p0[2]), P(p1[0], p1[1], p1[2]), P(q1[0], q1[1], q1[2]), P(q0[0], q0[1], q0[2]), [p0[0], p0[1]], [p1[0], p1[1]], [q1[0], q1[1]], [q0[0], q0[1]], V3(0, 1, 0));
+      (w.ext ? (w.mat === "siding" ? B.siding : B.stone) : B.cap).quad( // an exterior wall top that shows (a ledge proud of the wall above) is its cladding, not white trim
+        P(p0[0], p0[1], p0[2]), P(p1[0], p1[1], p1[2]), P(q1[0], q1[1], q1[2]), P(q0[0], q0[1], q0[2]), [p0[0], p0[1]], [p1[0], p1[1]], [q1[0], q1[1]], [q0[0], q0[1]], V3(0, 1, 0));
     }
     const endBuf = w.ext ? (w.mat === "siding" ? B.siding : B.stone) : B.cap; // an exposed exterior wall end is a cladding return, not trim
     for (const [pt, qt] of [[outer[0], inner[0]], [outer[outer.length - 1], inner[inner.length - 1]]]) {
@@ -838,28 +854,34 @@ export function buildHouse(model, opts = {}) {
   /* ---- exterior light fixtures that show on the elevations: entry lanterns, eave floods, garage sconces ---- */
   const lanternDevs = G.exterior.userData.lanternDevs = new Set(); // devices drawn here as the finished fixture (buildElectrical keeps them x-ray only)
   {
-    const lan = new Buf(), glow = new Buf();
+    const kit = new XP.Kit();
     const nearestExt = (x, y, lvl) => {
       let best = null;
       for (const w of walls) {
         if (!w.ext || w.post || w.lvl !== lvl || !w.n) continue;
         const [cx, cy, ux, uy, L, T] = w.r;
         const al = (x - cx) * ux + (y - cy) * uy, ac = -(x - cx) * uy + (y - cy) * ux;
-        if (Math.abs(al) > L / 2 + 0.5) continue;
-        const d = Math.abs(ac); if (!best || d < best.d) best = { d, w, px: cx + ux * al, py: cy + uy * al };
+        if (Math.abs(al) > L / 2 + 1.5) continue;
+        const ac2 = Math.max(-L / 2 + 0.45, Math.min(L / 2 - 0.45, al)); // a fixture just past a wall end (a corner) mounts at that end
+        const d = Math.hypot(Math.abs(ac), al - ac2); if (!best || d < best.d) best = { d, w, px: cx + ux * ac2, py: cy + uy * ac2 };
       }
       return best;
     };
-    const lantern = (x, y, z, n, kind) => {
-      const [w, h, dpt] = kind === "flood" ? [0.9, 0.45, 0.6] : [0.55, 1.05, 0.5];
-      const cx = x + n[0] * dpt / 2, cy = y + n[1] * dpt / 2, u = [-n[1], n[0]];
-      boxFaces(lan, lan, lan, lan, cx, cy, u, w, dpt, z - h / 2, z + h / 2, null);
-      if (kind !== "flood") boxFaces(glow, glow, glow, glow, cx, cy, u, w - 0.14, dpt + 0.02, z - h / 2 + 0.12, z + h / 2 - 0.16, null);
-      else boxFaces(glow, glow, glow, glow, cx + n[0] * 0.04, cy + n[1] * 0.04, u, w - 0.2, dpt - 0.04, z - h / 2 - 0.02, z - h / 2 + 0.05, null);
-    };
+    // installed products (js/extprod.js): entry / porch wall lanterns, eave double floods, garage up/down sconces
+    const MT = XP.prodMats(M), PARTS = { ext_light: XP.lanternParts(MT), flood: XP.floodParts(MT), sconce: XP.sconceParts(MT) };
+    const lantern = (x, y, z, n, kind) => kit.putAll(PARTS[kind], x, y, z, n);
     for (const L of model.electrical) for (const d of L.devices || []) {
       if (L.garage || (d.t !== "ext_light" && d.t !== "flood")) continue;
-      const hit = nearestExt(d.x, d.y, L.lvl); if (!hit || hit.d > 2.5) continue;
+      let hit = nearestExt(d.x, d.y, L.lvl);
+      if ((!hit || hit.d > (d.t === "flood" ? 4 : 2.5)) && d.t === "flood") { // a flood on a patio column: mount on its face toward the light
+        const po = walls.filter((w) => w.post && w.lvl === L.lvl).map((w) => [Math.hypot(d.x - w.r[0], d.y - w.r[1]), w]).sort((p, q) => p[0] - q[0])[0];
+        if (po && po[0] < 3) {
+          const w = po[1], [cx, cy, ux, uy, PL, PT] = w.r, al = (d.x - cx) * ux + (d.y - cy) * uy, ac = -(d.x - cx) * uy + (d.y - cy) * ux;
+          const n = Math.abs(al) / PL > Math.abs(ac) / PT ? [ux * Math.sign(al), uy * Math.sign(al)] : [-uy * Math.sign(ac), ux * Math.sign(ac)], h = (Math.abs(al) / PL > Math.abs(ac) / PT ? PL : PT) / 2;
+          hit = { d: 0, w: { ...w, n, mat: "stone", r: [cx, cy, ux, uy, PL, -2 * VEN_STONE] }, px: cx + n[0] * h, py: cy + n[1] * h }; // the post face itself (no veneer offset)
+        }
+      }
+      if (!hit || hit.d > (d.t === "flood" ? 4 : 2.5)) continue;
       const ven = hit.w.mat === "siding" ? VEN_SIDING : VEN_STONE, off = hit.w.r[5] / 2 + ven;
       const z = (L.lvl === 1 ? 0 : ffl2At(d.x, d.y)) + (d.aff || 7);
       lantern(hit.px + hit.w.n[0] * off, hit.py + hit.w.n[1] * off, d.t === "flood" ? Math.min(z, (roofAt(hit.px, hit.py, 7) ?? z + 1) - 0.9) : z, hit.w.n, d.t);
@@ -871,15 +893,29 @@ export function buildHouse(model, opts = {}) {
         if (d.t !== "ext_light" && d.t !== "flood") continue;
         const n = d.y > GB[3] - 0.1 ? [0, 1] : d.y < GB[1] + 0.1 ? [0, -1] : d.x > GB[2] - 0.1 ? [1, 0] : [-1, 0];
         const fx = n[0] ? (n[0] > 0 ? GB[2] : GB[0]) + n[0] * VEN_STONE : d.x, fy = n[1] ? (n[1] > 0 ? GB[3] : GB[1]) + n[1] * VEN_STONE : d.y;
-        lantern(fx + n[0] * 0.02, fy + n[1] * 0.02, d.z, n, d.t); lanternDevs.add(d);
+        lantern(fx + n[0] * 0.02, fy + n[1] * 0.02, d.z, n, d.t === "flood" ? "flood" : "sconce"); lanternDevs.add(d);
       } }
-    addMesh(G.exterior, lan.geo(), M.lantern, "Exterior light fixture · lantern / flood (sheets 5-7, 9)");
-    addMesh(G.exterior, glow.geo(), M.lanternGlass, null, { cast: false });
+    kit.meshes(pick, "Exterior light fixture (sheets 5-7)", G.exterior);
+    // hose bibs (plumbing plan 'hb'): frost-free sillcocks on the cladding, 18" above the floor / garage slab
+    const bibs = new XP.Kit(), SC = XP.sillcockParts(MT), GB = model.garage.bbox;
+    for (const f of model.plumbing.fixtures) {
+      if (f.t !== "hb") continue;
+      if (f.garage) {
+        const n = f.y > GB[3] - 1 ? [0, 1] : f.y < GB[1] + 1 ? [0, -1] : f.x > GB[2] - 1 ? [1, 0] : [-1, 0];
+        const fx = n[0] ? (n[0] > 0 ? GB[2] : GB[0]) + n[0] * VEN_STONE : f.x, fy = n[1] ? (n[1] > 0 ? GB[3] : GB[1]) + n[1] * VEN_STONE : f.y;
+        bibs.putAll(SC, fx, fy, (model.garage.z ?? 0) + 1.5, n); continue;
+      }
+      const hit = nearestExt(f.x, f.y, f.lvl || 1); if (!hit || hit.d > 2.5) continue;
+      const off = hit.w.r[5] / 2 + (hit.w.mat === "siding" ? VEN_SIDING : VEN_STONE);
+      bibs.putAll(SC, hit.px + hit.w.n[0] * off, hit.py + hit.w.n[1] * off, wallBase(hit.w) + 1.5, hit.w.n);
+    }
+    bibs.meshes(pick, "Hose bib · frost-free sillcock", G.exterior);
   }
 
   /* ---- detached garage (sheet 4 plan: wall pieces already split around every opening) ---- */
   {
     const GB = model.garage.bbox, gz = 0.0, PLATE = gz + 10.0, gcx = (GB[0] + GB[2]) / 2, gcy = (GB[1] + GB[3]) / 2;
+    const hwKit = new XP.Kit(), HWM = XP.prodMats(M);
     const gSouthWin = model.garage.openings.filter((o) => o.kind === "window").sort((a, b) => b.c[1] - a.c[1])[0];
     const BAY = gSouthWin ? [gSouthWin.c[0] - gSouthWin.w / 2 - 1.5, gSouthWin.c[0] + gSouthWin.w / 2 + 1.5] : null;
     garageBay = BAY;
@@ -936,6 +972,7 @@ export function buildHouse(model, opts = {}) {
         for (let k = 0; k <= 6; k++) frameBox(frameBuf, ox + u[0] * (-o.w / 2 + (k * o.w) / 6), oy + u[1] * (-o.w / 2 + (k * o.w) / 6), gz, head, u, 0.14, 0.2);
         const p0 = [ox - u[0] * o.w / 2, oy - u[1] * o.w / 2], p1 = [ox + u[0] * o.w / 2, oy + u[1] * o.w / 2];
         frostBuf.quad(P(...p0, gz), P(...p1, gz), P(...p1, head), P(...p0, head), [0, 0], [1, 0], [1, 1], [0, 1], V3(outN[0], 0, outN[1]));
+        hwKit.putAll(XP.garageDoorHW(HWM, o.w), ox + outN[0] * 0.1, oy + outN[1] * 0.1, gz, outN);
         Q.garageDoors++;
         opInfo.push({ c: o.c, lvl: 1, z: gz + 4, info: "D01 · Full-view aluminum/glass sectional garage door · 18'-0\" × 8'-0\" (sheet 4)" });
       } else if (o.kind === "door") { // D02: 3'-0" x 8'-0" half-lite door
@@ -948,6 +985,7 @@ export function buildHouse(model, opts = {}) {
         for (const sg of [-1, 1]) boxFaces(W, W, W, W, ...at(sg * ((dw - 0.1) / 2 - st / 2)), u, st, 0.15, lite0, lite1, null);
         frameBox(frameBuf, ox, oy, lite0, lite1, u, dw - 0.1 - 2 * st, 0.06); // the dark garage seen through the lite
         pane(ox + outN[0] * 0.08, oy + outN[1] * 0.08, dw - 0.1 - 2 * st, lite0, lite1);
+        { const hx = ox + u[0] * (dw / 2 - 0.3) + outN[0] * 0.075, hy = oy + u[1] * (dw / 2 - 0.3) + outN[1] * 0.075; hwKit.putAll(XP.leverSetParts(HWM, -1), hx, hy, gz + 3.0, outN); } // lever + deadbolt, latch side
         Q.extDoors++;
         opInfo.push({ c: o.c, lvl: 1, z: gz + 4, info: "D02 · Garage man door · 3'-0\" × 8'-0\" half-lite (sheet 4)" });
       } else { // windows: west 3'-0" x 4'-0" FG/DL @ 8'-0", south 3 × 3'-0" x 5'-0" mulled @ 9'-8"
@@ -960,6 +998,7 @@ export function buildHouse(model, opts = {}) {
         opInfo.push({ c: o.c, lvl: 1, z: (sill + head) / 2, info: `Garage window · ${n > 1 ? n + " × " : ""}3'-0" × ${H.toFixed(0)}'-0" fixed, divided lite · head ${(o.head).toFixed(2).replace(/\.?0+$/, "")}' (sheet 4)` });
       }
     }
+    hwKit.meshes(pick, "Door hardware · satin black", G.openings);
     // garage slab
     const gs = new Buf();
     gs.quad(P(GB[0], GB[1], gz), P(GB[2], GB[1], gz), P(GB[2], GB[3], gz), P(GB[0], GB[3], gz), [GB[0], GB[1]], [GB[2], GB[1]], [GB[2], GB[3]], [GB[0], GB[3]], V3(0, 1, 0));
@@ -979,6 +1018,7 @@ export function buildHouse(model, opts = {}) {
   addMesh(G.insulation, B.batt.geo(), M.batt, "Wall insulation · glass fiber batts per IECC Table R402.1.3 (sheet 10 wall sections)", { cast: false });
   const dry = addMesh(G.drywall, B.dry.geo(), M.drywall, "Gypsum board · ½\" (level 4/5 finish)");
   addMesh(G.drywall, B.cap.geo(), M.trim, null);
+  { const cs = M.conc.clone(); cs.color = new THREE.Color(0xe6dccb); addMesh(G.exterior, B.castS.geo(), cs, "Column plinth & cap · cast stone"); }
   void dry;
   addMesh(G.openings, frameBuf.geo(), M.frame, "Black aluminum frames · steel-look windows & storefront (sheet 1 schedules)");
   const gl = addMesh(G.openings, glassBuf.geo(), M.glass, null, { cast: false }); if (gl) gl.renderOrder = 5;
@@ -1018,6 +1058,7 @@ export function buildHouse(model, opts = {}) {
   /* ---- roofs ---- */
   {
     const tile = new Buf(), metal = new Buf(), soffit = new Buf(), soffitW = new Buf(), fascia = new Buf(), foam = new Buf(), ridge = new Buf(), gableTile = new Buf();
+    const eaves = []; // level eave edges (open air) for gutters
     const rafters = [];
     const TH = 0.55;
     const plane = (r, corners, slopeDir, label) => {
@@ -1076,6 +1117,11 @@ export function buildHouse(model, opts = {}) {
           const e0 = lerp(p, q2, k / n), e1 = lerp(p, q2, (k + 1) / n);
           if (anyBuried && isB(lerp(e0, e1, 0.5))) continue;
           fascia.quad(P(...e0), P(...e1), P(...dn(e1)), P(...dn(e0)), [0, 0], [1, 0], [1, 1], [0, 1], out);
+          // eave (level edge at the low side of the plane): a K-style gutter hangs on this fascia
+          if (Math.abs(p[2] - q2[2]) < 0.02 && p[2] <= Math.min(a[2], b[2], c[2], d[2]) + 0.02 && Math.max(a[2], b[2], c[2], d[2]) - p[2] > 0.3) {
+            const ol = Math.hypot(out.x, out.z) || 1, on = [out.x / ol, out.z / ol], last = eaves[eaves.length - 1];
+            if (last && last.r === r && Math.hypot(last.b[0] - e0[0], last.b[1] - e0[1]) < 0.01) last.b = e1; else eaves.push({ r, a: e0, b: e1, n: on, z: p[2] });
+          }
         }
       }
       Q[fin === tile ? "tileSF" : "metalSF"] += area; void label;
@@ -1232,6 +1278,39 @@ export function buildHouse(model, opts = {}) {
     G.roof.userData.finishMeshes = [roofMeshTile, roofMeshMetal].filter(Boolean);
     addMesh(G.roof, ridge.geo(), M.fascia, "Ridge cap");
     addMesh(G.roof, fascia.geo(), M.fascia, "Fascia · painted charcoal");
+    { // 6" K-style gutters on every open eave, 3"x4" downspouts back to the wall and down to grade (or the roof below)
+      const MT = XP.prodMats(M), gk = new XP.Kit(), extW = walls.filter((w) => w.ext && !w.post && w.n);
+      for (const e of eaves) {
+        const L = Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]); if (L < 1.5) continue;
+        const ga = [e.a[0] + e.n[0] * 0.01, e.a[1] + e.n[1] * 0.01], gb = [e.b[0] + e.n[0] * 0.01, e.b[1] + e.n[1] * 0.01];
+        XP.gutterRun(gk, MT, ga, gb, e.z - 0.04, e.n);
+
+        if (L < 6) continue;
+        // a downspout at an end where a wall face stands within the overhang and its run down is clear of openings
+        const u = [(e.b[0] - e.a[0]) / L, (e.b[1] - e.a[1]) / L], tries = [[ga, 1], [gb, -1]], used = [];
+        for (const [g0, sg] of tries) {
+          if (used.length && L < 40) break;
+          const g = [g0[0] + u[0] * sg * 0.6 + e.n[0] * 0.25, g0[1] + u[1] * sg * 0.6 + e.n[1] * 0.25];
+          let best = null;
+          for (const w of extW) {
+            if (w.n[0] * e.n[0] + w.n[1] * e.n[1] < 0.9) continue; // the wall under this eave, facing the same way
+            const [cx, cy, ux, uy, WL, T] = w.r, al = (g[0] - cx) * ux + (g[1] - cy) * uy; if (Math.abs(al) > WL / 2 - 0.4) continue;
+            const off = T / 2 + (w.mat === "siding" ? VEN_SIDING : VEN_STONE), fx = cx + ux * al + w.n[0] * off, fy = cy + uy * al + w.n[1] * off;
+            const dd = (g[0] - fx) * w.n[0] + (g[1] - fy) * w.n[1]; if (dd < 0 || dd > 3.2) continue;
+            const zb0 = wallBase(w); if (e.z - zb0 < 6) continue;
+            if (!best || dd < best.dd) best = { dd, fx, fy, w, zb0 };
+          }
+          if (!best) continue;
+          const lvl = best.w.lvl, below = roofAtVis(best.fx + e.n[0] * 0.3, best.fy + e.n[1] * 0.3, best.zb0 - 0.5);
+          const zBot = below != null && below < e.z - 1 ? below + 0.15 : best.zb0;
+          if (lvl === 1 && isInOpening(1, best.fx - best.w.n[0] * 0.8, best.fy - best.w.n[1] * 0.8)) continue;
+          if (model.openings.some((o) => Math.abs((best.fx - o.c[0]) * o.u[0] + (best.fy - o.c[1]) * o.u[1]) < o.w / 2 + 0.4 && Math.abs(-(best.fx - o.c[0]) * o.u[1] + (best.fy - o.c[1]) * o.u[0]) < 1.2)) continue; // never down across a window or door
+          XP.downspout(gk, MT, g, [best.fx, best.fy], best.w.n, e.z - 0.3, zBot);
+          used.push(g);
+        }
+      }
+      gk.meshes(pick, "Gutter & downspout · aluminum", G.roof);
+    }
     addMesh(G.roof, soffit.geo(), M.ceil, "Soffit / attic side of roof deck", { cast: false });
     addMesh(G.roof, soffitW.geo(), M.soffitWood, "Wood T&G ceiling at covered patio / carport");
     void foam; // the plans call for a vented attic (cover note 7): no roof-deck insulation is drawn
@@ -2095,12 +2174,8 @@ export function buildHouse(model, opts = {}) {
     const padTops = [];
     model.hvac.condensers.forEach(([x, y], i) => {
       const z = pad(x, y, 3.6, 3.6); padTops[i] = z; condPadTops[i] = z; const lab = `A/C condenser ${i + 1} · heat pump on 4" concrete pad (sheet 3; unit size assumed)`;
-      add(new THREE.BoxGeometry(2.8, 2.9, 2.8), dark, x, z + 1.6, y, lab);
-      for (const [dx, dy] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) add(new THREE.BoxGeometry(0.22, 3.0, 0.22), M.unit, x + dx * 1.42, z + 1.6, y + dy * 1.42, lab);
-      add(new THREE.BoxGeometry(3.06, 0.22, 3.06), M.unit, x, z + 3.18, y, lab);
-      add(new THREE.BoxGeometry(3.06, 0.14, 3.06), M.unit, x, z + 0.17, y, lab);
-      add(new THREE.CylinderGeometry(1.15, 1.15, 0.08, 28), dark, x, z + 3.3, y, lab);
-      add(new THREE.CylinderGeometry(0.35, 0.35, 0.16, 16), M.unit, x, z + 3.36, y, lab);
+      // installed product (js/extprod.js): louvered coil guard, eased corner posts, service panel + valves, fan grille
+      const ck = new XP.Kit(); ck.putAll(XP.condenserParts(XP.prodMats(M)), x, y, z, [0, 1]); for (const mm of ck.meshes(pick, lab, G.exterior)) mm.castShadow = true;
     });
     // west A/C: the freestanding limestone utility screen wall is built with the landscape (L5.1), not here
     screenWall(64.4, 27.6, 70.8, 27.6, 4, "east A/C", padTops[3]);
@@ -2410,7 +2485,16 @@ function buildPlumbing(model, G, M, Q, pick, roofAt, ffl2At, RT) {
       const run = f.y < 30 ? [[f.x, 17.5, zb]] : f.x < -130 ? [[-139.2, 17.5, zb], [-139.2, f.y, zb], [f.x - 0.3, f.y, zb]] : [[-112.6, f.y + 1.2, zb], [f.x, f.y + 1.2, zb]];
       path("cold", [[-112.6, 17.5, zb], ...run, [f.x, f.y, 1.5]]);
     } } }
-  const meter = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.4, 0.8), M.gas); meter.position.set(gm[0] - 0.6, 3.0, gm[1]); G.plumbing.add(pick(meter, "Gas meter (location assumed) → range, 3 fireplaces, grill, tankless WH, pool heater, generator"));
+  { // gas meter set on the west wall (installed product, js/extprod.js): riser, stop valve, regulator, meter, outlet
+    // mounted on the face of the nearest first-floor exterior wall to the assumed service point, clear of its ends
+    let best = null;
+    for (const w of model.walls) {
+      if (!w.ext || w.post || w.lvl !== 1 || !w.n || w.r[4] < 3) continue;
+      const [cx, cy, ux, uy, L, T] = w.r, al = Math.max(-L / 2 + 1.2, Math.min(L / 2 - 1.2, (gm[0] - cx) * ux + (gm[1] - cy) * uy));
+      const off = T / 2 + (w.mat === "siding" ? VEN_SIDING : VEN_STONE), px = cx + ux * al + w.n[0] * off, py = cy + uy * al + w.n[1] * off, d = Math.hypot(px - gm[0], py - gm[1]);
+      if (!best || d < best.d) best = { d, px, py, n: w.n, z: 0 };
+    }
+    if (best) { const gk = new XP.Kit(); gk.putAll(XP.gasMeterParts(XP.prodMats(M)), best.px, best.py, best.z, best.n); gk.meshes(pick, "Gas meter set (location assumed)", G.exterior); } }
   // instanced cylinders per system
   const up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3(), pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), m4 = new THREE.Matrix4();
   const labels = { cold: "Cold water · PEX-A home-run from manifold (designed — no plumbing sheet in set)", hot: "Hot water · PEX-A from tankless WH (designed)", dwv: "Drain / waste · Sch 40 PVC under slab → aerobic septic (designed)", vent: "Vent through roof (designed)", gas: "Gas · CSST / black iron (designed)" };

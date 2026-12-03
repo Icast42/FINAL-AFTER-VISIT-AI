@@ -311,7 +311,7 @@ function rotateSet(set) {
   for (const [k, t] of Object.entries(set)) {
     if (done.has(t)) { out[k] = done.get(t); continue; }
     const src = t.image, [c, x] = canvas(src.height, src.width);
-    x.translate(c.width, 0); x.rotate(Math.PI / 2); x.drawImage(src, 0, 0);
+    x.translate(c.width, 0); x.rotate(Math.PI / 2); x.drawImage(src, 0, 0); x.setTransform(1, 0, 0, 1, 0, 0); // leave the context unrotated for later drawing (sidingSet grooves)
     let img = c;
     if (k === "normalMap") { // rotate the vectors too: (nx, ny) → (−ny, nx)... in canvas terms swap channels
       const id = x.getImageData(0, 0, c.width, c.height), d = id.data;
