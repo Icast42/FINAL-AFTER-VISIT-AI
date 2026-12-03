@@ -1715,7 +1715,8 @@ function buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, RT) {
     arr.forEach(([x, z, y, rot, d], i) => { q.setFromAxisAngle(Yax, rot); if (scaleFn) scaleFn(d, sc); else sc.set(1, 1, 1); m4.compose(pos.set(x, z, y), q, sc); im.setMatrixAt(i, m4); });
     pick(im, label); G.electrical.add(im); return im;
   };
-  const lamp = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffd27a, emissiveIntensity: 1.4 });
+  const lamp = new THREE.MeshStandardMaterial({ color: 0xf4efe6, emissive: 0xffd27a, emissiveIntensity: 0.08, roughness: 0.35 }); M.lamp = lamp; // lit by the lights control
+  const shadeMat = new THREE.MeshStandardMaterial({ color: 0x23211f, roughness: 0.45, metalness: 0.6, side: THREE.DoubleSide });
   inst(["can"], new THREE.CylinderGeometry(0.28, 0.28, 0.12, 14), M.can, LABEL.can + " (sheets 9–10)");
   inst(["accent", "flush"], new THREE.CylinderGeometry(0.4, 0.4, 0.18, 14), M.can, "Accent / surface ceiling light (sheets 9–10)");
   inst(["exhaust"], new THREE.BoxGeometry(0.9, 0.15, 0.9), M.device, LABEL.exhaust);
@@ -1740,12 +1741,29 @@ function buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, RT) {
     f.position.set(x, z - 0.9, y); f.traverse((o) => { if (o.isMesh) pick(o, "Ceiling fan w/ light (CLG. FAN, sheets 9–10)"); });
     G.electrical.add(f);
   }
+  // pendants: canopy + cord + dome shade with a lit diffuser; foyer hanging fixture: ring chandelier on a rod
+  // (fixture models are selections, not specified on the plans: shown as allowance-grade placeholders of the right size/height)
   for (const [x, z, y, , d] of [...(byType.pendant || []), ...(byType.chandelier || [])]) {
-    const p = new THREE.Mesh(new THREE.SphereGeometry(d.t === "chandelier" ? 0.9 : 0.5, 16, 12), lamp);
-    p.position.set(x, z - (d.t === "chandelier" ? 4.0 : 3.2), y); G.electrical.add(pick(p, d.t === "chandelier" ? "Hanging fixture (HANG. FIX., foyer)" : "Pendant (PEND. FIX., kitchen island)"));
+    const ch = d.t === "chandelier", drop = ch ? 4.0 : 3.2, g = new THREE.Group(), label = ch ? "Hanging fixture (HANG. FIX., foyer) · selection by owner" : "Pendant (PEND. FIX., kitchen island) · selection by owner";
+    const can = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.08, 16), shadeMat); can.position.y = -0.04; g.add(can);
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(ch ? 0.03 : 0.012, ch ? 0.03 : 0.012, drop - 0.3, 6), shadeMat); cord.position.y = -(drop - 0.3) / 2; g.add(cord);
+    if (ch) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.05, 8, 48), shadeMat); ring.rotation.x = Math.PI / 2; ring.position.y = -drop; g.add(ring);
+      for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2, b2 = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.07, 0.35, 10), lamp); b2.position.set(Math.cos(a) * 1.25, -drop + 0.2, Math.sin(a) * 1.25); g.add(b2); }
+      for (let k = 0; k < 4; k++) { const a = (k / 4) * Math.PI * 2, arm = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.25, 4), shadeMat); arm.rotation.z = Math.PI / 2; arm.rotation.y = a; arm.position.set(Math.cos(a) * 0.62, -drop, -Math.sin(a) * 0.62); g.add(arm); }
+    } else {
+      const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.75, 0.75, 24, 1, true), shadeMat); sh.position.y = -drop + 0.37; g.add(sh);
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.02, 24), shadeMat); top.position.y = -drop + 0.75; g.add(top);
+      const dif = new THREE.Mesh(new THREE.CircleGeometry(0.72, 24), lamp); dif.rotation.x = Math.PI / 2; dif.position.y = -drop + 0.02; g.add(dif);
+    }
+    g.position.set(x, z, y); g.traverse((o) => { if (o.isMesh) { o.castShadow = false; pick(o, label); } }); G.electrical.add(g);
   }
   // panel (assumed location: mud room / carport wall near utilities — not shown on sheets 9–10)
   const panel = new THREE.Mesh(new THREE.BoxGeometry(1.4, 4.0, 0.5), M.panel); panel.position.set(-44.5, 4.5, 30.5); G.electrical.add(pick(panel, "Main panel · 400A service + subpanels (location assumed; not on plans)"));
+  // what you see in the finished house: every fixture and device (not the wiring); main.js shows these with the fixtures layer
+  // x-ray colour-coded devices (GFI, data, smoke) and the panel stay with the x-ray layer
+  const XRAY_ONLY = /GFI|TV \/ data|Smoke|Main panel|EV charger|heater/i;
+  G.electrical.userData.finishDevices = G.electrical.children.filter((c) => c !== wires && !XRAY_ONLY.test(String((c.userData.info && (c.userData.info.label || c.userData.info)) || "")));
   Q.elec = counts;
   Q.elecDevices = Object.values(byType).reduce((a, v) => a + v.length, 0);
 }

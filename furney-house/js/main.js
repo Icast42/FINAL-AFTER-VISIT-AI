@@ -165,6 +165,15 @@ function setVisible() {
   if (!(S.stage >= 3 && S.stage <= 6) && !S.chips.framing) vis.delete("sheathing");
   if (S.chips.framing && S.stage >= 3) vis.add("sheathing");
   for (const [k, g] of Object.entries(H.G)) g.visible = vis.has(k);
+  // light fixtures, fans, pendants, devices are part of the finished house: they show with the fixtures layer even when
+  // the wiring (electrical x-ray) is off
+  const fd = H.G.electrical.userData.finishDevices;
+  if (fd) {
+    const only = !vis.has("electrical") && vis.has("fixtures"); if (only) H.G.electrical.visible = true; for (const c of H.G.electrical.children) c.visible = !only || fd.includes(c);
+    // switches are colour-coded cyan in the x-ray; in the finished house they are white plates
+    const sw = H.M.switch; if (sw) { sw.userData.x0 = sw.userData.x0 || [sw.color.getHex(), sw.emissive.getHex(), sw.emissiveIntensity]; const [c0, e0, i0] = only ? [0xf2f0ec, 0x000000, 0] : sw.userData.x0; sw.color.setHex(c0); sw.emissive.setHex(e0); sw.emissiveIntensity = i0; }
+    const dv = H.M.device; if (dv) { dv.userData.i0 = dv.userData.i0 ?? dv.emissiveIntensity; dv.emissiveIntensity = only ? 0 : dv.userData.i0; }
+  }
   // roof finish vs underlayment
   for (const m of H.G.roof.userData.finishMeshes) m.material = S.stage >= 7 ? m.userData.finishMat : H.M.underlay;
   // ceilings hide when looking from above with a cut, so the plan reads
