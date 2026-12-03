@@ -336,7 +336,7 @@ export function riftOakSet(base = "#c7a77f", seed = 41) { return plankSet({ base
 export function doorWoodSet() { return plankSet({ base: "#9c7049", board: 6, rows: 8, run: 8, len: [8, 8], seed: 17, vary: 0.06, grain: 0.25, rift: 0.6, knots: 0.02, gloss: 0.5, res: 1024, nk: 1.6, vertical: true }); }
 // Vertical cedar-tone siding: 1x8 boards (7¼" face) with ½" reveal grooves, occasional butt joints.
 export function sidingSet() {
-  const s = plankSet({ base: "#a67f57", board: 7.75, rows: 8, run: 12, len: [5, 12], seed: 11, vary: 0.1, grain: 0.28, rift: 0.5, knots: 0.05, gloss: 0.72, res: 1536, nk: 3.5, bevel: 0.9, vertical: true });
+  const s = plankSet({ base: "#a2836a", board: 7.75, rows: 8, run: 12, len: [5, 12], seed: 11, vary: 0.1, grain: 0.28, rift: 0.5, knots: 0.05, gloss: 0.72, res: 1536, nk: 3.5, bevel: 0.9, vertical: true });
   // deepen the reveal: draw a dark groove along each board edge in the colour map
   const img = s.map.image, x = img.getContext("2d"), bw = img.width / 8;
   for (let k = 0; k < 8; k++) { x.fillStyle = "rgba(30,20,12,0.75)"; x.fillRect(Math.round(k * bw) - 2, 0, 4, img.height); }

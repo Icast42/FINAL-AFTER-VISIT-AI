@@ -15,6 +15,8 @@ const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 // Exterior cladding thickness outside the framing line. Sheet 3: 138'-0" framing vs 138'-11" overall → 5½" per side
 // (4" stone + 1" air space + ½" sheathing, sheet 10 details 04/05). Siding ≈ 1" on furring.
 export const VEN_STONE = 5.5 / 12, VEN_SIDING = 1.25 / 12;
+// gable-end cladding: L2 main gable ends are stone on both elevations (sheets 5-6); other upper gables siding, lower ones stone
+const GCLAD = { "L2 main": "stone", "Primary bath": "siding", "Bed 3 gable": "stone", "Great room": "stone" };
 const P = (X, Y, Z) => V3(X, Z, Y); // plan → scene
 // Exposed ceiling beams [cx, cy, axis, length, width, z0, z1]: great room (along X) and kitchen (along Y).
 // Shared by the beam builder and the HVAC layer (registers / grilles keep off the beam soffits).
@@ -115,7 +117,7 @@ function makeMaterials() {
     stone: TX.macro(pbr(stoneS, {}, 1.15), { scale: 22, amt: 0.07, scale2: 5, amt2: 0.04 }),
     siding: TX.macro(pbr(sid, {}, 1.0), { scale: 16, amt: 0.08 }),
     tile: TX.macro(pbr(TX.roofTileSet(), {}, 1.2), { scale: 26, amt: 0.08 }),
-    metal: TX.macro(pbr(TX.metalSet(), { color: 0x9da3ab, metalness: 0.55 }), { scale: 30, amt: 0.04 }),
+    metal: TX.macro(pbr(TX.metalSet(), { color: 0xc4c8cd, metalness: 0.3 }), { scale: 30, amt: 0.04 }), // painted (Kynar) charcoal standing seam: a satin sheen, not a mirror (sheets 5-6 METAL ROOF)
     underlay: std({ color: 0x24262a, roughness: 1 }),
     wrap: std({ color: 0xe9eef2, roughness: 0.9 }),
     drywall: TX.macro(std({ color: 0xefebe3, roughness: 0.93 }), { scale: 14, amt: 0.018, scale2: 3, amt2: 0.008 }),
@@ -293,7 +295,8 @@ export function buildHouse(model, opts = {}) {
     const z = roofZ(r, x, y); if (z == null) return false;
     for (const q of roofs) {
       if (q === r || q.id === "Garage" || q.type === "flat") continue;
-      if (x < q.x0 + 1.0 || x > q.x1 - 1.0 || y < q.y0 + 1.0 || y > q.y1 - 1.0) continue;
+      const m = q.oh ?? 1.0; // the higher roof's eave overhang: open air under it, so it buries nothing there
+      if (x < q.x0 + m || x > q.x1 - m || y < q.y0 + m || y > q.y1 - m) continue;
       const zq = roofZ(q, x, y); if (zq != null && zq > z + tol) return true;
     }
     return false;
@@ -543,8 +546,21 @@ export function buildHouse(model, opts = {}) {
       }
     }
     // caps
+    // where the wall top drops sharply (an exterior wall passing out from under a gable end to a lower roof) the "cap"
+    // is a vertical face standing in the gable plane: clad it like that gable end (sheet 6), not white trim
+    const stepClad = (x, y) => {
+      for (const rf of roofs) if (rf.type === "gable" && !rf.ends) {
+        const ax = rf.axis === "x", c = ax ? x : y, lo = ax ? rf.x0 : rf.y0, hi = ax ? rf.x1 : rf.y1, s = ax ? y : x, s0 = ax ? rf.y0 : rf.x0, s1 = ax ? rf.y1 : rf.x1;
+        if ((Math.abs(c - lo) < 0.7 || Math.abs(c - hi) < 0.7) && s > s0 && s < s1) return ((GCLAD[rf.id] || (rf.zr > 24 ? "siding" : "stone")) === "siding" ? B.siding : B.stone);
+      }
+      return w.mat === "siding" ? B.siding : B.stone;
+    };
     for (let i = 0; i < outer.length - 1; i++) {
       const p0 = outer[i], p1 = outer[i + 1], q1 = inner[i + 1], q0 = inner[i];
+      if (w.ext && Math.abs(p1[2] - p0[2]) > 1.0 && Math.abs(p1[2] - p0[2]) > 4 * Math.hypot(p1[0] - p0[0], p1[1] - p0[1])) {
+        stepClad((p0[0] + q1[0]) / 2, (p0[1] + q1[1]) / 2).quad(P(p0[0], p0[1], p0[2]), P(p1[0], p1[1], p1[2]), P(q1[0], q1[1], q1[2]), P(q0[0], q0[1], q0[2]), [0, p0[2]], [0, p1[2]], [T, q1[2]], [T, q0[2]], V3(ux, 0, uy).multiplyScalar(p1[2] < p0[2] ? 1 : -1));
+        continue;
+      }
       B.cap.quad(P(p0[0], p0[1], p0[2]), P(p1[0], p1[1], p1[2]), P(q1[0], q1[1], q1[2]), P(q0[0], q0[1], q0[2]), [p0[0], p0[1]], [p1[0], p1[1]], [q1[0], q1[1]], [q0[0], q0[1]], V3(0, 1, 0));
     }
     const endBuf = w.ext ? (w.mat === "siding" ? B.siding : B.stone) : B.cap; // an exposed exterior wall end is a cladding return, not trim
@@ -693,9 +709,11 @@ export function buildHouse(model, opts = {}) {
       for (let k = 0; k <= panes; k++) { if (o.doorPair != null && k === o.doorPair + 1) continue; const t = edgeT(k); frameBox(frameBuf, cx + u[0] * t, cy + u[1] * t, z0, z1, u, k === 0 || k === panes ? fw : fw * 0.9, d); }
       // divided lites / transom bars
       const H = z1 - z0;
-      const bars = o.kind === "storefront" ? (o.lites ? Array.from({ length: o.lites - 1 }, (_, k) => (k + 1) / o.lites) : H > 9 ? [0.36, 0.7] : [0.42]) : (o.sdl ? [0.62] : []);
+      // divided-lite windows on the elevations (sheets 5-6) are stacked lites, horizontal muntins only: two rows on the
+      // 4' units, three rows on the 6'-7' units and taller
+      const sdlRows = H > 5 ? 3 : 2;
+      const bars = o.kind === "storefront" ? (o.lites ? Array.from({ length: o.lites - 1 }, (_, k) => (k + 1) / o.lites) : H > 9 ? [0.36, 0.7] : [0.42]) : (o.sdl ? Array.from({ length: sdlRows - 1 }, (_, k) => (k + 1) / sdlRows) : []);
       for (const b of bars) frameBox(frameBuf, cx, cy, z0 + H * b - 0.06, z0 + H * b + 0.06, u, o.w, d * 0.8);
-      if (o.kind === "window" && o.sdl) for (let k = 0; k < panes; k++) { const t = -o.w / 2 + ((k + 0.5) / panes) * o.w; frameBox(frameBuf, cx + u[0] * t, cy + u[1] * t, z0 + H * 0.62, z1, u, 0.08, d * 0.8); }
       // operable casement sashes read as a second, slimmer frame inside the unit with a crank on the sill (sheet 1 window schedule)
       if (o.kind === "window") for (let k = 0; k < panes; k++) {
         if ((o.ops ? o.ops[k] : o.op) !== "csmt") continue;
@@ -1108,21 +1126,28 @@ export function buildHouse(model, opts = {}) {
         plane(r, c, dir);
         if (r.endFill) { // close the triangular ends of mid-roof sheds with stone, held back to the wall line (no fill in the overhang)
           const zl = r.zlow - 0.6, OH = 1.0, RK = 0.8;
+          // cladding per the elevations: the carport and media-room shed ends are VERTICAL WOOD SIDING (sheets 5-6), the rest stone
+          const EB = r.endMat === "siding" ? B2.siding : B2.stone;
           // the triangle (roof underside down to zl) is drawn in strips whose bottom never drops below a room ceiling
           // under it: where a shed end crosses a room (exercise room, bedroom 2) it stays in the attic
-          const fillEnd = (pa, pb, nrm) => {
+          const fillEnd = (pa0, pb0, nrm) => {
+            // set 1" behind the end line: where a wall's cladding already stands in that plane (media-room L2 walls) the
+            // wall face wins instead of the two faces fighting; the texture runs along the same axis as the wall strips
+            const pa = [pa0[0] - nrm.x * 0.08, pa0[1] - nrm.z * 0.08], pb = [pb0[0] - nrm.x * 0.08, pb0[1] - nrm.z * 0.08];
+            const along = (q) => (Math.abs(nrm.z) > 0.5 ? q[0] : q[1]);
             const L = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]), N = Math.max(1, Math.ceil(L / 0.5));
             const at = (t) => { const x = pa[0] + (pb[0] - pa[0]) * t, y = pa[1] + (pb[1] - pa[1]) * t, ct = ceilTopAt(x, y); const top = z(x, y) - 0.6, lin = (z(pa[0], pa[1]) - 0.6) + ((zl) - (z(pa[0], pa[1]) - 0.6)) * t; return [x, y, Math.max(lin, ct != null ? ct + 0.05 : -1e9), top]; };
             for (let i = 0; i < N; i++) {
               const A = at(i / N), Bq = at((i + 1) / N);
               if (A[3] - A[2] < 0.01 && Bq[3] - Bq[2] < 0.01) continue;
               const a2 = Math.min(A[2], A[3]), b2 = Math.min(Bq[2], Bq[3]);
-              B2.stone.quad(P(A[0], A[1], a2), P(Bq[0], Bq[1], b2), P(Bq[0], Bq[1], Bq[3]), P(A[0], A[1], A[3]), [A[0] + A[1], a2], [Bq[0] + Bq[1], b2], [Bq[0] + Bq[1], Bq[3]], [A[0] + A[1], A[3]], nrm);
+              EB.quad(P(A[0], A[1], a2), P(Bq[0], Bq[1], b2), P(Bq[0], Bq[1], Bq[3]), P(A[0], A[1], A[3]), [along(A), a2], [along(Bq), b2], [along(Bq), Bq[3]], [along(A), A[3]], nrm);
             }
           };
           if (r.low === "n" || r.low === "s") {
             const yl = r.low === "n" ? r.y0 + OH : r.y1 - OH, yh = r.low === "n" ? r.y1 : r.y0;
-            for (const x of [r.x0 + RK, r.x1 - RK]) fillEnd([x, yl], [x, yh], V3(x < (r.x0 + r.x1) / 2 ? -1 : 1, 0, 0));
+            // fillEnds limits the infill to the open end(s): an end that dies into a taller wall (the L2 tower) needs none
+            for (const x of [r.x0 + RK, r.x1 - RK]) if (!r.fillEnds || r.fillEnds.includes(x < (r.x0 + r.x1) / 2 ? "w" : "e")) fillEnd([x, yl], [x, yh], V3(x < (r.x0 + r.x1) / 2 ? -1 : 1, 0, 0));
           } else {
             const xl = r.low === "w" ? r.x0 + OH : r.x1 - OH, xh = r.low === "w" ? r.x1 : r.x0;
             for (const y of [r.y0 + RK, r.y1 - RK]) fillEnd([xl, y], [xh, y], V3(0, 0, y < (r.y0 + r.y1) / 2 ? -1 : 1));
@@ -1154,9 +1179,7 @@ export function buildHouse(model, opts = {}) {
     for (const r0 of roofs) {
       if (r0.type !== "gable" || r0.ends) continue;
       const r = { ...r0, zr: r0.zr - 0.17 }, k = r.pitch / 12, OH = 1.0;
-      // L2 main gable ends are stone on both elevations (sheets 5-6); other upper gables siding, lower ones stone
-      const CLAD = { "L2 main": "stone", "Primary bath": "siding", "Bed 3 gable": "stone", "Great room": "stone" };
-      const clad = (CLAD[r0.id] || (r0.zr > 24 ? "siding" : "stone")) === "siding" ? B2.siding : B2.stone;
+      const clad = (GCLAD[r0.id] || (r0.zr > 24 ? "siding" : "stone")) === "siding" ? B2.siding : B2.stone;
       const pu = r.axis === "x" ? [0, 1] : [1, 0];
       const wallCloses = (x, y, top) => { // an exterior wall right there already rises to this roof: no infill
         for (const w of walls) {
@@ -1501,7 +1524,7 @@ export function buildHouse(model, opts = {}) {
     }
     { // covered outdoor ceilings drawn flat on the plans (sheet 9 labels, Section A): wood T&G at 12'-0", a band closing up to
       // the roof at the open edges, and the beam on the Patio 2 post line
-      const oc = new Buf(), ob = new Buf();
+      const oc = new Buf(), ob = new Buf(), osd = new Buf();
       const OUTC = [[6.4, -22.6, 34.0, -1.3, 12.0, 99], [-8.4, -21.7, 6.4, -14.3, 12.0, FFL2 + 0.15], // under the balcony the band is only the floor fascia
         // Patio 1: flat 11'-0" wood ceiling (Section C) around the storage closet / chimney, beam on the outer edge
         [-60.3, -51.6, -21.6, -28.6, 11.0, 99, [[-60.3, -51.6, -21.6, -51.6], [-21.6, -51.6, -21.6, -28.6]]],
@@ -1515,15 +1538,22 @@ export function buildHouse(model, opts = {}) {
             const t0 = k / n, t1 = (k + 1) / n, pa = [ax + (bx2 - ax) * t0, ay + (by - ay) * t0], pb = [ax + (bx2 - ax) * t1, ay + (by - ay) * t1];
             const za = roofAtVis(pa[0], pa[1], z) , zb = roofAtVis(pb[0], pb[1], z); if (za == null || zb == null) continue;
             const ta = Math.min(cap, Math.max(z, za - 0.62)), tb = Math.min(cap, Math.max(z, zb - 0.62)); if (ta <= z + 0.05 && tb <= z + 0.05) continue;
-            for (const sg of [1, -1]) ob.quad(P(pa[0], pa[1], z), P(pb[0], pb[1], z), P(pb[0], pb[1], tb), P(pa[0], pa[1], ta), [t0 * L, z], [t1 * L, z], [t1 * L, tb], [t0 * L, ta], ay === by ? V3(0, 0, sg) : V3(sg, 0, 0));
+            // Patio 1's open ends are VERTICAL WOOD SIDING over the opening (sheets 5-6); the Patio 2 band stays the timber fascia
+            const bb = edges ? osd : ob, ua = ay === by ? pa[0] : pa[1], ub = ay === by ? pb[0] : pb[1];
+            for (const sg of [1, -1]) bb.quad(P(pa[0], pa[1], z), P(pb[0], pb[1], z), P(pb[0], pb[1], tb), P(pa[0], pa[1], ta), [ua, z], [ub, z], [ub, tb], [ua, ta], ay === by ? V3(0, 0, sg) : V3(sg, 0, 0));
           }
         }
         Q.woodCeilSF += (x1 - x0) * (y1 - y0);
       }
       boxFaces(ob, ob, ob, ob, 29.0, -21.0, [1, 0], 47.4, 0.67, 12.0 - 1.33, 12.0, null); // 6×16 wood beam on the post line (Section A)
       boxFaces(ob, ob, ob, ob, -40.95, -52.3, [1, 0], 38.7, 0.67, 11.0 - 1.33, 11.0, null); // Patio 1 edge beam (Section C)
+      { // rear primary-bedroom porch gable: timber king post from the tie beam up to the ridge, set proud of the stone (sheet 6)
+        const pg = roofs.find((r) => r.id === "Primary gable");
+        if (pg) boxFaces(ob, ob, ob, ob, pg.ridge, pg.y0 + 1.0 - 0.3, [1, 0], 0.55, 0.5, 12.0, pg.zr - 0.17 - 0.55 - 0.05, null);
+      }
       const om = addMesh(G.exterior, oc.geo(), M.ceilWood, "Covered patio · wood T&G ceiling, 12'-0\" Patio 2 / 11'-0\" Patio 1 (sheet 9, Sections A, C)", { cast: false });
       addMesh(G.exterior, ob.geo(), M.beam, "Covered patio · wood beam + fascia band to the roof (Section A)");
+      addMesh(G.exterior, osd.geo(), M.siding, "Patio 1 gable ends · vertical wood siding");
       void om;
     }
     // vaulted rooms: ceiling follows the roof underside (subdivided so it bends at ridges)

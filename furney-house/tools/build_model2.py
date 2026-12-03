@@ -658,24 +658,26 @@ roofs=[
  # L2 main gable 4/12, ridge E-W at y=1.4
  dict(id='L2 main',type='gable',axis='x',x0=-36.7,x1=6.4,y0=-22.6,y1=25.4,ridge=1.4,zr=31.5,pitch=4,mat=TILE),  # ridge 31.5, eaves 23.5
  # L2 media room shed 3/12 sloping west
- dict(id='Media shed',type='shed',endFill=True,x0=-46.6,x1=-36.7,y0=-14.2,y1=16.8,low='w',zlow=22.65,pitch=3,mat=MET),
+ dict(id='Media shed',type='shed',endFill=True,endMat='siding',x0=-46.6,x1=-36.7,y0=-14.2,y1=16.8,low='w',zlow=22.65,pitch=3,mat=MET),
  # L2 rear gable (bedroom 3) 8/12 ridge N-S x=-29.4
  dict(id='Bed 3 gable',type='gable',axis='y',x0=-37.6,x1=-21.2,y0=-28.6,y1=-6.0,ridge=-29.4,zr=28.35,pitch=8,mat=TILE),
  # tower gable (bedroom 5) 8/12 ridge x=-1.6
- dict(id='Tower gable',type='gable',axis='y',x0=-10.4,x1=7.3,y0=8.0,y1=37.9,ridge=-1.6,zr=28.9,pitch=8,mat=TILE),
+ dict(id='Tower gable',type='gable',axis='y',oh=1.4,x0=-10.4,x1=7.3,y0=8.0,y1=37.9,ridge=-1.6,zr=28.9,pitch=8,mat=TILE),
  # game room gable 4/12 ridge y=-4.4
  dict(id='Game room',type='gable',axis='x',x0=-69.9,x1=-46.6,y0=-29.0,y1=22.7,ridge=-4.4,zr=21.15,pitch=4,mat=TILE),
- dict(id='Game room ext',type='gable',axis='x',x0=-46.6,x1=-37.6,y0=-22.7,y1=-13.8,ridge=-4.4,zr=21.15,pitch=4,mat=TILE),
+ dict(id='Game room ext',type='gable',axis='x',x0=-46.6,x1=-37.6,y0=-29.0,y1=-13.8,ridge=-4.4,zr=21.15,pitch=4,mat=TILE),
  # patio 1 shed 1.5/12 sloping north
  dict(id='Patio 1',type='shed',x0=-68.9,x1=-21.6,y0=-53.0,y1=-28.6,low='n',zlow=11.25,pitch=1.5,mat=MET),
  # carport / mud shed 3/12 sloping west
- dict(id='Carport shed',type='shed',endFill=True,x0=-56.9,x1=-31.7,y0=16.4,y1=43.2,low='w',zlow=11.08,pitch=3,mat=MET),
+ dict(id='Carport shed',type='shed',endFill=True,endMat='siding',x0=-56.9,x1=-31.7,y0=16.4,y1=43.2,low='w',zlow=11.08,pitch=3,mat=MET),
  # bedroom 2 wing gable 8/12 ridge x=-27.1
  dict(id='Bed 2 gable',type='gable',axis='y',x0=-37.7,x1=-16.4,y0=24.6,y1=52.7,ridge=-27.1,zr=20.4,pitch=8,mat=TILE),
  # metal shed between bed-2 wing and tower (8/12 sloping south)
  dict(id='Mud metal',type='shed',endFill=True,x0=-23.1,x1=-10.4,y0=25.4,y1=36.4,low='s',zlow=11.07,pitch=8,mat=MET),  # 8/12, top 18.4
  # great room / kitchen big roof 8/12 ridge y=8.4
  dict(id='Great room',type='gable',axis='x',x0=6.4,x1=53.5,y0=-1.3,y1=20.6,ridge=8.4,zr=23.8,pitch=8,mat=TILE),  # eaves N 17.3 / S 15.7
+ # its south slope runs on past the study gable to the primary-bath eave (sheet 7 valley), same plane
+ dict(id='Great room S ext',type='shed',x0=44.0,x1=53.5,y0=20.6,y1=28.4,low='s',zlow=10.297,pitch=8,mat=TILE),
  # rear covered patio 2 shed (metal) sloping north
  dict(id='Patio 2',type='shed',x0=6.4,x1=34.0,y0=-22.6,y1=-1.3,low='n',zlow=12.24,pitch=3,mat=MET),  # 12.06 → 17.4
  # primary bedroom rear gable 8/12 ridge x=43.7
@@ -685,8 +687,12 @@ roofs=[
  dict(id='Steam shed',type='shed',endFill=True,x0=66.6,x1=70.5,y0=-0.3,y1=16.2,low='e',zlow=10.7,pitch=3,mat=MET),
  # entry gable 8/12 ridge x=19.6
  dict(id='Entry gable',type='gable',axis='y',x0=10.8,x1=28.5,y0=12.4,y1=40.4,ridge=19.6,zr=19.26,pitch=8,mat=TILE),
- dict(id='Shed W of entry',type='shed',endFill=True,x0=7.3,x1=10.9,y0=20.6,y1=34.7,low='s',zlow=10.97,pitch=4,mat=MET),
- dict(id='Shed E of entry',type='shed',endFill=True,x0=28.4,x1=33.0,y0=20.6,y1=34.7,low='s',zlow=10.97,pitch=4,mat=MET),
+ dict(id='Shed W of entry',type='shed',endFill=True,fillEnds=['e'],x0=5.95,x1=10.9,y0=20.6,y1=34.7,low='s',zlow=10.97,pitch=4,mat=MET),
+ # the entry sheds run on (same plane) into valleys with the entry / study gables (sheet 7); the valley wedges beside the
+ # entry gable stop short of the vaulted foyer so they never read as its ceiling
+ dict(id='Shed W of entry valley',type='shed',x0=10.9,x1=14.5,y0=20.6,y1=27.2,low='s',zlow=13.47,pitch=4,mat=MET),
+ dict(id='Shed E of entry',type='shed',endFill=True,x0=28.4,x1=39.2,y0=20.6,y1=34.7,low='s',zlow=10.97,pitch=4,mat=MET),
+ dict(id='Shed E of entry valley',type='shed',x0=24.7,x1=28.4,y0=20.6,y1=27.2,low='s',zlow=13.47,pitch=4,mat=MET),
  # study gable 8/12 ridge x=41.8
  dict(id='Study gable',type='gable',axis='y',x0=32.5,x1=51.1,y0=14.0,y1=50.7,ridge=41.8,zr=17.6,pitch=8,mat=TILE),
  # entry awning (metal, flat)
