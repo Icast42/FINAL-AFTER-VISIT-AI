@@ -7,9 +7,10 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { buildHouse, inPoly } from "./house.js?v=23";
-import { priceIt, money, fmt, SOURCES, cashFlow, SCHEDULE } from "./estimate.js?v=23";
-import * as TX from "./textures.js?v=23";
+import { buildHouse, inPoly } from "./house.js?v=24";
+import { priceIt, money, fmt, SOURCES, cashFlow, SCHEDULE } from "./estimate.js?v=24";
+import * as TX from "./textures.js?v=24";
+import { specAt, specTags, specRows } from "./specs.js?v=24";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -350,8 +351,13 @@ function renderViews() {
 }
 
 /* ───────── rooms & labels ───────── */
-let roomLabels = [];
+let roomLabels = [], apLabels = [];
 function renderRooms(model) {
+  // appliance / fixture tags from the plan callouts (shown with Labels when you are close enough to read them)
+  apLabels = specTags(model).map((t) => {
+    const el = document.createElement("div"); el.className = "lb ap"; el.textContent = t.tag; el.title = t.name; el.style.display = "none"; $("#labels").appendChild(el);
+    return { t, el, p: new THREE.Vector3(t.x, (t.lvl === 1 ? 0 : model.meta.l2ffl) + 3.4, t.y) };
+  });
   const seen = new Set();
   const list = model.rooms.filter((r) => r.name && r.area > 35 && !/^W\.I\.C\.$/i.test(r.name)).filter((r) => { const k = r.name + r.lvl; if (seen.has(k)) return false; seen.add(k); return true; });
   list.sort((a, b) => a.lvl - b.lvl || b.area - a.area);
@@ -380,6 +386,18 @@ function updateLabels() {
     if (hidden || tmpV.z > 1 || Math.abs(tmpV.x) > 1.05 || Math.abs(tmpV.y) > 1.05) { L.el.style.display = "none"; continue; }
     L.el.style.display = ""; L.el.style.left = `${(tmpV.x * 0.5 + 0.5) * w}px`; L.el.style.top = `${(-tmpV.y * 0.5 + 0.5) * h}px`;
     void lvlTop;
+  }
+  // appliance tags: nudge a tag down until it clears the room names and tags already placed (hood over range, sink under "Kitchen")
+  const taken = roomLabels.filter((L) => L.el.style.display !== "none").map((L) => [parseFloat(L.el.style.left), parseFloat(L.el.style.top), L.el.offsetWidth / 2 + 3, 10]);
+  for (const A of apLabels) {
+    const hidden = (S.cut != null && A.p.y > S.cut) || (S.cut != null && S.cut < 10 && A.t.lvl === 2) || camera.position.distanceTo(A.p) > 75;
+    tmpV.copy(A.p).project(camera);
+    if (hidden || tmpV.z > 1 || Math.abs(tmpV.x) > 1.05 || Math.abs(tmpV.y) > 1.05) { A.el.style.display = "none"; continue; }
+    A.el.style.display = "";
+    const x = (tmpV.x * 0.5 + 0.5) * w, hw = (A.hw ||= A.el.offsetWidth / 2 + 3); let y = (-tmpV.y * 0.5 + 0.5) * h;
+    for (let k = 0; k < 4 && taken.some(([tx, ty, tw, th]) => Math.abs(tx - x) < tw + hw && Math.abs(ty - y) < th + 9); k++) y += 18;
+    taken.push([x, y, hw, 9]);
+    A.el.style.left = `${x}px`; A.el.style.top = `${y}px`;
   }
 }
 
@@ -418,20 +436,33 @@ canvas.addEventListener("pointerup", (e) => {
   const wallHtml = /stone|siding|drywall|cap/.test(matName(hit.object.material)) ? wallReport(hit.point) : "";
   const fixHtml = groupOf(hit.object) === "electrical" ? fixtureReport(hit.point) : "";
   const t = S.tier;
-  const sl = shortLabel(info), more = lines.length > 2 ? lines.length - 2 : 0;
+  // appliances and fixtures are merged by material for speed: name the specific item from the plan callout at the tapped spot
+  const grp = groupOf(hit.object), plv = hit.point.y > H.FFL2 - 0.5 ? 2 : 1;
+  const spec = (grp === "fixtures" || grp === "interior") && hit.point.y - (plv === 2 ? H.FFL2 : 0) < 10 ? specAt(H.model, hit.point.x, hit.point.z, plv, { fixtures: grp === "fixtures", z: hit.point.y - (plv === 2 ? H.FFL2 : 0) }) : null;
+  const sl = spec ? { title: spec.name, sub: spec.kind } : shortLabel(info), more = lines.length > 2 ? lines.length - 2 : 0;
+  const specHtml = spec ? `<div class="spec">${specRows(spec).map(([k, v]) => `<div><span>${esc(k)}</span><p>${esc(v)}</p></div>`).join("")}</div>` : "";
   const detail = `<div class="muted small">${esc(info)}</div><div class="muted small">x ${hit.point.x.toFixed(1)}' · y ${hit.point.z.toFixed(1)}' · z ${hit.point.y.toFixed(1)}'</div>${wallHtml}${fixHtml}`;
-  card.innerHTML = `<div class="rc-h"><b>${esc(sl.title)}</b><button type="button" class="x" id="infoX" aria-label="Close">✕</button></div>${sl.sub ? `<div class="small">${esc(sl.sub)}</div>` : ""}<span class="muted small">${esc(lvl)}${room && room.name ? " · " + esc(room.name) : ""}</span>
+  card.innerHTML = `<div class="rc-h"><b>${esc(sl.title)}</b><button type="button" class="x" id="infoX" aria-label="Close">✕</button></div>${sl.sub ? `<div class="small">${esc(sl.sub)}</div>` : ""}<span class="muted small">${esc(lvl)}${room && room.name ? " · " + esc(room.name) : ""}</span>${specHtml}
     ${lines.length ? `<div class="lines"><div class="muted small">Estimate · whole house</div>${lines.slice(0, 2).map((it) => `<div><span>${esc(it.name)}</span><b>${money(it.qty * it.rate[t])}</b></div>`).join("")}${more ? `<div class="muted small">+${more} more line${more > 1 ? "s" : ""}</div>` : ""}</div>` : ""}
     <details class="more"><summary>Details</summary>${detail}</details>
     <div class="act">${keys.length ? `<button type="button" class="chip sm" id="infoShow">Light up all of it</button>` : ""}${room && room.name ? `<button type="button" class="chip sm" id="infoRoom">Room details</button>` : ""}</div>`;
-  if (walk.on) card.innerHTML = `<div class="rc-h"><b>${esc(sl.title)}</b><button type="button" class="x" id="infoX" aria-label="Close">✕</button></div>${sl.sub ? `<div class="small">${esc(sl.sub)}</div>` : ""}<span class="muted small">${esc(lvl)}${room && room.name ? " · " + esc(room.name) : ""}</span>`;
+  if (walk.on) card.innerHTML = `<div class="rc-h"><b>${esc(sl.title)}</b><button type="button" class="x" id="infoX" aria-label="Close">✕</button></div>${sl.sub ? `<div class="small">${esc(sl.sub)}</div>` : ""}<span class="muted small">${esc(lvl)}${room && room.name ? " · " + esc(room.name) : ""}</span>${specHtml}`;
   card.hidden = false;
+  placeWalkCard(card);
   $("#infoX").addEventListener("click", () => { card.hidden = true; });
   const sh = $("#infoShow"); if (sh) sh.addEventListener("click", () => highlight(new Set(keys), lines[0] ? lines[0].name : info));
   const rb = $("#infoRoom"); if (rb) rb.addEventListener("click", () => showRoom(room));
 });
 
 
+// walk-through: the tap card goes in the clear band between the walk bar (when it is at the top) and the move stick
+function placeWalkCard(card) {
+  if (!walk.on) { card.style.top = card.style.maxHeight = ""; return; }
+  const st = canvas.getBoundingClientRect(), hud = $("#walkHud").getBoundingClientRect(), stick = $("#walkStick").getBoundingClientRect();
+  const top = hud.height && hud.top < st.top + st.height / 2 ? hud.bottom - st.top + 8 : 12;
+  const bottom = stick.height ? stick.top - st.top - 10 : st.height - 12;
+  card.style.top = `${Math.round(top)}px`; card.style.maxHeight = `${Math.max(120, Math.round(bottom - top))}px`;
+}
 // pop-up headline: the part's name and one short descriptor; sheet references and notes go under "Details"
 function shortLabel(info) {
   const clean = (t) => String(t).replace(/\s*\([^)]*\)/g, "").replace(/\s*[—–]\s.*$/, "").replace(/\s+/g, " ").trim();
@@ -502,7 +533,7 @@ function groupOf(o) { let g = o; while (g.parent && g.parent !== H.root) g = g.p
 let xp = null;
 function syncLightsBtn() { if (xp) { $("#lightsBtn").setAttribute("aria-pressed", String(xp.lights.on)); skyFor(skyAlt); } }
 async function loadExperience() {
-  const mod = await import("./experience.js?v=23");
+  const mod = await import("./experience.js?v=24");
   xp = mod.createExperience({
     scene, camera, controls, renderer, H, sun, hemi, mobile, toast, setQuality,
     requestRender: () => { needsRender = true; },
@@ -527,7 +558,7 @@ async function loadExperience() {
   let studio = null;
   $("#matBtn").disabled = false;
   $("#matBtn").addEventListener("click", async () => {
-    if (!studio) { const m = await import("./materials.js?v=23"); studio = m.createMaterialStudio({ H, esc, toast, requestRender: () => { needsRender = true; }, onCompare: () => setCompare(!cmp.on) }); window.__twin.studio = studio; }
+    if (!studio) { const m = await import("./materials.js?v=24"); studio = m.createMaterialStudio({ H, esc, toast, requestRender: () => { needsRender = true; }, onCompare: () => setCompare(!cmp.on) }); window.__twin.studio = studio; }
     studio.open();
   });
   $("#lightsBtn").addEventListener("click", () => { xp.setLights(!xp.lights.on); skyFor(skyAlt); syncLightsBtn(); });
@@ -628,7 +659,7 @@ $("#skyBtn").addEventListener("click", () => {
   if (sunCtl) $("#sunHour").dispatchEvent(new Event("input"));
   needsRender = true; saveHash();
 });
-$("#labelsBtn").addEventListener("click", () => { S.labels = !S.labels; $("#labelsBtn").setAttribute("aria-pressed", String(S.labels)); if (!S.labels) roomLabels.forEach((L) => (L.el.style.display = "none")); needsRender = true; });
+$("#labelsBtn").addEventListener("click", () => { S.labels = !S.labels; $("#labelsBtn").setAttribute("aria-pressed", String(S.labels)); if (!S.labels) [...roomLabels, ...apLabels].forEach((L) => (L.el.style.display = "none")); needsRender = true; });
 $("#spinBtn").addEventListener("click", () => { controls.autoRotate = !controls.autoRotate; controls.autoRotateSpeed = 0.6; $("#spinBtn").setAttribute("aria-pressed", String(controls.autoRotate)); });
 $("#estBtnM").addEventListener("click", () => $("#right").classList.add("show"));
 controls.addEventListener("start", () => { tween = null; });
@@ -890,7 +921,7 @@ function toast(msg) {
 let measure = null, sunCtl = null;
 async function loadTools() {
   try {
-    const mod = await import("./measure.js?v=23");
+    const mod = await import("./measure.js?v=24");
     const shown = (o) => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
     measure = mod.createMeasure({
       camera, domElement: canvas, overlay: $("#measureLayer"),
@@ -908,7 +939,7 @@ async function loadTools() {
     });
   } catch (e) { console.warn("measure tool unavailable", e.message); }
   try {
-    const mod = await import("./sun.js?v=23");
+    const mod = await import("./sun.js?v=24");
     sunCtl = mod.createSun({ light: sun, hemi, center: [-25, 0, 0], radius: 320, requestRender: () => { needsRender = true; } });
     $("#sunTools").hidden = false;
     const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -1370,7 +1401,7 @@ let ws = null;
 async function openWorkspace(tabId) {
   if (!H) return;
   if (!ws) {
-    const [mod, intelMod] = await Promise.all([import("./workspace.js?v=23"), import("./intel.js?v=23")]);
+    const [mod, intelMod] = await Promise.all([import("./workspace.js?v=24"), import("./intel.js?v=24")]);
     ws = mod.createWorkspace({
       H, priceIt, money, SOURCES, SCHEDULE, cashFlow, intel: intelMod,
       lineItems: (Q, meta, opt) => priceIt(Q, meta, opt).L,
