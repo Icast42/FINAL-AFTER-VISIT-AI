@@ -129,12 +129,12 @@ export function plateGeo(n = 1, open = "decora", { w = plateW(n), h = PLATE_H, r
     if (open === "decora") { const hw = 1.32 * IN / 2, hh = 2.64 * IN / 2, p = new THREE.Path(); p.moveTo(cx - hw, -hh); p.lineTo(cx - hw, hh); p.lineTo(cx + hw, hh); p.lineTo(cx + hw, -hh); p.closePath(); sh.holes.push(p); }
     else if (open === "round") { const p = new THREE.Path(); p.absarc(cx, 0, 1.1 * IN, 0, Math.PI * 2, true); sh.holes.push(p); }
   }
-  const g = new THREE.ExtrudeGeometry(sh, { depth: body, bevelEnabled: true, bevelThickness: bev, bevelSize: bev * 0.9, bevelSegments: 1, curveSegments: 3 });
+  const g = new THREE.ExtrudeGeometry(sh, { depth: body, bevelEnabled: true, bevelThickness: bev, bevelSize: bev * 0.9, bevelSegments: 1, curveSegments: 1 }); // 0.05" corner radius: a chamfer
   g.translate(0, 0, bev - 0.004); flatUV(g, reg);
   const parts = [g];
   if (open !== "none") for (let i = 0; i < n; i++) for (const s of [-1, 1]) { // plate screws, painted to match
-    const sc = new THREE.SphereGeometry(0.13 * IN, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2); sc.rotateX(Math.PI / 2); sc.scale(1, 1, 0.35);
-    sc.translate((i - (n - 1) / 2) * GANG, s * (open === "round" ? 1.75 : 1.68) * IN, PLATE_T - 0.004); parts.push(planarUV(sc, R.screw, "z", R.screw));
+    const sc = new THREE.CircleGeometry(0.13 * IN, 6); // ⅛" screw head: the slot texture on a disc is all that reads
+    sc.translate((i - (n - 1) / 2) * GANG, s * (open === "round" ? 1.75 : 1.68) * IN, PLATE_T - 0.004 + 0.02 * IN); parts.push(planarUV(sc, R.screw, "z", R.screw));
   }
   return merge(parts);
 }
@@ -160,25 +160,25 @@ export function products() {
   const swGang = {}; // n → plate only (rockers are their own instances)
   const swPlate = (n) => (swGang[n] = swGang[n] || plateGeo(n));
   // 240V single receptacle (NEMA 14-50R) on a 1-gang plate with a round opening
-  const r240 = (() => { const c = new THREE.CylinderGeometry(1.08 * IN, 1.08 * IN, 0.4 * IN, 40); c.rotateX(Math.PI / 2); c.translate(0, 0, FRONT + 0.07 * IN - 0.2 * IN); return merge([plateGeo(1, "round", { w: 2.94 * IN, h: 4.56 * IN }), planarUV(c, R.n1450, "z")]); })();
+  const r240 = (() => { const c = new THREE.CylinderGeometry(1.08 * IN, 1.08 * IN, 0.4 * IN, 20); c.rotateX(Math.PI / 2); c.translate(0, 0, FRONT + 0.07 * IN - 0.2 * IN); return merge([plateGeo(1, "round", { w: 2.94 * IN, h: 4.56 * IN }), planarUV(c, R.n1450, "z")]); })();
   // weatherproof in-use cover: grey base with gasket, GFCI inside, clear-grey bubble hood (separate transparent mesh)
   const wpBase = (() => { const b = new THREE.BoxGeometry(3.7 * IN, 5.9 * IN, 0.45 * IN); b.translate(0, 0, 0.225 * IN - 0.004); flatUV(b, R.grey); const ins = insertGeo(R.gfi, 0, 1, 0.25 * IN); return merge([b, ins]); })();
-  const wpHood = (() => { const sh = rrShape(3.4 * IN, 5.5 * IN, 0.6 * IN); const g = new THREE.ExtrudeGeometry(sh, { depth: 2.2 * IN, bevelEnabled: true, bevelThickness: 0.3 * IN, bevelSize: 0.3 * IN, bevelSegments: 3, curveSegments: 6 }); g.translate(0, -0.1 * IN, 0.45 * IN); return flatUV(g); })();
+  const wpHood = (() => { const sh = rrShape(3.4 * IN, 5.5 * IN, 0.6 * IN); const g = new THREE.ExtrudeGeometry(sh, { depth: 2.2 * IN, bevelEnabled: true, bevelThickness: 0.3 * IN, bevelSize: 0.3 * IN, bevelSegments: 2, curveSegments: 4 }); g.translate(0, -0.1 * IN, 0.45 * IN); return flatUV(g); })();
   // lighted doorbell button on a slim bronze plate
   const bell = (() => { const b = new THREE.BoxGeometry(1.4 * IN, 3.0 * IN, 0.35 * IN); b.translate(0, 0, 0.175 * IN - 0.004); return planarUV(b, R.bell, "z", R.dark); })();
   // countertop air switch (disposal): chrome collar + white button, on the counter (+y up)
-  const airSw = (() => { const c = new THREE.CylinderGeometry(0.8 * IN, 0.85 * IN, 0.35 * IN, 24); c.translate(0, 0.175 * IN, 0); const b = new THREE.CylinderGeometry(0.55 * IN, 0.55 * IN, 0.5 * IN, 24); b.translate(0, 0.25 * IN, 0); return { collar: flatUV(c, R.grey), button: flatUV(b) }; })();
+  const airSw = (() => { const c = new THREE.CylinderGeometry(0.8 * IN, 0.85 * IN, 0.35 * IN, 16); c.translate(0, 0.175 * IN, 0); const b = new THREE.CylinderGeometry(0.55 * IN, 0.55 * IN, 0.5 * IN, 16); b.translate(0, 0.25 * IN, 0); return { collar: flatUV(c, R.grey), button: flatUV(b) }; })();
   // countertop pop-up (closed): stainless cap flush with the top; floor box: brass cover with flip lids
-  const disc = (r, h, reg) => { const c = new THREE.CylinderGeometry(r, r * 1.02, h, 40); c.translate(0, h / 2 - 0.004, 0); return planarUV(c, reg, "y", R.grey); };
+  const disc = (r, h, reg) => { const c = new THREE.CylinderGeometry(r, r * 1.02, h, 24); c.translate(0, h / 2 - 0.004, 0); return planarUV(c, reg, "y", R.grey); };
   const popup = disc(1.75 * IN, 0.14 * IN, R.popup), floorbox = disc(2.6 * IN, 0.09 * IN, R.floorbox);
   // smoke / smoke-CO detector: low dome hung from the ceiling (-y)
-  const smoke = (() => { const pts = [[0, -1.55], [1.8, -1.55], [2.35, -1.45], [2.65, -1.05], [2.78, -0.4], [2.8, 0]].map(([r, y]) => new THREE.Vector2(r * IN, y * IN)); const g = new THREE.LatheGeometry(pts, 28); g.computeVertexNormals(); return planarUV(g, R.smoke, "-y", R.white); })();
+  const smoke = (() => { const pts = [[0, -1.55], [1.8, -1.55], [2.35, -1.45], [2.65, -1.05], [2.78, -0.4], [2.8, 0]].map(([r, y]) => new THREE.Vector2(r * IN, y * IN)); const g = new THREE.LatheGeometry(pts, 20); g.computeVertexNormals(); return planarUV(g, R.smoke, "-y", R.white); })();
   // smoke detector face projection: map every vertex radially (sides pick up the vent ring)
   { const pz = smoke.attributes.position, uv = smoke.attributes.uv, r = 2.8 * IN; for (let i = 0; i < pz.count; i++) { const u = uvOf(R.smoke, 0.5 + pz.getX(i) / (2 * r), 0.5 + pz.getZ(i) / (2 * r)); uv.setXY(i, u[0], u[1]); } }
   // exhaust fan: square louvered grille, flush to the ceiling
   const exhaust = (() => { const b = new THREE.BoxGeometry(0.86, 0.06, 0.86); b.translate(0, -0.03 + 0.004, 0); return planarUV(b, R.exhaust, "-y"); })();
   // thermostat: slim rounded body with a display
-  const tstat = (() => { const sh = rrShape(3.6 * IN, 3.6 * IN, 0.5 * IN); const g = new THREE.ExtrudeGeometry(sh, { depth: 0.6 * IN, bevelEnabled: true, bevelThickness: 0.12 * IN, bevelSize: 0.12 * IN, bevelSegments: 3, curveSegments: 6 }); g.translate(0, 0, 0.12 * IN - 0.004); g.computeVertexNormals(); return planarUV(g, R.tstat, "z"); })();
+  const tstat = (() => { const sh = rrShape(3.6 * IN, 3.6 * IN, 0.5 * IN); const g = new THREE.ExtrudeGeometry(sh, { depth: 0.6 * IN, bevelEnabled: true, bevelThickness: 0.12 * IN, bevelSize: 0.12 * IN, bevelSegments: 2, curveSegments: 4 }); g.translate(0, 0, 0.12 * IN - 0.004); g.computeVertexNormals(); return planarUV(g, R.tstat, "z"); })();
   P = { rec, swPlate, rocker: rockerGeo, r240, wpBase, wpHood, bell, airSw, popup, floorbox, smoke, exhaust, tstat, insert: insertGeo, plate: plateGeo };
   return P;
 }
@@ -190,12 +190,12 @@ export function products() {
 // them (the ceiling around the hole, walls in front) covers them as usual. Result: a real recess with a trim ring.
 export function canParts() {
   const a = 3.0 * IN, R0 = 3.85 * IN;
-  const ring = new THREE.LatheGeometry([[a - 0.01 * IN, 0.02 * IN], [a, -0.12 * IN], [a + 0.15 * IN, -0.2 * IN], [R0 - 0.2 * IN, -0.16 * IN], [R0 - 0.02 * IN, -0.06 * IN], [R0, 0.02 * IN]].map(([r, y]) => new THREE.Vector2(r, y)), 32);
+  const ring = new THREE.LatheGeometry([[a - 0.01 * IN, 0.02 * IN], [a, -0.15 * IN], [R0 - 0.12 * IN, -0.13 * IN], [R0, 0.02 * IN]].map(([r, y]) => new THREE.Vector2(r, y)), 16); // 16 sides: mask / baffle / lens below use the same count so their facets line up
   ring.computeVertexNormals(); flatUV(ring);
-  const mask = new THREE.CircleGeometry(a + 0.004, 40); mask.rotateX(Math.PI / 2); mask.translate(0, -0.1 * IN, 0);
+  const mask = new THREE.CircleGeometry(a + 0.004, 16); mask.rotateX(Math.PI / 2); mask.translate(0, -0.1 * IN, 0);
   // inner walls (rendered BackSide) and lens (front face down), per trim style
-  const wall = (h, rt, reg) => { const c = new THREE.CylinderGeometry(rt, a - 0.003, h, 40, 1, true); c.translate(0, h / 2 - 0.12 * IN, 0); const uv = c.attributes.uv; for (let i = 0; i < uv.count; i++) { const u = uvOf(reg, uv.getX(i), uv.getY(i)); uv.setXY(i, u[0], u[1]); } return c; };
-  const lens = (r, y) => { const c = new THREE.CircleGeometry(r, 40); c.rotateX(Math.PI / 2); c.translate(0, y, 0); return c; };
+  const wall = (h, rt, reg) => { const c = new THREE.CylinderGeometry(rt, a - 0.003, h, 16, 1, true); c.translate(0, h / 2 - 0.12 * IN, 0); const uv = c.attributes.uv; for (let i = 0; i < uv.count; i++) { const u = uvOf(reg, uv.getX(i), uv.getY(i)); uv.setXY(i, u[0], u[1]); } return c; };
+  const lens = (r, y) => { const c = new THREE.CircleGeometry(r, 16); c.rotateX(Math.PI / 2); c.translate(0, y, 0); return c; };
   const housing = new THREE.CylinderGeometry(3.6 * IN, 3.6 * IN, 6 * IN, 12, 1, true); housing.translate(0, 3.3 * IN, 0); // IC housing above the drywall (x-ray)
   return {
     a, R0, ring, mask, housing,
@@ -376,7 +376,7 @@ export function finishDeviceProducts(model, G, M, Q, pick, byType, roomAt) {
   // ceiling products
   for (const [x, h, y, , d, ex] of all(["smoke", "smoke_co"])) put("smoke", PR.smoke, dev, d.t === "smoke_co" ? "Smoke / CO alarm · 120V" : "Smoke alarm · 120V", x, h, y, ceilQ(ex));
   for (const [x, h, y, , , ex] of all(["exhaust"])) put("exhaust", PR.exhaust, dev, "Exhaust fan · ceiling grille", x, h, y, ceilQ(ex));
-  const flushG = new THREE.CylinderGeometry(0.36, 0.4, 0.1, 40).translate(0, -0.05 + 0.004, 0);
+  const flushG = new THREE.CylinderGeometry(0.36, 0.4, 0.1, 24).translate(0, -0.05 + 0.004, 0);
   for (const [x, h, y, , , ex] of all(["flush"])) put("flush", flushG, M.lamp || dev, "Surface LED ceiling light", x, h, y, ceilQ(ex));
   // recessed cans: 6" trims in rooms, 4-1/2" in closets / baths / small rooms; lensed wet-location trims at showers
   const SMALL = /w\.i\.c|pantry|closet|cl\.|pwdr|bath|utility|laundry|mud|stor|safe/i;

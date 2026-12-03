@@ -155,7 +155,7 @@ function lathe(profile, seg = 18) { return new THREE.LatheGeometry(profile.map((
 // Quarried Texas limestone: an irregular, lumpy mass (multi-octave displacement, one side broken flatter) with a flat
 // bed and top (the "pancake" bedding of Hill Country ledge stone), weathered rounded arrises and faint bedding lines on
 // the sides. ysc 0.5 → ~2 wide, ~0.6 tall; riprap uses a chunkier, less bedded form.
-function rockGeo(seed, detail = 2, { top = 0.6, bot = 0.7, ysc = 0.5, bed = 1 } = {}) {
+function rockGeo(seed, detail = 2, { top = 0.6, bot = 0.7, ysc = 0.5, bed = 1, soft = 0 } = {}) {
   const rnd = rng(seed), W = Array.from({ length: 7 }, (_, i) => [new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), (1.1 + i * 0.85 + rnd() * 0.6) * 2.2, rnd() * 6.283, 0.15 / (1 + i * 0.75)]);
   const cut = new THREE.Vector3(rnd() - 0.5, (rnd() - 0.5) * 0.3, rnd() - 0.5).normalize(), cutD = 0.55 + rnd() * 0.25, ph = rnd() * 6.283, sx = 0.88 + rnd() * 0.2, sz = 0.78 + rnd() * 0.2;
   let g = new THREE.IcosahedronGeometry(1, detail); g.deleteAttribute("normal"); g.deleteAttribute("uv"); g = mergeVertices(g);
@@ -169,12 +169,14 @@ function rockGeo(seed, detail = 2, { top = 0.6, bot = 0.7, ysc = 0.5, bed = 1 } 
     y += bed * 0.022 * Math.sin(y * 26 + ph) * side;                     // bedding lines on the faces
     p.setXYZ(i, v.x * sx, y * ysc, v.z * sz);
   }
+  let sm = null; if (soft) { g.computeVertexNormals(); sm = g.toNonIndexed().attributes.normal; } // smooth normals, per corner
   g = g.toNonIndexed(); g.computeVertexNormals();
+  if (sm) { const n = g.attributes.normal, w = new THREE.Vector3(); for (let i = 0; i < n.count; i++) { w.set(n.getX(i) * (1 - soft) + sm.getX(i) * soft, n.getY(i) * (1 - soft) + sm.getY(i) * soft, n.getZ(i) * (1 - soft) + sm.getZ(i) * soft).normalize(); n.setXYZ(i, w.x, w.y, w.z); } } // soften the facets of a coarse stone
   const uv = [], q = g.attributes.position; for (let i = 0; i < q.count; i++) uv.push(q.getX(i) * 0.9 + q.getY(i) * 0.4, q.getZ(i) * 0.9 + q.getY(i) * 0.4);
   g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   return g;
 }
-const pancakeGeo = (seed) => rockGeo(seed, 2);
+const pancakeGeo = (seed) => rockGeo(seed, 1, { soft: 0.45 }); // 80 faces (mobile budget: ~2,250 stones in the terrace walls)
 // solid boxes in a local frame (site furniture, pins): [w, h, d] centred at [x, y, z], rotated by Euler [rx, ry, rz]
 function boxPart(parts, [w, h, d], [x, y, z], [rx, ry, rz] = [0, 0, 0], bevel = 0) {
   const g = bevel ? roundBox(w, h, d, bevel) : new THREE.BoxGeometry(w, h, d);
@@ -536,6 +538,19 @@ function bladeHabit(rnd, kind, n, h, base, acc, share) {
   }
   return [pos, nrm, uv, col, idx];
 }
+// keep an evenly spaced fraction f of a card crown's cards, each grown by k about its own centre (k ≈ 1/√f keeps the
+// leaf cover): same crown shape and colouring, a fraction of the triangles (mobile budget for distant / lot trees)
+function thinCards([pos, nrm, uv, col], f, k) {
+  const P = [], N = [], U = [], Cc = [], I = [], n = pos.length / 12;
+  for (let i = 0, m = 0; i < n; i++) {
+    if (Math.floor((i + 1) * f) === Math.floor(i * f)) continue;
+    const o = i * 12, c = [0, 1, 2].map((a) => (pos[o + a] + pos[o + 3 + a] + pos[o + 6 + a] + pos[o + 9 + a]) / 4);
+    for (let v = 0; v < 4; v++) for (let a = 0; a < 3; a++) { P.push(c[a] + (pos[o + v * 3 + a] - c[a]) * k); N.push(nrm[o + v * 3 + a]); Cc.push(col[o + v * 3 + a]); }
+    for (let v = 0; v < 8; v++) U.push(uv[i * 8 + v]);
+    const b = m++ * 4; I.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  }
+  return [P, N, U, Cc, I];
+}
 function geoOf([pos, nrm, uv, col, idx]) {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
@@ -881,8 +896,9 @@ export function buildSurroundings(ctx, leafTex) {
     G.site.add(ctx.pick(im, label)); if (tr) { tr.castShadow = true; G.site.add(ctx.pick(tr, "Existing live oak trunks")); }
   };
   // live oak: broad, low, spreading crown of several lobes; Ashe juniper: dense, foliage to the ground, irregular cone
-  cardSet(oaks, geoOf(cardCanopy(rnd, 760, 0.5, C(0x4a5a32), C(0x3a4829), 0.35, 7)), null, 0.5, 0.32, `Existing live oaks · ${oaks.length}, native`);
-  cardSet(juns, geoOf(cardCanopy(rnd, 420, 1.35, C(0x3c4a34), C(0x56603f), 0.3, 4)), null, 1.35, 0, `Ashe juniper · ${juns.length}, native stand`);
+  // (the full crowns are still generated so the seeded layout below is unchanged; 110 ft+ away, fewer larger cards read the same)
+  cardSet(oaks, geoOf(thinCards(cardCanopy(rnd, 760, 0.5, C(0x4a5a32), C(0x3a4829), 0.35, 7), 0.42, 1.5)), null, 0.5, 0.32, `Existing live oaks · ${oaks.length}, native`);
+  cardSet(juns, geoOf(thinCards(cardCanopy(rnd, 420, 1.35, C(0x3c4a34), C(0x56603f), 0.3, 4), 0.42, 1.5)), null, 1.35, 0, `Ashe juniper · ${juns.length}, native stand`);
   // ---- beyond the lot: tree masses (low-poly crowns), denser along the river ----
   const far = [];
   const cluster = (cx, cy, n, spread, rLo, rHi) => { for (let i = 0; i < n; i++) { const a = rnd() * 6.3, d = Math.sqrt(rnd()) * spread, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d; const D = Math.hypot(x, y); if (D < 640 || D > 2900) continue; if (!free(x, y, 6)) continue; far.push([x, y, rLo + rnd() * (rHi - rLo), rnd()]); } };
@@ -890,14 +906,21 @@ export function buildSurroundings(ctx, leafTex) {
   for (let x = -2800; x < 2800; x += 34) { const y = -860 + Math.sin(x / 410) * 70 + Math.sin(x / 137) * 22; cluster(x, y, 3, 60, 14, 28); } // riparian pecan / cypress / sycamore along the Guadalupe
   if (far.length) {
     // lighter cards than the lot's trees (fewer, larger leaf clusters): the same leaf texture, so they read as foliage, not blobs
-    const geoA = geoOf(cardCanopy(rnd, 120, 0.72, C(0x4b5c34), C(0x3a4829), 0.35, 5)), geoB = geoOf(cardCanopy(rnd, 100, 1.2, C(0x3c4a34), C(0x535e3e), 0.3, 3));
+    // distance-graded (mobile budget): the crown keeps 40 % of its cards inside 1,100 ft, 20 % to 1,800 ft and 9 % beyond,
+    // where the fog has already taken most of the contrast; cards grow to keep the same leaf cover
+    const cA = cardCanopy(rnd, 120, 0.72, C(0x4b5c34), C(0x3a4829), 0.35, 5), cB = cardCanopy(rnd, 100, 1.2, C(0x3c4a34), C(0x535e3e), 0.3, 3);
+    const TIER = [[1100, 0.4], [1800, 0.2], [1e9, 0.09]], tierOf = (x, y) => { const D = Math.hypot(x, y); return TIER.findIndex(([d]) => D < d); };
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.95, side: THREE.DoubleSide, map: leafTex, alphaTest: 0.4 });
-    for (const [geo, pick, label] of [[geoA, (t) => t < 0.55, "Distant live oak / pecan masses"], [geoB, (t) => t >= 0.55, "Distant juniper masses"]]) {
+    for (const [cv, sq, pick, label] of [[cA, 0.72, (t) => t < 0.55, "Distant live oak / pecan masses"], [cB, 1.2, (t) => t >= 0.55, "Distant juniper masses"]]) {
       const L = far.filter((f) => pick(f[3])); if (!L.length) continue;
-      const im = new THREE.InstancedMesh(geo, mat, L.length);
-      L.forEach(([x, y, R, t], i) => { const sq = geo === geoA ? 0.72 : 1.2; q4.setFromEuler(e4.set(0, rnd() * 6.3, 0)); m4.compose(v4.set(x, Z(x, y) + R * sq * 0.85, y), q4, s4.set(R, R, R)); im.setMatrixAt(i, m4);
-        const k = 0.72 + rnd() * 0.36; im.setColorAt(i, col.setRGB(k * (0.95 + rnd() * 0.1), k, k * (0.9 + rnd() * 0.1))); });
-      im.receiveShadow = false; im.castShadow = false; G.site.add(ctx.pick(im, label));
+      const items = L.map(([x, y, R]) => { q4.setFromEuler(e4.set(0, rnd() * 6.3, 0)); const m = new THREE.Matrix4().compose(v4.set(x, Z(x, y) + R * sq * 0.85, y), q4, s4.set(R, R, R));
+        const k = 0.72 + rnd() * 0.36; return [tierOf(x, y), m, new THREE.Color().setRGB(k * (0.95 + rnd() * 0.1), k, k * (0.9 + rnd() * 0.1))]; });
+      TIER.forEach(([, f], ti) => {
+        const T = items.filter((it) => it[0] === ti); if (!T.length) return;
+        const im = new THREE.InstancedMesh(geoOf(thinCards(cv, f, 1 / Math.sqrt(f))), mat, T.length);
+        T.forEach(([, m, c], i) => { im.setMatrixAt(i, m); im.setColorAt(i, c); });
+        im.receiveShadow = false; im.castShadow = false; G.site.add(ctx.pick(im, label));
+      });
     }
   }
   Q.existingTrees = oaks.length + juns.length;
