@@ -5,7 +5,7 @@
 // No furniture (owner's rule).
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { Buf, box, boxFaces, slab, P, V3, inPoly, polyArea, placed, yawOf } from "./geom.js";
+import { Buf, box, boxFaces, slab, P, V3, inPoly, polyArea, placed, yawOf } from "./geom.js?v=16";
 
 /* ───────── shared spatial queries ───────── */
 export function makeQueries(C) {
