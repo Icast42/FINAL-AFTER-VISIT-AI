@@ -7,8 +7,8 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { buildHouse, inPoly } from "./house.js?v=13";
-import { priceIt, money, fmt, SOURCES, cashFlow, SCHEDULE } from "./estimate.js?v=13";
+import { buildHouse, inPoly } from "./house.js?v=14";
+import { priceIt, money, fmt, SOURCES, cashFlow, SCHEDULE } from "./estimate.js?v=14";
 import * as TX from "./textures.js";
 
 const $ = (s) => document.querySelector(s);
@@ -22,7 +22,7 @@ const STAGES = [
   { name: "Framing", desc: "2x6 exterior / 2x4 interior studs @ 16\" o.c., I-joist second floor, rafters @ 24\" o.c.", on: ["site", "foundation", "framing"] },
   { name: "Dry-in", desc: "Sheathing + weather barrier, roof underlayment, windows and exterior doors set.", on: ["site", "foundation", "framing", "sheathing", "roof", "openings"] },
   { name: "MEP rough-in", desc: "Electrical per sheets 9–10; plumbing and HVAC are designed rough-ins (no MEP sheets in the set).", on: ["site", "foundation", "framing", "sheathing", "roof", "openings", "plumbing", "electrical", "hvac"] },
-  { name: "Insulation", desc: "Spray foam at the roof deck (unvented attic) and wall cavity insulation, IECC 2021 CZ2.", on: ["site", "foundation", "framing", "sheathing", "roof", "openings", "plumbing", "electrical", "hvac", "insulation"] },
+  { name: "Insulation", desc: "Glass fiber batts in the walls and insulation over the ceilings in a vented attic (sheet 10, cover note 7); R-values per IECC Table R402.1.3.", on: ["site", "foundation", "framing", "sheathing", "roof", "openings", "plumbing", "electrical", "hvac", "insulation"] },
   { name: "Drywall", desc: "Gypsum board walls and ceilings; systems are now inside the walls.", on: ["site", "foundation", "framing", "sheathing", "roof", "openings", "drywall", "insulation"] },
   { name: "Exterior finishes", desc: "Chopped limestone (~78%), vertical wood siding (~22%), flat concrete tile and standing-seam metal.", on: ["site", "foundation", "roof", "openings", "drywall", "exterior"] },
   { name: "Interior finishes", desc: "White oak, tile, wood T&G ceilings, exposed beams, cabinetry, fixtures, doors.", on: ["site", "foundation", "roof", "openings", "drywall", "exterior", "interior", "doors", "fixtures"] },
@@ -836,7 +836,7 @@ function walkStart() {
   if (S.stage !== 9) applyStage(9);
   if (xrMode !== "off") xrPreset("off");
   camera.fov = 62; camera.near = 0.15; camera.updateProjectionMatrix();
-  walk.yaw = 0; walk.pitch = -0.04; // face north, from the foyer toward the great room
+  walk.yaw = 0; walk.pitch = -0.04; // face up the sheet, from the foyer toward the great room
   document.body.classList.add("walking"); $("#walkHud").hidden = false; $("#walkBtn").setAttribute("aria-pressed", "true");
   walkTo(1); toast(mobile ? "Walk mode · drag to look, hold the arrows to move" : "Walk mode · drag to look, W A S D to move");
 }
@@ -883,7 +883,7 @@ let intel = null;
 $("#intelBtn").addEventListener("click", async () => {
   if (!H) return;
   if (!intel) {
-    const mod = await import("./intel.js?v=13");
+    const mod = await import("./intel.js?v=14");
     intel = mod.createIntel({
       H, priceIt, money,
       getState: () => ({ opt: S.opt, tier: S.tier }),

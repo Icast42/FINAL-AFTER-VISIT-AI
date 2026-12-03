@@ -10,6 +10,11 @@ const smooth = (t) => t * t * (3 - 2 * t);
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 
+/** True north measured clockwise from the top of the plan sheets. Sheet 2 survey bearings give 106.07°
+ *  (S89°22'55"W, N61°47'50"E and S64°47'17"W lot lines all agree to 0.02°); the Strata landscape north arrow (L0.0/L1.0) reads ~107°.
+ *  So the rear (pool) elevation faces WSW (az ≈ 254°) and the entry faces ENE (≈ 74°). */
+export const NORTH_DEG = 106.07;
+
 /** Solar azimuth (degrees clockwise from true north) and apparent altitude (degrees, refraction-corrected). */
 export function sunPosition(date, lat = 29.703, lon = -98.124) {
   const jd = date.getTime() / 86400000 + 2440587.5;
@@ -85,7 +90,10 @@ export function createSun({ light, hemi, center = [-25, 0, 0], radius = 320, req
     const date = localDate(year, month, day, hour);
     const { azimuthDeg, altitudeDeg } = sunPosition(date);
     const az = azimuthDeg * RAD, alt = altitudeDeg * RAD;
-    const dir = new THREE.Vector3(Math.sin(az) * Math.cos(alt), Math.sin(alt), -Math.cos(az) * Math.cos(alt));
+    // true north in plan coordinates (x right, y down the sheet): NORTH_DEG clockwise from the top of the sheet
+    const nr = NORTH_DEG * RAD, Nx = Math.sin(nr), Ny = -Math.cos(nr), Ex = -Ny, Ey = Nx;
+    const h = Math.cos(alt), dx = (Nx * Math.cos(az) + Ex * Math.sin(az)) * h, dy = (Ny * Math.cos(az) + Ey * Math.sin(az)) * h;
+    const dir = new THREE.Vector3(dx, Math.sin(alt), dy);
     if (light) {
       light.position.copy(c).addScaledVector(dir, radius);
       light.target.position.copy(c);

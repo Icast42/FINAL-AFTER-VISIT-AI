@@ -73,8 +73,8 @@ export function lineItems(Q, meta, opt) {
   add("Roofing", "Standing-seam metal roofing", Math.round(Q.metalSF / 100), "sq", [1100, 1400, 1800], "low-slope sheds & awning");
   add("Roofing", "Gutters, flashing, crickets", 1, "ls", [18000, 28000, 40000], "", true);
   add("Envelope", "Vertical wood siding", Math.round(Q.sidingSF), "sf", [14, 18, 26]);
-  add("Envelope", "Spray foam at roof deck (unvented attic)", Math.round(Q.foamSF), "sf", [2.0, 2.6, 3.2]);
-  add("Envelope", "Wall insulation", Math.round(Q.battSF), "sf", [1.3, 1.8, 2.6]);
+  add("Envelope", "Attic insulation · glass fiber over ceilings, batts at vaults (vented attic)", Math.round(Q.atticSF || 0), "sf", [1.1, 1.5, 2.1], "cover note 7 (attic cross-ventilation) · R-value per IECC Table R402.1.3");
+  add("Envelope", "Wall insulation · glass fiber batts", Math.round(Q.battSF), "sf", [1.3, 1.8, 2.6], "sheet 10 wall sections");
   // 08 · Openings
   const sch = meta.schedule || {};
   add("Openings", "Steel-look aluminum windows · 66 units (window schedule)", sch.windowSF || Math.round(Q.windowSF), "sf", [120, 150, 210], `schedule ${sch.windowSF} SF · model measures ${Math.round(Q.windowSF)} SF / ${Q.windowUnits} units`);
@@ -115,7 +115,7 @@ const TAGS = [
   [/^Wall, floor & roof framing/, "framing", 2], [/^Steel \/ flitch/, "steel", 2], [/^Exposed beams/, "beams", 8], [/^Custom cabinetry/, "cabinets", 8],
   [/^Interior doors/, "intdoors", 8], [/^Base, casing/, "trim", 8], [/^Stair/, "stair", 8],
   [/^Flat concrete tile/, "tile", 7], [/^Standing-seam/, "metalroof", 7], [/^Gutters/, "gutters", 7], [/^Vertical wood siding/, "siding", 7],
-  [/^Spray foam/, "foam", 5], [/^Wall insulation/, "batt", 5],
+  [/^Attic insulation/, "foam", 5], [/^Wall insulation/, "batt", 5],
   [/^Steel-look aluminum windows/, "windows", 3], [/^Storefront/, "storefront", 3], [/^Exterior doors/, "extdoors", 3], [/^Full-view glass garage/, "garagedoors", 7],
   [/^Drywall/, "drywall", 6], [/^Paint/, "paint", 8], [/^Wide-plank white oak/, "woodfloor", 8], [/^Tile floors/, "tilefloor", 8], [/^Shower \/ tub/, "walltile", 8], [/^Countertops/, "counters", 8],
   [/^Fireplaces/, "fireplaces", 4], [/^Shower glass/, "specialties", 8], [/^Engineering, survey/, "other", 0], [/^Appliance package/, "appliances", 8],

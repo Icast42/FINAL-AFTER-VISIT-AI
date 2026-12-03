@@ -2,7 +2,8 @@
 // recommendations and saved design versions. Everything here is computed from the same model the 3D view draws.
 // Reliability levels:  Verified = read from the plan set · Calculated = measured on the model ·
 // Provisional = designed by us where the set is silent (code-based) · Unresolved = needs a document we don't have.
-import { inPoly } from "./house.js?v=13";
+import { inPoly } from "./house.js?v=14";
+import { NORTH_DEG } from "./sun.js";
 
 const REL = {
   V: ["Verified", "#2BD98A", "Read directly from the MSA plan set (schedules, symbols, dimensions)."],
@@ -18,18 +19,6 @@ const usd = (v) => "$" + n0(v);
 
 /* ───────── geometry helpers ───────── */
 const centroid = (poly) => { let x = 0, y = 0; for (const p of poly) { x += p[0]; y += p[1]; } return [x / poly.length, y / poly.length]; };
-const roomsNamed = (m, re) => m.rooms.filter((r) => r.name && re.test(r.name));
-const devIn = (m, r, types) => m.electrical.filter((e) => e.lvl === r.lvl).flatMap((e) => e.devices).filter((d) => types.includes(d.t) && inPoly(d.x, d.y, r.poly));
-function opsOf(m, r) { // openings on the room's boundary: test both sides of the opening
-  return m.openings.filter((o) => o.lvl === r.lvl && o.u && [1, -1].some((s) => inPoly(o.c[0] - o.u[1] * 0.9 * s, o.c[1] + o.u[0] * 0.9 * s, r.poly)));
-}
-const facing = (m, o) => { // compass direction the exterior face of an opening looks toward (model: -y = north, +x = east)
-  const nx = -o.u[1], ny = o.u[0];
-  const c = m.__ctr || (m.__ctr = centroid(m.l2footprint && m.l2footprint.length ? m.rooms.filter((r) => r.lvl === 1).flatMap((r) => r.poly) : [[0, 0]]));
-  const s = (o.c[0] - c[0]) * nx + (o.c[1] - c[1]) * ny >= 0 ? 1 : -1;
-  const ang = (Math.atan2(nx * s, -ny * s) * 180) / Math.PI; // 0 = north, 90 = east
-  return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][((Math.round(ang / 45) % 8) + 8) % 8];
-};
 
 /* ───────── 1D cutting stock (first-fit decreasing, kerf ⅛") ───────── */
 function ffd(pieces, stock, kerf = 1 / 96) {
@@ -100,74 +89,73 @@ const tally = (arr) => arr.reduce((o, k) => ((o[k] = (o[k] || 0) + 1), o), {});
 
 /* ───────── wire routing estimate (Provisional) ───────── */
 const CKT = { // device type → [circuit class, gauge, devices per circuit]
-  can: ["Lighting 15A", "14/2 NM-B", 10], accent: ["Lighting 15A", "14/2 NM-B", 10], sconce: ["Lighting 15A", "14/2 NM-B", 10], pendant: ["Lighting 15A", "14/2 NM-B", 10], chandelier: ["Lighting 15A", "14/2 NM-B", 10], linear: ["Lighting 15A", "14/2 NM-B", 10], ucl: ["Lighting 15A", "14/2 NM-B", 10], toekick: ["Lighting 15A", "14/2 NM-B", 10], flush: ["Lighting 15A", "14/2 NM-B", 10], fan: ["Lighting 15A", "14/3 NM-B", 6], exhaust: ["Lighting 15A", "14/2 NM-B", 6], ext_light: ["Exterior lighting 15A", "14/2 NM-B", 8], flood: ["Exterior lighting 15A", "14/2 NM-B", 8],
+  can: ["Lighting 15A", "14/2 NM-B", 10], panel24: ["Lighting 15A", "14/2 NM-B", 10], accent: ["Lighting 15A", "14/2 NM-B", 10], sconce: ["Lighting 15A", "14/2 NM-B", 10], pendant: ["Lighting 15A", "14/2 NM-B", 10], chandelier: ["Lighting 15A", "14/2 NM-B", 10], linear: ["Lighting 15A", "14/2 NM-B", 10], ucl: ["Lighting 15A", "14/2 NM-B", 10], toekick: ["Lighting 15A", "14/2 NM-B", 10], flush: ["Lighting 15A", "14/2 NM-B", 10], fan: ["Lighting 15A", "14/3 NM-B", 6], exhaust: ["Lighting 15A", "14/2 NM-B", 6], ext_light: ["Exterior lighting 15A", "14/2 NM-B", 8], flood: ["Exterior lighting 15A", "14/2 NM-B", 8],
   rec: ["Receptacles 20A", "12/2 NM-B", 8], rec_usb: ["Receptacles 20A", "12/2 NM-B", 8], rec_high: ["Receptacles 20A", "12/2 NM-B", 8], rec_floor: ["Receptacles 20A", "12/2 NM-B", 6], rec_drawer: ["Receptacles 20A", "12/2 NM-B", 6], rec_ct: ["Kitchen / bath 20A (GFCI)", "12/2 NM-B", 4], rec_gfi: ["Kitchen / bath 20A (GFCI)", "12/2 NM-B", 4], rec_wp: ["Exterior receptacles 20A (GFCI)", "12/2 UF-B", 6],
-  rec_appl: ["Dedicated appliance 20A", "12/2 NM-B", 1], rec_220: ["240V appliance (dryer/range)", "10/3 NM-B · 6/3 at range", 1], rec_ev: ["EV charger 50A", "6/3 NM-B", 1], heater: ["240V appliance (dryer/range)", "10/2 NM-B", 1],
+  rec_appl: ["Dedicated appliance 20A", "12/2 NM-B", 1], rec_220: ["240V appliance (dryer/range)", "10/3 NM-B · 6/3 at range", 1], rec_ev: ["EV plug (rating not on plans)", "size per charger · NEC 625", 1], heater: ["Heater (per product)", "size per nameplate", 1],
   smoke: ["Smoke / CO interconnect", "14/3 NM-B", 12], smoke_co: ["Smoke / CO interconnect", "14/3 NM-B", 12],
   tv_data: ["Low voltage (Cat6A + RG6)", "Cat6A + RG6", 1], av_box: ["Low voltage (Cat6A + RG6)", "Cat6A + RG6", 1], pb: ["Low voltage (Cat6A + RG6)", "18/2 bell", 1],
 };
 export function wiring(m) {
-  const all = m.electrical.flatMap((e) => e.devices.map((d) => ({ ...d, lvl: e.lvl })));
-  const panels = all.filter((d) => d.t === "panel24");
-  const home = (d) => { // nearest panel (any level), Manhattan + 9' per floor change + 6' service loop
-    let best = 1e9; for (const p of panels) best = Math.min(best, Math.abs(p.x - d.x) + Math.abs(p.y - d.y) + (p.lvl !== d.lvl ? 11 : 0));
-    return (panels.length ? best : 60) + 6;
-  };
+  // The plan set does not locate the service panel. Assumed (Provisional): main panel in the Utility room,
+  // a second-floor sub-panel at the landing, and a sub-panel in the detached garage.
+  const ctr = (name, lvl) => { const r = m.rooms.find((q) => q.name === name && q.lvl === lvl); return r ? centroid(r.poly) : null; };
+  const gDev = (m.electrical[2]?.devices || []);
+  const gC = gDev.length ? [gDev.reduce((a, d) => a + d.x, 0) / gDev.length, gDev.reduce((a, d) => a + d.y, 0) / gDev.length] : [-130, 45];
+  const P = { main: { name: "Main panel · Utility (assumed)", lvl: 1, xy: ctr("Utility", 1) || [0, 30] }, l2: { name: "Sub-panel · L2 landing (assumed)", lvl: 2, xy: ctr("Landing / Hall", 2) || [-10, 15] }, gar: { name: "Sub-panel · detached garage (assumed)", lvl: 1, xy: gC } };
+  const all = m.electrical.flatMap((e, i) => e.devices.map((d) => ({ ...d, lvl: e.lvl, pan: i === 2 ? "gar" : e.lvl === 2 ? "l2" : "main" })));
+  const home = (d) => { const p = P[d.pan]; return Math.abs(p.xy[0] - d.x) + Math.abs(p.xy[1] - d.y) + 10; }; // + drop / rise into the panel
   const groups = new Map();
   for (const d of all) { const c = CKT[d.t]; if (!c) continue; const k = c[0] + "|" + c[1]; (groups.get(k) || groups.set(k, { cls: c[0], gauge: c[1], per: c[2], devs: [] }).get(k)).devs.push(d); }
   const rows = [];
   for (const g of groups.values()) {
-    // circuits: spatial greedy chains — start at the device farthest from a panel, chain nearest neighbours up to the per-circuit cap
-    const left = [...g.devs]; let lf = 0, circuits = 0;
-    while (left.length) {
-      left.sort((a, b) => home(b) - home(a));
-      let cur = left.shift(); const chain = [cur];
-      while (chain.length < g.per && left.length) {
-        let bi = 0, bd = 1e9; left.forEach((d, i) => { const dd = Math.abs(d.x - cur.x) + Math.abs(d.y - cur.y) + (d.lvl !== cur.lvl ? 11 : 0); if (dd < bd) { bd = dd; bi = i; } });
-        if (bd > 45) break; // don't stretch a circuit across the house
-        lf += bd + (/^rec|tv|av/.test(cur.t) ? 4 : 2); cur = left.splice(bi, 1)[0]; chain.push(cur);
+    let lf = 0, circuits = 0;
+    for (const pan of ["main", "l2", "gar"]) {
+      const left = g.devs.filter((d) => d.pan === pan);
+      while (left.length) {
+        left.sort((a, b) => home(b) - home(a));
+        let cur = left.shift(); const chain = [cur];
+        while (chain.length < g.per && left.length) {
+          let bi = 0, bd = 1e9; left.forEach((d, i) => { const dd = Math.abs(d.x - cur.x) + Math.abs(d.y - cur.y); if (dd < bd) { bd = dd; bi = i; } });
+          if (bd > 45) break; // don't stretch a circuit across the house
+          lf += bd + (/^rec|tv|av/.test(cur.t) ? 4 : 2); cur = left.splice(bi, 1)[0]; chain.push(cur);
+        }
+        lf += home(chain[chain.length - 1]) + 4; circuits++;
       }
-      lf += home(chain[chain.length - 1]) + 4; circuits++;
     }
     rows.push({ ...g, n: g.devs.length, circuits, lf: Math.round(lf * 1.1) }); // +10% for bends, boxes, makeup
   }
   rows.sort((a, b) => b.lf - a.lf);
-  return { rows, panels: panels.length };
+  const feeder = (p) => Math.round((Math.abs(p.xy[0] - P.main.xy[0]) + Math.abs(p.xy[1] - P.main.xy[1]) + (p.lvl === 2 ? 14 : 0) + 15) * 1.1);
+  const feeders = [{ cls: "Feeder · main → L2 sub-panel", gauge: "size by load calc", lf: feeder(P.l2) }, { cls: "Feeder · main → garage sub-panel (underground)", gauge: "size by load calc", lf: feeder(P.gar) }];
+  return { rows, feeders, panels: Object.values(P).map((p) => p.name) };
 }
 
-/* ───────── QC / conflict detection ───────── */
+/* ───────── QC: every item below was checked by eye against the MSA plan set (sheet cited) ─────────
+   Only the stud/opening check is computed live; device-in-room tests on the model's room outlines were dropped
+   because rooms are split into several outlines (closets, alcoves) and gave false results. */
+const roomPt = (m, name, lvl) => { const r = m.rooms.find((q) => q.name === name && (!lvl || q.lvl === lvl)); return r ? [...centroid(r.poly), r.lvl] : null; };
 export function qc(m, H) {
-  const out = []; // {sev: "conflict"|"review"|"ok", area, title, detail, where:[x,y,lvl]?, rel}
-  const add = (sev, area, title, detail, r, relK = "C") => out.push({ sev, area, title, detail, where: r ? [...centroid(r.poly), r.lvl] : null, rel: relK });
-  // egress: every sleeping room needs an operable window/door with a ≤ 44" sill (IRC R310)
-  for (const r of roomsNamed(m, /^Bedroom|Primary Bedroom/i)) {
-    const ops = opsOf(m, r).filter((o) => o.ext);
-    const egress = ops.filter((o) => o.kind !== "window" || ((o.op === "csmt" || !o.op) && (o.sill ?? 0) <= 3.67));
-    if (!ops.length) add("conflict", "Life safety", `${r.name}: no exterior opening found`, "IRC R310 requires an emergency escape opening in every sleeping room.", r);
-    else if (!egress.length) add("conflict", "Life safety", `${r.name}: no compliant egress opening`, `${ops.length} exterior opening(s), all fixed or sill > 44" AFF. Confirm an operable casement (5.7 SF net clear) with the architect.`, r);
-    else add("ok", "Life safety", `${r.name}: egress opening present`, `${egress.length} qualifying opening(s): ${egress.map((o) => (o.kind === "window" ? `${ftin(o.w)} ${o.op || "operable"} window, sill ${ftin(o.sill ?? 0)}` : `${o.kind} ${ftin(o.w)}`)).join(" · ")}. Net clear area to be confirmed on the window submittal.`, r);
-    const sm = devIn(m, r, ["smoke", "smoke_co"]);
-    if (!sm.length) add("conflict", "Life safety", `${r.name}: no smoke alarm drawn`, "IRC R314.3 requires a smoke alarm in each sleeping room. Sheets 9–10 show none inside this room outline.", r, "V");
-  }
-  // bathrooms need exhaust (IRC R303.3) unless an operable window is provided
-  for (const r of roomsNamed(m, /Bath|Pwdr/i)) {
-    const ex = devIn(m, r, ["exhaust"]);
-    const win = opsOf(m, r).some((o) => o.kind === "window" && o.op && o.op !== "fixed");
-    if (!ex.length && !win) add("review", "Ventilation", `${r.name}: no exhaust fan drawn`, "IRC R303.3: provide a 50 cfm intermittent / 20 cfm continuous fan ducted outside (no operable window found).", r, "V");
-  }
-  // GFCI: wet-area receptacles drawn as standard duplex
-  for (const r of roomsNamed(m, /Bath|Pwdr|Kitchen|Utility|Mud|Pantry/i)) {
-    const std = devIn(m, r, ["rec", "rec_usb"]);
-    if (std.length) add("review", "Electrical", `${r.name}: ${std.length} standard receptacle(s) in a GFCI area`, "NEC 210.8(A): protect with GFCI devices or dual-function breakers; mark on the panel schedule.", r, "V");
-  }
-  // plumbing fixtures must land inside a room (or be an exterior fixture)
-  const outdoor = new Set(["hb", "grill", "pool", "ws", "fp"]);
-  for (const f of m.plumbing.fixtures) {
-    if (outdoor.has(f.t)) continue;
-    const r = m.rooms.find((r) => r.lvl === f.lvl && inPoly(f.x, f.y, r.poly));
-    if (!r) out.push({ sev: "review", area: "Plumbing", title: `${f.label || f.t}: not inside a named room outline`, detail: "Fixture sits outside every room polygon on its level (check wall location / chase).", where: [f.x, f.y, f.lvl], rel: "C" });
-  }
-  // studs crossing rough openings: re-check the framing that was actually placed
+  const out = [];
+  const add = (sev, area, title, detail, ev, relK, where = null) => out.push({ sev, area, title, detail, ev, rel: relK, where });
+  // life safety
+  add("ok", "Egress · IRC R310 (cover note 4)", "Primary Bedroom: exterior door panels", "Storefronts SF01 (12'-0\" × 8'-0\") and SF02 (6'-0\" × 8'-0\") include exterior door panels; an exterior door satisfies R310.1.", "Sheet 3", "V", roomPt(m, "Primary Bedroom"));
+  add("ok", "Egress · IRC R310", "Bedroom #2: 3'-0\" × 7'-0\" casement", "CSMT/DL, 8'-0\" head height → 12\" sill (≤ 44\").", "Sheet 3", "V", roomPt(m, "Bedroom #2"));
+  add("ok", "Egress · IRC R310", "Bedroom #3: 2 – 2'-6\" × 6'-0\" casements", "CSMT/DL mulled, 9'-0\" head height → 36\" sill.", "Sheet 4", "V", roomPt(m, "Bedroom #3"));
+  add("ok", "Egress · IRC R310", "Bedroom #4: 2 – 3'-0\" × 6'-0\" casements", "CSMT/DL, 8'-0\" head height → 24\" sill.", "Sheet 4", "V", roomPt(m, "Bedroom #4"));
+  add("ok", "Egress · IRC R310", "Bedroom #5: 2 – 3'-0\" × 7'-0\" casements", "CSMT/DL mulled, 9'-0\" head height → 24\" sill.", "Sheet 4", "V", roomPt(m, "Bedroom #5"));
+  add("review", "Egress · IRC R310", "Net clear opening depends on the casement product", "Cover note 4 requires 5.7 SF net clear, 24\" clear height, 20\" clear width. The unit sizes allow it; confirm on the window submittal (sash and hinge type reduce the clear opening).", "Sheet 1 note 4", "U");
+  add("ok", "Fall protection · IRC R312.2", "Second-floor bedroom sills are at or above 24\"", "Bedrooms #4 and #5 sit exactly at 24\" (the minimum where no window opening control device is used); keep finished sills ≥ 24\" or add opening-control devices.", "Sheet 4", "V");
+  add("ok", "Smoke alarms · IRC R314.3 (cover note 11)", "Every sleeping room has a smoke detector", "110V SD in the Primary Bedroom, Bedrooms #2–#5 and the Study; 110V SD/CMD in the halls outside the sleeping areas on both floors. 6 SD + 6 SD/CMD drawn.", "Sheets 9–10", "V");
+  add("ok", "CO alarms · IRC R315", "Smoke/CO combination alarms outside sleeping areas", "Required here: fuel-burning appliances (tankless gas water heater, DV fireplaces, 48\" range). SD/CMD units are drawn on both floors.", "Sheets 3, 9–10", "V");
+  add("ok", "Stairs · IRC R311.7 / R302.7", "Main stair geometry", "20 risers @ 7.50\" (max 7¾\"), treads 10\" (min 10\"), handrail 34\" (34–38\"), guard 42\" (min 36\"), 1-hr gypsum under the stair (cover note 6).", "Sheet 10 section", "V");
+  add("ok", "Ventilation · IRC R303.3", "Exhaust fan in every bathroom", "EXH. drawn in the Primary Bath (2), Baths 2–6, Powders 1–2 and the Utility: 10 fans.", "Sheets 9–10", "V");
+  // electrical (NEC edition is set by the AHJ; Texas TDLR adopted NEC 2023)
+  add("review", "GFCI · NEC 2023 210.8(A)(6), 210.8(D)", "Kitchen appliance receptacles are not marked GFI", "Countertop and island receptacles are GFI / CT-GFI. The dishwasher and 48\" refrigerator receptacles, the disposal (push-button P.B. at the sink) and the 220V range receptacle carry no GFI mark; NEC 2023 extends GFCI to all kitchen receptacles up to 250 V and to dishwasher outlets. Usually solved with GFCI breakers — confirm the edition the AHJ enforces.", "Sheet 9", "V", roomPt(m, "Kitchen"));
+  add("review", "GFCI · NEC 2023 210.8(A)(10)", "Utility: washer and 220V dryer receptacles not marked GFI", "All counter receptacles in the Utility are GFI. NEC 2023 covers 125–250 V receptacles in laundry areas.", "Sheet 9", "V", roomPt(m, "Utility"));
+  add("review", "GFCI · NEC 2023 210.8(A)(10)", "Primary W.I.C. wash/dry: washer and 220V dryer receptacles not marked GFI", "Same requirement as the Utility.", "Sheet 9", "V", roomPt(m, "Primary W.I.C."));
+  add("review", "GFCI · NEC 2023 210.8(A)(7)", "Game room: standard duplex about 2½ ft from the bar sink", "On the wall beside the door panel at the end of the bar; receptacles within 6 ft of a sink need GFCI. The bar receptacles themselves are GFI.", "Sheet 9", "V", roomPt(m, "Game Room + Golf Sim"));
+  add("review", "Receptacles · NEC 210.52(A)", "Den: 2 receptacles drawn, none on the fireplace wall", "Check wall-space spacing (no point along a wall more than 6 ft from a receptacle) once furniture and the TV location are set.", "Sheet 9", "V", roomPt(m, "Den"));
+  // framing: live geometric check on the model
   {
     const S = H?.Q?.cut?.studs || [], f2 = H?.FFL2 ?? 12;
     let hit = 0; const bad = [];
@@ -176,50 +164,56 @@ export function qc(m, H) {
       for (const s of S) {
         const dx = s[2] - o.c[0], dy = s[3] - o.c[1], al = dx * o.u[0] + dy * o.u[1], pe = -dx * o.u[1] + dy * o.u[0];
         if (Math.abs(pe) > 0.45 || Math.abs(al) > o.w / 2 - 0.25) continue;
-        // the floor this member stands on: L1 slab, or the L2 deck (split level: 12'-6" or 13'-6")
-        const base = o.lvl === 1 ? 0 : s[4] - 0.13 > f2 - 0.3 && s[4] - 0.13 < f2 + 1.3 ? s[4] - 0.13 : null;
+        const base = o.lvl === 1 ? 0 : s[4] - 0.13 > f2 - 0.3 && s[4] - 0.13 < f2 + 1.3 ? s[4] - 0.13 : null; // L2 is split-level
         if (base == null || (o.lvl === 1 && s[4] > 1)) continue;
         const lo = base + Math.max(o.sill ?? 0, 0) + 0.3, hi = base + (o.head ?? 7) - 0.3;
         if (s[4] < hi && s[5] > lo) { hit++; if (bad.length < 4) bad.push(o); break; }
       }
     }
-    out.push({ sev: hit ? "conflict" : "ok", area: "Framing", title: hit ? `${hit} opening(s) with a stud through the rough opening` : "No studs inside any rough opening", detail: `${S.length.toLocaleString()} framing members checked against ${m.openings.length} openings (sill → head, full width).`, where: hit ? [bad[0].c[0], bad[0].c[1], bad[0].lvl] : null, rel: "C" });
+    add(hit ? "conflict" : "ok", "Framing · model check", hit ? `${hit} opening(s) with a stud inside the rough opening` : "No studs inside any rough opening", `${S.length.toLocaleString()} framing members on the model checked against ${m.openings.length} openings (sill → head, full width).`, "Model", "C", hit ? [bad[0].c[0], bad[0].c[1], bad[0].lvl] : null);
   }
-  // what the set does not contain
-  for (const [t, d] of [
-    ["No structural sheets", "Foundation design, beam/header sizes, uplift & shear walls need the engineer's sealed drawings. Sizes shown are provisional."],
-    ["No MEP sheets", "Plumbing, HVAC and wire routing are designed rough-ins to code; a licensed MEP designer must confirm sizes and loads (Manual J/S/D, NEC 220 load calc)."],
-    ["No window / door product schedule", "Rough openings come from the plans; unit sizes, U-factor/SHGC and egress net-clear area need the window submittal."],
-  ]) out.push({ sev: "review", area: "Documents", title: t, detail: d, where: null, rel: "U" });
+  add("review", "Framing · IRC R602.7 / R703.8.3", "Header and lintel sizes are not drawn", "Sheet 11 detail 25 sends header sizing to IRC Tables R602.7(1)–(3) and steel lintels at masonry to R703.8.3 (cover note 5); spans beyond the tables need an engineered letter.", "Sheet 11", "U");
+  // documents the set says come from others
+  add("review", "Documents", "Engineering by others", "Cover note 22: civil, geotechnical, structural, mechanical, electrical and plumbing design are provided by others. Wire, pipe and duct sizes in this model are designed rough-ins, not engineering.", "Sheet 1 note 22", "V");
+  add("review", "Documents", "Window products not specified", "The window schedule gives style, size and count (8 casements, the rest fixed glass). U-factor / SHGC (IECC Table R402.1.2) and manufacturer are not given.", "Sheet 1", "U");
+  add("review", "Documents", "Insulation R-values by reference only", "Walls: glass fiber batts \"RE: IECC Table R402.1.3\". Attic is vented (cover note 7). No R-values are written on the set.", "Sheet 10, sheet 1 note 7", "U");
+  add("review", "Documents", "Safe room construction not specified", "Sheet 3 shows the Safe Rm. with hatched walls and a SAFE DR, but no wall, ceiling, door or anchorage specification.", "Sheet 3", "U", roomPt(m, "Safe Rm."));
+  add("review", "Documents", "Standby generator: area shown, unit not specified", "GENERATOR AREA (sheet 4) / GENERATOR PAD AREA (sheet 7). Size, fuel, transfer switch and panel feeders are not specified.", "Sheets 4, 7", "U");
+  add("review", "Documents", "EV plugs: circuit rating not specified", "Two EV PLUG receptacles in the garage; amperage and receptacle type are not given (NEC 625).", "Sheet 7", "U");
   return out;
 }
 
-/* ───────── plan-specific recommendations ───────── */
-export function recommend(m, H, W) {
-  const R = []; // {cat, title, where, why, conf, approval, allow:[lo,hi] | null, unit, rel}
+/* ───────── plan-specific recommendations (each fact checked against the set; no prices assumed) ───────── */
+function azimuthOf(m, o) {
+  // exterior face normal in plan coordinates (x right, y down the sheet); host wall normal points outward
+  const w = o.host != null ? m.walls[o.host] : null;
+  let nx = -o.u[1], ny = o.u[0];
+  if (w && w.n) { nx = w.n[0]; ny = w.n[1]; }
+  else { const c = m.__ctr || (m.__ctr = centroid(m.rooms.filter((r) => r.lvl === 1).flatMap((r) => r.poly))); if ((o.c[0] - c[0]) * nx + (o.c[1] - c[1]) * ny < 0) { nx = -nx; ny = -ny; } }
+  const page = (Math.atan2(nx, -ny) * 180) / Math.PI; // clockwise from the top of the sheet
+  return (((page - NORTH_DEG) % 360) + 360) % 360;
+}
+const COMPASS = (az) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(az / 45) % 8];
+export function recommend(m, H) {
+  const R = [];
   const add = (o) => R.push(o);
   const Q = H.Q;
-  // glazing by orientation (exterior windows + storefronts)
-  const by = {}; for (const o of m.openings) if (o.ext && (o.kind === "window" || o.kind === "storefront")) { const f = facing(m, o); by[f] = (by[f] || 0) + o.w * Math.max(0, (o.head ?? 8) - (o.sill ?? 0)); }
-  const west = (by.W || 0) + (by.SW || 0) + (by.NW || 0) * 0.5, south = (by.S || 0) + (by.SE || 0) * 0.5;
-  add({ cat: "Architectural", title: "Solar-control glazing on west/southwest openings", where: `${n0(west)} SF of glass facing W/SW (model, plan north up)`, why: "Afternoon sun in Comal County drives cooling load and fades oak floors; specify low-SHGC (≤ 0.25) glass on these elevations only, keep clear high-VT glass elsewhere.", conf: west > 150 ? "High" : "Medium", approval: "Architect + owner", allow: null, unit: "price on window submittal", rel: "C" });
-  const sf = m.openings.filter((o) => o.kind === "storefront");
-  if (sf.length) add({ cat: "Luxury", title: "Motorized retractable screens at the storefront openings", where: `${sf.length} storefronts · ${n0(sf.reduce((a, o) => a + o.w, 0))} LF of opening`, why: "The great room / patio storefronts open to the pool; recessed screen housings must be framed into the header before drywall, so decide now.", conf: "High", approval: "Owner (header pocket: architect)", allow: [550, 900], unit: "per LF of opening · allowance, unverified", qty: sf.reduce((a, o) => a + o.w, 0), rel: "P" });
+  const glass = { W: 0, S: 0, E: 0, N: 0 };
+  for (const o of m.openings) if (o.ext && (o.kind === "window" || o.kind === "storefront")) {
+    const az = azimuthOf(m, o), sf = o.w * Math.max(0, (o.head ?? 8) - (o.sill ?? 0));
+    if (az >= 225 && az < 315) glass.W += sf; else if (az >= 135 && az < 225) glass.S += sf; else if (az >= 45 && az < 135) glass.E += sf; else glass.N += sf;
+  }
+  add({ cat: "Energy", title: "Low-SHGC glass on the west-facing rear elevation", where: `${n0(glass.W)} SF of glass faces W (az 225–315°) — mostly the rear storefronts at the pool`, why: `True north is 106° clockwise from the top of the sheets (sheet 2 bearings, landscape north arrow), so the rear of the house faces WSW and takes the afternoon sun. Specify SHGC ≤ 0.25 on these units; east ${n0(glass.E)} SF, south ${n0(glass.S)} SF, north ${n0(glass.N)} SF.`, conf: "High", approval: "Architect + owner (window submittal)", rel: "C" });
+  add({ cat: "Luxury", title: "Motorized screens at the storefront door panels", where: "9 storefront walls · 107'-6\" total width (schedule) · Rear Cov'd Patios 1 & 2 (1,131 + 825 SF)", why: "About 75 ft of the 107\u00bd ft of storefront is on the rear (WSW) elevation facing the covered patios. Recessed screen housings must be built into the headers before drywall.", conf: "Medium", approval: "Owner; header pockets by architect", rel: "V" });
   const pb = m.rooms.find((r) => /Primary Bath/i.test(r.name));
-  if (pb) add({ cat: "Luxury", title: "Electric radiant floor heat · primary bath", where: `Primary Bath · ${n0(pb.area)} SF`, why: "Tile floor on slab; mat + thermostat go in before tile, dedicated 20A circuit (not on sheets 9–10).", conf: "High", approval: "Owner", allow: [22, 35], unit: "per SF heated · allowance, unverified", qty: pb.area * 0.7, rel: "P" });
-  const media = m.rooms.find((r) => /Media/i.test(r.name));
-  if (media) add({ cat: "Luxury", title: "Acoustic isolation around the media room", where: `Media Room (L2) · ${n0(media.area)} SF`, why: "Mineral-wool cavity fill, resilient channel + double drywall on its walls and ceiling keep sound out of Bedrooms #3–5 and the loft below/beside it.", conf: "High", approval: "Owner", allow: [18, 30], unit: "per SF of room · allowance, unverified", qty: media.area, rel: "P" });
-  const safe = m.rooms.find((r) => /Safe/i.test(r.name));
-  if (safe) add({ cat: "Architectural", title: "Engineer the safe room to ICC 500 / FEMA P-361", where: `Safe Rm. · ${n0(safe.area)} SF`, why: "The plans label a safe room but show standard framing; tornado-rated walls, ceiling, door and anchorage need engineering.", conf: "High", approval: "Structural engineer + owner", allow: null, unit: "requires engineered design", rel: "U" });
-  const ev = m.electrical.flatMap((e) => e.devices).filter((d) => d.t === "rec_ev").length;
-  add({ cat: "Systems", title: ev ? `EV charging: ${ev} outlets on the plans — confirm 60A for 48A chargers` : "Add EV charging in the garage", where: "Garage", why: ev ? "Sheets show 50A EV receptacles; hard-wired 48A Level-2 chargers need 60A circuits and panel capacity." : "No EV outlet found on sheets 9–10.", conf: "High", approval: "Owner + electrician", allow: null, unit: "per electrician", rel: ev ? "V" : "C" });
-  add({ cat: "Systems", title: "Whole-home standby generator & surge protection", where: `${W.panels} panels drawn · ${Q.tons} tons HVAC`, why: "River-area outages; a 26–48 kW natural-gas standby set with an automatic transfer switch and a Type-1 SPD protects HVAC, pool and refrigeration.", conf: "Medium", approval: "Owner", allow: null, unit: "size from NEC 220 load calc", rel: "P" });
-  const bedNoData = roomsNamed(m, /Bedroom|Study|Den|Kid/i).filter((r) => !devIn(m, r, ["tv_data", "av_box"]).length);
-  if (bedNoData.length) add({ cat: "Systems", title: "Cat6A data drop where none is drawn", where: bedNoData.map((r) => r.name).join(" · "), why: "Wired backhaul for Wi-Fi access points and TVs is far cheaper at rough-in than after drywall.", conf: "High", approval: "Owner", allow: [250, 450], unit: "per drop · allowance, unverified", qty: bedNoData.length, rel: "C" });
-  const kit = m.plumbing.fixtures.find((f) => f.t === "range");
-  if (kit && !m.plumbing.fixtures.some((f) => /pot/i.test(f.label || ""))) add({ cat: "Luxury", title: "Pot filler at the range wall", where: "Kitchen range wall", why: "Cold-water stub to the range wall while the wall is open.", conf: "Medium", approval: "Owner", allow: [900, 1800], unit: "each incl. rough + faucet · allowance, unverified", qty: 1, rel: "P" });
-  if (Q.fillCY > 5000) add({ cat: "Architectural", title: "Value-engineer the building pad fill", where: `${n0(Q.fillCY)} CY of fill to reach FFE 987.5'`, why: "The landscape set holds FFE 987.5' over a falling lot; a stepped foundation or a lower garage/court elevation could remove thousands of yards of select fill. Requires civil + architect review — never changed automatically.", conf: "Medium", approval: "Civil engineer + architect + owner", allow: null, unit: "study", rel: "C" });
-  add({ cat: "Energy", title: "Unvented attic: confirm ERV / supplemental dehumidification", where: `${n0(Q.foamSF || 0)} SF of roof-deck foam`, why: "A tight, foam-sealed envelope in CZ2 needs mechanical ventilation (IRC M1505) and humidity control; not on the plans.", conf: "High", approval: "HVAC designer", allow: null, unit: "per Manual J/S", rel: "P" });
+  if (pb) add({ cat: "Luxury", title: "Electric radiant floor heat in the primary bath", where: `Primary Bath · TILE floor (sheet 3) · ≈${n0(pb.area)} SF on the model`, why: "Mats go down before tile on the slab and need a dedicated circuit, which is not on sheet 9.", conf: "High", approval: "Owner", rel: "V" });
+  add({ cat: "Luxury", title: "Sound isolation for the media room", where: "Media Room (L2) sits over the Exercise Room and beside Bath 3, the W.I.C.s and the stair landing", why: "Insulated walls and floor, resilient channel and a solid-core door keep the theater and the gym from sharing noise.", conf: "High", approval: "Owner", rel: "C" });
+  add({ cat: "Architectural", title: "Set the safe room design standard", where: "Safe Rm. (sheet 3) · hatched walls, SAFE DR", why: "If it is meant as a storm shelter, ICC 500 / FEMA P-361 sets wall, ceiling, door and anchorage requirements that need engineering; if it is security only, specify the wall and door construction.", conf: "High", approval: "Owner + structural engineer", rel: "U" });
+  add({ cat: "Systems", title: "Specify the standby generator and EV circuits", where: "Generator area (sheets 4, 7) · 2 EV plugs (sheet 7)", why: "Generator size and transfer switch come from an NEC 220 load calculation; EV circuits (e.g. 48 A chargers need 60 A circuits) affect the same service sizing.", conf: "High", approval: "Owner + electrical designer", rel: "U" });
+  add({ cat: "Systems", title: "TV, data and power above the Den fireplace", where: "Den · 60\" DV fireplace wall", why: "The Den perspective on sheet 2 shows a TV over the fireplace, but sheet 9 shows no TV/data outlet or receptacle on that wall (2 receptacles in the room).", conf: "High", approval: "Owner + architect", rel: "V" });
+  add({ cat: "Luxury", title: "Pot filler at the 48\" range", where: "Kitchen range wall (sheet 9)", why: "No pot filler is drawn; a cold-water stub is simple while the wall is open.", conf: "Medium", approval: "Owner", rel: "V" });
+  add({ cat: "Energy", title: "If ducts go in the attic, consider conditioning it", where: "Vented attic (cover note 7) · air-handler and duct locations are not on the set (A/C condensers are shown at grade, sheet 10)", why: "Ducts and air handlers in a vented Texas attic lose capacity to attic heat. If the HVAC designer puts them there, moving the insulation to the roof deck (unvented, IRC R806.5) is a common upgrade. It changes the approved design, so it needs the architect.", conf: "Medium", approval: "HVAC designer + architect + owner", rel: "P" });
+  if (Q.fillCY > 5000) add({ cat: "Architectural", title: "Study the building pad fill", where: `≈${n0(Q.fillCY)} CY of fill measured on the model to bring the pads to FFE 987.5' (landscape set)`, why: "Most of the site cost driver. Grading is by others (cover note 21): ask the civil engineer to confirm the quantity and test a stepped foundation or lower motor court.", conf: "Medium", approval: "Civil engineer + architect + owner", rel: "C" });
   return R;
 }
 
@@ -232,7 +226,7 @@ export function createIntel({ H, getState, applyOpt, priceIt, money, flyRoom }) 
     <button type="button" data-t="bom" aria-pressed="true">Precision BOM</button><button type="button" data-t="opt">Optimization</button>
     <button type="button" data-t="qc">QC · conflicts</button><button type="button" data-t="rec">Recommendations</button><button type="button" data-t="ver">Versions</button></nav>
     <button type="button" class="link" id="intelClose">Close</button></header>
-    <div class="legend-rel">${Object.keys(REL).map(rel).join("")}<span class="muted small">Prices without a supplier quote are labelled allowance. Nothing here changes the approved drawings.</span></div>
+    <div class="legend-rel">${Object.keys(REL).map(rel).join("")}<span class="muted small">No prices are assumed in this panel. Nothing here changes the approved drawings.</span></div>
     <div class="intel-body" id="intelBody"></div></div>`;
   document.body.appendChild(el);
   const body = el.querySelector("#intelBody");
@@ -252,24 +246,24 @@ export function createIntel({ H, getState, applyOpt, priceIt, money, flyRoom }) 
     const sec = (t, rows) => `<h3>${t}</h3>` + table(["Item", "Qty", "Unit", "Spec / basis", "Reliability"], rows);
     return `<p class="muted small">Every count below is taken from the model in this view. Device and fixture counts are read from the plan symbols; routing and sizes are designed where the set is silent.</p>` +
       sec("Framing", [
-        ["2x6 exterior studs", n0(O.studs6.pieces), "ea", esc(studs(6)), rel("C")],
-        ["2x4 interior studs", n0(O.studs4.pieces), "ea", esc(studs(4)), rel("C")],
-        ["Plates (bottom + double top)", n0(Q.plateLF), "LF", "2x6 PT bottom plate on slab · 2x top", rel("C")],
-        ["Headers", n0(Q.headers), "ea", `${n0((Q.cut?.headers || []).reduce((a, b) => a + b, 0))} LF · sizes by engineer`, rel("U")],
-        ["Rafters @ 24\" o.c.", n0(Q.rafters), "ea", `${n0((Q.cut?.rafters || []).reduce((a, b) => a + b, 0))} LF · 2x10 assumed`, rel("P")],
-        ["Floor I-joists @ 16\" o.c.", n0(Q.joists), "ea", `${n0((Q.cut?.joists || []).reduce((a, b) => a + b, 0))} LF · 11⅞" TJI`, rel("C")],
-        ["Wall sheathing (7/16\" OSB / ZIP)", n0(Math.ceil(((Q.stoneSF || 0) + (Q.sidingSF || 0)) * 1.08 / 32)), "sheets", `${n0((Q.stoneSF || 0) + (Q.sidingSF || 0))} SF exterior wall face + 8% waste`, rel("C")],
+        ["Exterior studs (2x6 assumed — sheet 10 says 2\"x_\" @ 16\" o.c.)", n0(O.studs6.pieces), "ea", esc(studs(6)), rel("P")],
+        ["Interior studs (2x4 @ 16\" o.c.)", n0(O.studs4.pieces), "ea", esc(studs(4)), rel("C")],
+        ["Plates (bottom + double top)", n0(Q.plateLF), "LF", "treated sole plate w/ sill gasket, ½\"×10\" anchor bolts @ 6'-0\" o.c. (sheet 10)", rel("C")],
+        ["Headers", n0(Q.headers), "ea", `${n0((Q.cut?.headers || []).reduce((a, b) => a + b, 0))} LF · sizes per IRC Tables R602.7 (sheet 11 detail 25), not drawn`, rel("U")],
+        ["Rafters @ 24\" o.c.", n0(Q.rafters), "ea", `${n0((Q.cut?.rafters || []).reduce((a, b) => a + b, 0))} LF · size and spacing not on the set: 2x10 @ 24\" assumed`, rel("P")],
+        ["Floor I-joists @ 16\" o.c.", n0(Q.joists), "ea", `${n0((Q.cut?.joists || []).reduce((a, b) => a + b, 0))} LF · 11⅞\" I-joist @ 16\" assumed (floor system by structural)`, rel("P")],
+        ["Wall sheathing with integral weather barrier (sheet 10)", n0(Math.ceil(((Q.stoneSF || 0) + (Q.sidingSF || 0)) * 1.08 / 32)), "4x8 sheets", `${n0((Q.stoneSF || 0) + (Q.sidingSF || 0))} SF exterior wall face + 8% waste`, rel("C")],
       ]) +
       sec("Drywall & insulation", [
-        ["Gypsum board · walls", n0(O.drywall.opt.n), "sheets", `${n0(O.drywall.need)} SF of wall face, optimized hang (see Optimization)`, rel("C")],
+        ["½\" gypsum board · walls (sheet 10)", n0(O.drywall.opt.n), "sheets", `${n0(O.drywall.need)} SF of wall face, optimized hang (see Optimization)`, rel("C")],
         ["Gypsum board · ceilings (½\" sag-resistant)", n0(O.drywall.ceilSheets), "sheets 4x12", `${n0(O.drywall.ceilingSF)} SF drywall ceilings + 8% (wood T&G ceilings excluded)`, rel("C")],
-        ["Open-cell spray foam · roof deck", n0(Q.foamSF || 0), "SF", "unvented attic, R-38 equivalent", rel("P")],
-        ["Wall cavity insulation", n0(Q.battSF || 0), "SF", "R-13 + R-5 ci / R-20 (IECC 2021 CZ2)", rel("P")],
+        ["Attic insulation · over ceilings, batts at vaults", n0(Q.atticSF || 0), "SF", "vented attic (cover note 7); R-value per IECC Table R402.1.3 — not written on the set", rel("C")],
+        ["Wall insulation · glass fiber batts (sheet 10)", n0(Q.battSF || 0), "SF", "R-value per IECC Table R402.1.3 — not written on the set", rel("C")],
       ]) +
       `<h3>Electrical · devices <span class="muted small">(symbols on sheets 9–10)</span></h3>` +
       table(["Device", "Qty", "Reliability"], Object.entries(m.electrical.flatMap((e) => e.devices).reduce((o, d) => ((o[d.t] = (o[d.t] || 0) + 1), o), {})).sort((a, b) => b[1] - a[1]).map(([t, n]) => [esc(t.replace(/_/g, " ")), n, rel("V")]), "compact") +
-      `<h3>Electrical · wire by gauge & circuit <span class="muted small">(routed on the model: device chains → nearest of ${W.panels} panels)</span></h3>` +
-      table(["Circuit class", "Cable", "Devices", "Circuits", "Cable LF", "Reliability"], W.rows.map((r) => [esc(r.cls), esc(r.gauge), r.n, r.circuits, n0(r.lf), rel("P")]).concat([["<b>Total</b>", "", "", `<b>${W.rows.reduce((a, r) => a + r.circuits, 0)}</b>`, `<b>${n0(W.rows.reduce((a, r) => a + r.lf, 0))}</b>`, ""]])) +
+      `<h3>Electrical · wire by gauge & circuit <span class="muted small">(device chains routed on the model; the plans do not locate the panel — assumed: ${esc(W.panels.join(" · "))})</span></h3>` +
+      table(["Circuit class", "Cable", "Devices", "Circuits", "Cable LF", "Reliability"], W.rows.map((r) => [esc(r.cls), esc(r.gauge), r.n, r.circuits, n0(r.lf), rel("P")]).concat(W.feeders.map((f) => [esc(f.cls), esc(f.gauge), "", "", n0(f.lf), rel("P")])).concat([["<b>Total branch circuits</b>", "", "", `<b>${W.rows.reduce((a, r) => a + r.circuits, 0)}</b>`, `<b>${n0(W.rows.reduce((a, r) => a + r.lf, 0))}</b>`, ""]])) +
       sec("Plumbing", [
         ...Object.entries(fx).sort((a, b) => b[1] - a[1]).map(([t, n]) => [esc(t), n, "ea", esc(FIT[t]?.[1] || "rough-in"), rel("V")]),
         ["PEX cold (¾\" trunk / ½\" branches)", n0(pl.cold || 0), "LF", "routed on the model", rel("P")],
@@ -277,7 +271,7 @@ export function createIntel({ H, getState, applyOpt, priceIt, money, flyRoom }) 
         ["PVC DWV (3\"/2\"/1½\")", n0(pl.dwv || 0), "LF", "under-slab + walls", rel("P")],
         ["Vents", n0(pl.vent || 0), "LF", "through roof", rel("P")],
         ["Gas (black iron / CSST)", n0(pl.gas || 0), "LF", "range, grill, fireplaces, water heater", rel("P")],
-        ["Fittings (elbows, tees, stops, adapters)", n0(fitN * 2.2), "ea", "per-fixture fitting kits × 2.2 for trunk/branch joints", rel("P")],
+        ["Fixture rough-in fittings", n0(fitN), "ea", "per-fixture kits listed above; trunk and branch fittings are counted by the plumber from the final layout", rel("P")],
       ]) +
       sec("HVAC", [
         ["Heat pump systems", n0(Q.tons), "tons", (m.hvac.ahu || []).map((a) => `${a.id} ${a.tons}T`).join(" · "), rel("P")],
@@ -309,15 +303,14 @@ export function createIntel({ H, getState, applyOpt, priceIt, money, flyRoom }) 
     const c = { conflict: 0, review: 0, ok: 0 }; L.forEach((x) => c[x.sev]++);
     const icon = { conflict: "●", review: "▲", ok: "✓" };
     return `<div class="kpis"><span class="k bad">${c.conflict} conflicts</span><span class="k warn">${c.review} to review</span><span class="k good">${c.ok} passing</span></div>` +
-      `<p class="muted small">Automated checks against IRC 2021 / NEC 2023 on the model. These flag items for the architect and engineers; nothing is changed in the drawings.</p>` +
-      `<ul class="qcl">${L.sort((a, b) => ["conflict", "review", "ok"].indexOf(a.sev) - ["conflict", "review", "ok"].indexOf(b.sev)).map((x, i) => `<li class="${x.sev}"><span class="ic">${icon[x.sev]}</span><div><b>${esc(x.title)}</b> <span class="muted small">${esc(x.area)}</span> ${rel(x.rel)}<div class="small">${esc(x.detail)}</div></div>${x.where ? `<button type="button" class="link" data-fly="${i}">Show</button>` : ""}</li>`).join("")}</ul>`;
+      `<p class="muted small">Each item was checked by eye against the MSA plan set (IRC 2021 per sheet 1; NEC 2023 as adopted in Texas — confirm the edition with the AHJ). The framing item is a live check on the model. Nothing here changes the drawings.</p>` +
+      `<ul class="qcl">${L.sort((a, b) => ["conflict", "review", "ok"].indexOf(a.sev) - ["conflict", "review", "ok"].indexOf(b.sev)).map((x, i) => `<li class="${x.sev}"><span class="ic">${icon[x.sev]}</span><div><b>${esc(x.title)}</b> <span class="muted small">${esc(x.area)}</span> ${rel(x.rel)}<div class="small">${esc(x.detail)}</div><div class="muted small">Evidence: ${esc(x.ev)}</div></div>${x.where ? `<button type="button" class="link" data-fly="${i}">Show</button>` : ""}</li>`).join("")}</ul>`;
   }
 
   function recv() {
-    const W = get("w", () => wiring(m));
-    const L = get("r", () => recommend(m, H, W));
-    return `<p class="muted small">Generated from this plan's rooms, openings, devices and site — not generic. Allowances are planning ranges, not quotes; each needs the listed approval before it touches the drawings.</p>` +
-      table(["Category", "Recommendation", "Location", "Why", "Confidence", "Approval", "Allowance", "Reliability"], L.map((r) => [esc(r.cat), `<b>${esc(r.title)}</b>`, esc(r.where), `<span class="small">${esc(r.why)}</span>`, esc(r.conf), esc(r.approval), r.allow ? `${usd(r.allow[0])}–${usd(r.allow[1])} <span class="muted small">${esc(r.unit)}</span>${r.qty ? `<div class="small">≈ ${money(r.allow[0] * r.qty)}–${money(r.allow[1] * r.qty)}</div>` : ""}` : `<span class="muted small">${esc(r.unit)}</span>`, rel(r.rel)]), "rec");
+    const L = get("r", () => recommend(m, H));
+    return `<p class="muted small">Generated from this plan's rooms, openings, devices and site, with each fact checked against the sheets. No prices are shown: each item needs a quote. Nothing changes the drawings until the listed people approve it.</p>` +
+      table(["Category", "Recommendation", "Location / evidence", "Why", "Confidence", "Approval", "Reliability"], L.map((r) => [esc(r.cat), `<b>${esc(r.title)}</b>`, esc(r.where), `<span class="small">${esc(r.why)}</span>`, esc(r.conf), esc(r.approval), rel(r.rel)]), "rec");
   }
 
   const KEY = "furney.versions.v1";
@@ -360,5 +353,5 @@ export function createIntel({ H, getState, applyOpt, priceIt, money, flyRoom }) 
   el.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
   function open(t) { if (t) tab = t; el.hidden = false; draw(); el.querySelector("#intelClose").focus(); }
   function close() { el.hidden = true; }
-  return { open, close, el, compute: () => ({ opt: optimize(H.Q, m), wiring: wiring(m), qc: qc(m, H), rec: recommend(m, H, wiring(m)) }) };
+  return { open, close, el, compute: () => ({ opt: optimize(H.Q, m), wiring: wiring(m), qc: qc(m, H), rec: recommend(m, H) }) };
 }

@@ -210,7 +210,7 @@ export function buildHouse(model, opts = {}) {
     drywallSF: 0, ceilingSF: 0, woodCeilSF: 0, woodFloorSF: 0, tileFloorSF: 0, concFloorSF: 0, slabSF: 0, beamLF: 0, tendonLF: 0, driveSF: 0, flatworkSF: 0,
     windows: 0, windowUnits: 0, windowSF: 0, storefronts: 0, storefrontSF: 0, storefrontLF: 0, extDoors: 0, intDoors: 0, garageDoors: 0, cased: 0,
     plumbingFixtures: 0, pipeLF: { cold: 0, hot: 0, dwv: 0, vent: 0, gas: 0 }, ductLF: 0, flexLF: 0, registers: 0, tons: 0,
-    elec: {}, wireLF: 0, foamSF: 0, battSF: 0, plinthSF: 0, chimneys: 0, poolSF: 0, trees: 0, cabinetsLF: 0, counterSF: 0,
+    elec: {}, wireLF: 0, foamSF: 0, atticSF: 0, battSF: 0, plinthSF: 0, chimneys: 0, poolSF: 0, trees: 0, cabinetsLF: 0, counterSF: 0,
   };
   const picks = []; // pickable meshes
   const pick = (m, info) => { m.userData.info = info; picks.push(m); return m; };
@@ -808,7 +808,7 @@ export function buildHouse(model, opts = {}) {
   addMesh(G.exterior, B.stone.geo(), M.stone, "Stone veneer · chopped Texas limestone (≈78% of exterior per sheet 5)");
   addMesh(G.exterior, B.siding.geo(), M.siding, "Vertical wood siding · cedar tone (≈22% of exterior)");
   addMesh(G.sheathing, B.wrap.geo(), M.wrap, "Sheathing + weather barrier (WRB) · sheet 10 details 05/06");
-  addMesh(G.insulation, B.batt.geo(), M.batt, "Wall insulation · R-13+ batts (IECC 2021 CZ2, sheet 12)", { cast: false });
+  addMesh(G.insulation, B.batt.geo(), M.batt, "Wall insulation · glass fiber batts per IECC Table R402.1.3 (sheet 10 wall sections)", { cast: false });
   const dry = addMesh(G.drywall, B.dry.geo(), M.drywall, "Gypsum board · ½\" (level 4/5 finish)");
   addMesh(G.drywall, B.cap.geo(), M.trim, null);
   void dry;
@@ -1028,8 +1028,7 @@ export function buildHouse(model, opts = {}) {
     addMesh(G.roof, fascia.geo(), M.fascia, "Fascia · painted charcoal");
     addMesh(G.roof, soffit.geo(), M.ceil, "Soffit / attic side of roof deck", { cast: false });
     addMesh(G.roof, soffitW.geo(), M.soffitWood, "Wood T&G ceiling at covered patio / carport");
-    addMesh(G.insulation, foam.geo(), M.foam, "Open-cell spray foam at roof deck (unvented attic)", { cast: false });
-    Q.foamSF = foam.area;
+    void foam; // the plans call for a vented attic (cover note 7): no roof-deck insulation is drawn
     // rafters: a rafter of a roof piece stops at the valley where that piece runs under another roof
     {
       const keep = [];
@@ -1117,7 +1116,8 @@ export function buildHouse(model, opts = {}) {
   /* ---- floors (finishes) + L2 floor system + ceilings ---- */
   {
     const bufs = { wood: new Buf(), tile: new Buf(), conc: new Buf(), rubber: new Buf(), epoxy: new Buf() };
-    const ceil = new Buf(), ceilW = new Buf();
+    const ceil = new Buf(), ceilW = new Buf(), attic = new Buf(); let atticSF = 0;
+    const underL2 = (x, y) => l2fp.some((ring) => inPoly(x, y, ring));
     const tri = (poly) => { const s = new THREE.Shape(); poly.forEach(([x, y], i) => (i ? s.lineTo(x, y) : s.moveTo(x, y))); return THREE.ShapeUtils.triangulateShape(poly.map(([x, y]) => new THREE.Vector2(x, y)), []); };
     for (const r of rooms) {
       if (polyArea(r.poly) < 4) continue;
@@ -1143,6 +1143,10 @@ export function buildHouse(model, opts = {}) {
           for (const [p, q, w3] of low ? out : [[A, Bp, C]]) {
             const zp = low ? czAt(p[0], p[1]) : cz, zq = low ? czAt(q[0], q[1]) : cz, zw = low ? czAt(w3[0], w3[1]) : cz;
             cb.tri(P(p[0], p[1], zp), P(q[0], q[1], zq), P(w3[0], w3[1], zw), p, q, w3, V3(0, -1, 0));
+            if (r.lvl === 2 || !underL2((p[0] + q[0] + w3[0]) / 3, (p[1] + q[1] + w3[1]) / 3)) { // vented attic above: insulation lies on the ceiling
+              attic.tri(P(p[0], p[1], zp + 0.55), P(q[0], q[1], zq + 0.55), P(w3[0], w3[1], zw + 0.55), p, q, w3, V3(0, 1, 0));
+              atticSF += Math.abs((q[0] - p[0]) * (w3[1] - p[1]) - (w3[0] - p[0]) * (q[1] - p[1])) / 2;
+            }
           }
         }
       }
@@ -1163,6 +1167,8 @@ export function buildHouse(model, opts = {}) {
           split(A, ab, ca, depth + 1); split(ab, Bv, bc, depth + 1); split(ca, bc, C, depth + 1); split(ab, bc, ca, depth + 1); return;
         }
         cb.tri(P(A[0], A[1], zAt(...A)), P(Bv[0], Bv[1], zAt(...Bv)), P(C[0], C[1], zAt(...C)), A, Bv, C, V3(0, -1, 0));
+        attic.tri(P(A[0], A[1], zAt(...A) + 0.4), P(Bv[0], Bv[1], zAt(...Bv) + 0.4), P(C[0], C[1], zAt(...C) + 0.4), A, Bv, C, V3(0, 1, 0)); // vault: batts between the rafters
+        atticSF += Math.abs((Bv[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (Bv[1] - A[1])) / 2;
       };
       for (const [a, b, c] of tri(r.poly)) split(r.poly[a], r.poly[b], r.poly[c], 0);
       Q.woodCeilSF += r.woodClg ? polyArea(r.poly) : 0;
@@ -1192,6 +1198,8 @@ export function buildHouse(model, opts = {}) {
       }
       addMesh(G.drywall, hdr.geo(), M.drywall, "Gypsum board · header wall closing the vault", { cast: false });
     }
+    addMesh(G.insulation, attic.geo(), M.foam, "Attic insulation · glass fiber over the ceilings, between rafters at vaults (vented attic, cover note 7; R-value per IECC Table R402.1.3, sheets 10–11)", { cast: false });
+    Q.atticSF = Math.round(atticSF);
     // floor through every door / cased opening (the slab showed at thresholds)
     for (const o of model.openings) {
       if (o.ext && o.kind !== "door" && o.kind !== "door2" && o.kind !== "storefront") continue;

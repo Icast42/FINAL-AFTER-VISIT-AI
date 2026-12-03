@@ -185,6 +185,42 @@ Every row carries a reliability tag:
 
 Nothing in the panel changes the drawings.
 
+### Verification log (Dec 3 2026)
+
+Every QC item and recommendation was checked by eye against the plan set. The first version of the panel had these errors, all now corrected:
+
+| Claim in the first version | What the plans show | Fix |
+|---|---|---|
+| No smoke alarm in Bedrooms #2 and #5 | 110V SD in both (Bedroom #5's is in its entry alcove), sheets 9–10 | Passes. The room-outline test was wrong because rooms are split into several outlines |
+| No exhaust fan in Bath 4, Bath 6, Powder 1 | EXH. drawn in all three | Passes. 10 fans total, the same count as the plan text |
+| Standard receptacles in the kitchen and mud room | Kitchen counter and island receptacles are GFI / CT-GFI. The mud room has no sink | Replaced with the real items (below) |
+| Three plumbing fixtures "outside rooms" | Outline artifacts (outdoor-kitchen sink, tankless W.H. in its closet) | Check removed |
+| Plan north is up the sheet | Sheet 2 survey bearings: true north is 106.07° clockwise from the top of the sheet. The Strata north arrow agrees (~107°) | `NORTH_DEG` in `js/sun.js`. The rear faces WSW, the entry ENE. Default sun study is now 10 am |
+| Spray-foam roof deck, unvented attic | Cover note 7: vented attic. Sheet 10: glass fiber batts per IECC R402.1.3 | 3D model, estimate and BOM now show attic insulation over the ceilings |
+| 4 "panels" used for wire home runs | They are the garage's 2'×4' LED fixtures. The panel location is not on the plans | Assumed main panel in the Utility room, plus L2 and garage sub-panels, labelled Provisional |
+| Header sizes "by engineer" | Sheet 11 detail 25: IRC Tables R602.7; lintels per R703.8.3 | Reworded |
+| Standby generator "add one" | GENERATOR AREA (sheet 4) / PAD AREA (sheet 7) | Now "specify unit and transfer switch" |
+| EV plugs "50 A" | "EV PLUG", no rating given (sheet 7) | Unresolved |
+| Safe room "standard framing" | Hatched walls and SAFE DR (sheet 3) | Now "set the design standard" |
+| Media room next to Bedrooms #3–5 | It sits over the Exercise Room, beside Bath 3, the W.I.C.s and the landing | Reworded |
+| Dollar allowances on recommendations | Not sourced | Removed |
+
+Real items found on the plans:
+
+- **Kitchen:** the dishwasher, refrigerator, disposal and 220V range receptacles carry no GFI mark (NEC 2023 210.8(A)(6), (D)).
+- **Laundry:** the washer and 220V dryer receptacles in the Utility and the Primary W.I.C. carry no GFI mark (210.8(A)(10)).
+- **Game room:** a standard duplex sits about 2½ ft from the bar sink (210.8(A)(7)).
+- **Den:** only 2 receptacles are drawn, none on the fireplace wall. The Den perspective on sheet 2 shows a TV over the fireplace.
+
+Passing items, all checked on the sheets:
+
+- egress at all five bedrooms (sill heights from head heights)
+- fall-protection sills
+- smoke alarms (R314) and CO alarms (R315)
+- stair geometry
+- bath exhaust
+- no studs inside any rough opening
+
 **Walk** (bottom-right) is an eye-level walk-through. It starts in the foyer:
 
 - Drag to look; W A S D or the arrow keys move you; Shift moves faster; Esc exits.
