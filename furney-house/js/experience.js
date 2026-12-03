@@ -48,7 +48,7 @@ export function createExperience(ctx) {
     const c = new THREE.Color(KELVIN[L.kelvin] || KELVIN[3000]);
     L.on = [...L.rooms.values()].some((r) => r.on);
     for (const { light, on } of L.rooms.values()) { light.color.copy(c); light.intensity = on ? 26 * light.userData.k * L.dim : 0; light.visible = on; }
-    for (const m of glowMats) { m.emissiveIntensity = L.on ? m.userData.ei0 * 2.4 : m.userData.ei0; m.emissive && L.on && m.emissive.copy(c); }
+    for (const m of glowMats) { m.emissiveIntensity = L.on ? m.userData.eiOn ?? m.userData.ei0 * 2.4 : m.userData.ei0; m.emissive && L.on && m.emissive.copy(c); }
     if (H.M.lamp) { H.M.lamp.emissiveIntensity = L.on ? 1.6 : 0.08; if (L.on) H.M.lamp.emissive.copy(c); }
     requestRender();
   }

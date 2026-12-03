@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { Buf, box, boxFaces, slab, P, V3, inPoly, polyArea, placed, yawOf } from "./geom.js?v=20";
+import { products, deviceMaterial } from "./devices.js?v=20";
 
 /* ───────── shared spatial queries ───────── */
 export function makeQueries(C) {
@@ -864,7 +865,7 @@ export function buildDevices(C, Qy) {
   };
   void plate; // switch / receptacle plates: finished on main (buildElectrical finishDevices)
   // thermostats: one per air handler, on an interior wall of the largest room it serves, 60" A.F.F.
-  const tstat = mergeGeometries([new THREE.BoxGeometry(0.29, 0.29, 0.07).translate(0, 0, 0.035).toNonIndexed(), new THREE.BoxGeometry(0.17, 0.11, 0.01).translate(0, 0.02, 0.072).toNonIndexed()]);
+  const tstat = products().tstat; deviceMaterial(M); // slim smart thermostat with a lit display (devices.js atlas)
   const T = [];
   const zoneOf = hvacZone(model);
   const rooms = model.rooms.filter((r) => r.name && polyArea(r.poly) > 80 && !/patio|balcony|w\.i\.c|bath|pwdr/i.test(r.name));
@@ -885,7 +886,7 @@ export function buildDevices(C, Qy) {
       break;
     }
   }
-  inst(T, tstat, M.devicePlate, "Thermostat · programmable, 60\" A.F.F. (one per system; zoning assumed)");
+  inst(T, tstat, M.devicePlate, "Thermostat · programmable, 60\" A.F.F.");
   Q.thermostats = T.length;
 }
 
