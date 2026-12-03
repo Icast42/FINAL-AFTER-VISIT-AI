@@ -48,6 +48,10 @@ export function makeQueries(C) {
 // Frame of a run: along axis a, front direction f (away from the wall it stands against), length L, depth D.
 function runFrame(C, Qy, c) {
   const [x0, y0, x1, y1] = c.r, w = x1 - x0, d = y1 - y0, x = (x0 + x1) / 2, y = (y0 + y1) / 2;
+  if (c.f) { // front direction given in the data (a run whose clearances are ambiguous, or a unit deeper than it is wide)
+    const a = [Math.abs(c.f[1]), Math.abs(c.f[0])];
+    return { x, y, a, f: c.f, L: a[0] ? w : d, D: a[0] ? d : w, against: true };
+  }
   const alongX = w >= d, a = alongX ? [1, 0] : [0, 1], L = Math.max(w, d), D = Math.min(w, d);
   const cands = alongX ? [[0, 1], [0, -1]] : [[1, 0], [-1, 0]];
   const clr = cands.map((f) => Qy.wallClear(x + f[0] * (D / 2 + 0.45), y + f[1] * (D / 2 + 0.45), c.lvl));
@@ -80,6 +84,7 @@ export function buildCasework(C, Qy) {
     };
     const fronts1 = (bufF, zf0, zf1, kind, upper, side, sa, sb) => {
       const Ls = sb - sa; if (Ls < 0.3) return;
+      if (Ls < 0.75 && apps.length) { box(bufF, x + a[0] * (sa + sb) / 2 + f[0] * side * (D / 2 - FT / 2), y + a[1] * (sa + sb) / 2 + f[1] * side * (D / 2 - FT / 2), a, Ls - 2 * R, FT, zf0 + R, zf1 - R); return; } // filler beside an appliance
       const nb = Math.max(1, Math.round(Ls / (upper ? 1.6 : 1.85))), bw = Ls / nb, tF = side * (D / 2 - FT / 2);
       for (let k = 0; k < nb; k++) {
         const sc = sa + (k + 0.5) * bw, wv = bw - 2 * R, kd = kind(k, nb);
@@ -116,7 +121,12 @@ export function buildCasework(C, Qy) {
         if (s0 == null || !free(s0, w)) { s0 = null; for (let t = -L / 2 + w / 2; t <= L / 2 - w / 2 + 1e-6; t += 0.25) if (free(t, w)) { s0 = t; break; } }
         if (s0 != null && apps.reduce((q, p) => q + p.w, 0) + w < L - 0.8) apps.push({ k, w, s: s0 });
       }
+      // front-load washer + dryer side by side under the counter (sheet 3 'WASHER & DRYER'): open bays, units drawn
+      // with the plumbing fixtures facing the run's front
+      const wd = /washer/i.test(lab) && fx.find((q) => q.t === "wd" && !q.stack);
+      if (wd) { const s0 = Math.min(Math.max(sOf(wd), -L / 2 + 2.5), L / 2 - 2.5); for (const e of [-1, 1]) apps.push({ k: "wd", w: 2.5, s: s0 + e * 1.25 }); }
     }
+    F.wd = apps.filter((p) => p.k === "wd");
     const appSegs = () => {
       const iv = apps.map((p) => [p.s - p.w / 2, p.s + p.w / 2]).sort((p, q) => p[0] - q[0]), out = []; let s0 = -L / 2;
       for (const [p0, p1] of iv) { if (p0 > s0) out.push([s0, p0]); s0 = Math.max(s0, p1); }
@@ -143,14 +153,23 @@ export function buildCasework(C, Qy) {
     const overUpper = (model.casework || []).find((q) => q.t === "upper" && q.lvl === c.lvl && q.r[0] < c.r[2] && q.r[2] > c.r[0] && q.r[1] < c.r[3] && q.r[3] > c.r[1]);
     const underTop = (model.casework || []).some((q) => q.t === "top" && q.lvl === c.lvl && q.r[0] < c.r[2] - 0.05 && q.r[2] > c.r[0] + 0.05 && q.r[1] < c.r[3] - 0.05 && q.r[3] > c.r[1] + 0.05);
     const baseRun = (bufC, bufF, zt, kind, two = false) => {
-      lb(bufC, 0, two ? 0 : -0.125, L - 0.02, two ? D - 0.5 : D - 0.25, b, b + 0.33); // toe kick, recessed
-      lb(bufC, 0, two ? 0 : -FT / 2, L, two ? D - 2 * FT : D - FT, b + 0.33, zt); // carcass, finished ends
+      if (F.wd.length) { // open bays for the washer / dryer: carcass only on the remaining segments, finished end panels
+        for (const [sa, sb] of appSegs()) if (sb - sa > 0.05) { lb(bufC, (sa + sb) / 2, -0.125, sb - sa, D - 0.25, b, b + 0.33); lb(bufC, (sa + sb) / 2, -FT / 2, sb - sa, D - FT, b + 0.33, zt); }
+        for (const e of [-1, 1]) lb(bufC, e * (L / 2 - 0.03), -FT / 2, 0.06, D - FT, b, zt);
+      } else {
+        lb(bufC, 0, two ? 0 : -0.125, L - 0.02, two ? D - 0.5 : D - 0.25, b, b + 0.33); // toe kick, recessed
+        lb(bufC, 0, two ? 0 : -FT / 2, L, two ? D - 2 * FT : D - FT, b + 0.33, zt); // carcass, finished ends
+      }
       fronts(bufF, b + 0.33, zt, kind, false, 1, appSegs());
       for (const p of apps) appliance(p, b + 0.33, zt);
       if (two) fronts(bufF, b + 0.33, zt, kind, false, -1);
     };
     const top = (zt, th = 0.16, oh = 0.06) => { slab(ctr, x + f[0] * (F.against ? oh / 2 : 0), y + f[1] * (F.against ? oh / 2 : 0), a, L + 0.08, D + (F.against ? oh : 2 * oh), zt, zt + th, 0.02); Q.counterSF += L * D; };
-    const backsplash = (z0, z1) => { if (!F.against || z1 <= z0 + 0.05) return; lb(splash, 0, -D / 2 + 0.03, L + 0.08, 0.06, z0, z1); Q.backsplashSF = (Q.backsplashSF || 0) + L * (z1 - z0); };
+    const backsplash = (z0, z1) => {
+      if (!F.against) return;
+      const bx = x - f[0] * (D / 2), by = y - f[1] * (D / 2); // stop under a window sill behind the run
+      for (const o of model.openings) if (o.lvl === c.lvl && o.kind === "window" && o.sill != null && Math.abs(o.u[0] * a[0] + o.u[1] * a[1]) > 0.9 && Math.abs((o.c[0] - bx) * a[0] + (o.c[1] - by) * a[1]) < (o.w + L) / 2 && Math.abs((o.c[0] - bx) * f[0] + (o.c[1] - by) * f[1]) < 1.0) z1 = Math.min(z1, b + o.sill - 0.02);
+      if (z1 <= z0 + 0.05) return; lb(splash, 0, -D / 2 + 0.03, L + 0.08, 0.06, z0, z1); Q.backsplashSF = (Q.backsplashSF || 0) + L * (z1 - z0); };
     const sinkRun = /sink|DW|wash|vanity/i.test(c.label || "");
     if (c.t === "base" || c.t === "island") {
       const zt = b + 2.92;
@@ -198,6 +217,13 @@ export function buildCasework(C, Qy) {
         fronts(fr, b + 0.33, z1, () => (z1 - b > 6 ? "stack" : "door"));
       }
       Q.cabinetsLF += L;
+    } else if (c.t === "col") { // panel-ready refrigeration column: one full-height oak panel, long bar pull at the latch side
+      const z1 = b + (c.z1 ?? 7.0), lt = c.latch || 1;
+      lb(cab, 0, -0.125, L - 0.02, D - 0.25, b, b + 0.33);
+      lb(cab, 0, -FT / 2, L, D - FT, b + 0.33, z1);
+      lb(fr, 0, D / 2 - FT / 2, L - 2 * R, FT, b + 0.33 + R, z1 - R);
+      pullV(lt * (L / 2 - 0.22), D / 2, b + 0.33 + (z1 - b - 0.33) * 0.55, 3.2);
+      lb(appG, 0, D / 2 - 0.1, L - 0.3, 0.02, b + 0.08, b + 0.3); // toe-kick grille
     } else if (c.t === "top") {
       slab(ctr, x, y, a, L, D, b + 2.92, b + 3.08, 0.02); Q.counterSF += L * D;
     } else if (c.t === "leg") lb(cab, 0, 0, L, D, b, b + 2.92);
@@ -410,6 +436,16 @@ export function buildFixtures(C, Qy, frames) {
       p = at(0, 2.205); dark.push(placed(new THREE.BoxGeometry(3.98, 0.03, 0.02), p[0], p[1], b + 2.45, yaw)); dark.push(placed(new THREE.BoxGeometry(0.025, 4.5, 0.02), p[0], p[1], b + 4.72, yaw));
       for (const e of [-1, 1]) { p = at(e * 0.18, 2.35); chrome.push(placed(cyl(0.035, 0.035, 3.2), p[0], p[1], b + 4.8, yaw)); }
       p = at(0, 2.35); chrome.push(placed(cyl(0.035, 0.035, 2.8), p[0], p[1], b + 2.15, yaw, 0, Math.PI / 2));
+    } else if (f.t === "wd" && !f.stack && (() => { const cw = Qy.cwAt(f.x, f.y, f.lvl, ["base"], 0.3), fr0 = cw && frames.get(cw); return fr0 && fr0.wd && fr0.wd.length; })()) {
+      // front-load pair in the open bays under the counter, doors facing the run's front (into the room)
+      const fr0 = frames.get(Qy.cwAt(f.x, f.y, f.lvl, ["base"], 0.3)), fd = fr0.f, yaw = yawFront(fd), Dd = 2.25, tf = fr0.D / 2 - 0.3;
+      for (const p of fr0.wd) {
+        const at = (dt) => [fr0.x + fr0.a[0] * p.s + fd[0] * dt, fr0.y + fr0.a[1] * p.s + fd[1] * dt];
+        let q = at(tf - Dd / 2); por.push(placed(new THREE.BoxGeometry(p.w - 0.06, 2.8, Dd), q[0], q[1], b + 1.4, yaw));
+        q = at(tf + 0.005); dark.push(placed(new THREE.BoxGeometry(p.w - 0.3, 0.2, 0.02), q[0], q[1], b + 2.6, yaw)); // control panel
+        q = at(tf + 0.02); dark.push(placed(cyl(0.55, 0.55, 0.04, 28), q[0], q[1], b + 1.3, yaw, Math.PI / 2)); // door glass
+        q = at(tf + 0.04); chrome.push(placed(new THREE.TorusGeometry(0.58, 0.05, 8, 28), q[0], q[1], b + 1.3, yaw));
+      }
     } else if (f.t === "wd") {
       const yaw = yawFront(fdir), u = [fdir[1], -fdir[0]], back = nf ? [nf.x, nf.y] : [f.x, f.y];
       const units = f.stack ? [[0, 0], [0, 3.2]] : [[-1.4, 0], [1.4, 0]];
@@ -444,6 +480,7 @@ export function buildFixtures(C, Qy, frames) {
 
 // Linear gas fireplace set in the stone wall behind its hearth: black steel surround, dark glass, flame glow.
 function fireplace(C, Qy, f, b) {
+  if (f.wall && f.n) { fireplaceWall(C, f, b); return; }
   const { G, M, pick } = C;
   const hearth = (C.model.casework || []).find((c) => c.t === "hearth" && c.lvl === f.lvl && f.x > c.r[0] - 2.5 && f.x < c.r[2] + 2.5 && f.y > c.r[1] - 2.5 && f.y < c.r[3] + 2.5);
   let cx, cy, u, n, z0;
@@ -468,12 +505,105 @@ function fireplace(C, Qy, f, b) {
   G.fixtures.add(g); void u;
 }
 
+// Fireplace walls from the sheet 8 elevations, set around the firebox given on the fixture: (x, y) = centre of the
+// firebox face, n = the way it faces, w = firebox width, wall = which elevation. Plan positions read off sheet 3 (1-ft grid).
+function fireplaceWall(C, f, b) {
+  const { G, M, pick, addMesh } = C;
+  const n = f.n, ax = n[0] !== 0, sg = ax ? n[0] : n[1]; // the face is the plane x = f.x (ax) or y = f.y
+  const F0 = ax ? f.x : f.y, A0 = ax ? f.y : f.x, W = f.w || 4.17;
+  // box by absolute along-face coordinates a0..a1, depth d0..d1 behind the face (negative = in front of it)
+  const bx = (buf, a0, a1, d0, d1, z0, z1) => {
+    const p0 = Math.min(a0, a1), p1 = Math.max(a0, a1), t0 = F0 - sg * d0, t1 = F0 - sg * d1, q0 = Math.min(t0, t1), q1 = Math.max(t0, t1);
+    if (p1 - p0 < 1e-3 || q1 - q0 < 1e-3 || z1 - z0 < 1e-3) return;
+    if (ax) box(buf, (q0 + q1) / 2, (p0 + p1) / 2, [0, 1], p1 - p0, q1 - q0, z0, z1);
+    else box(buf, (p0 + p1) / 2, (q0 + q1) / 2, [1, 0], p1 - p0, q1 - q0, z0, z1);
+  };
+  // a panel with rectangular holes [a0, a1, z0, z1]: vertical strips split at the hole edges
+  const field = (buf, a0, a1, d0, d1, z0, z1, holes) => {
+    const cuts = [...new Set([a0, a1, ...holes.flatMap((h) => [h[0], h[1]])])].filter((v) => v >= a0 && v <= a1).sort((p, q) => p - q);
+    for (let i = 0; i + 1 < cuts.length; i++) {
+      const s0 = cuts[i], s1 = cuts[i + 1], sm = (s0 + s1) / 2;
+      let z = z0;
+      for (const [h0, h1] of holes.filter((h) => sm > h[0] && sm < h[1]).map((h) => [h[2], h[3]]).sort((p, q) => p[0] - q[0])) { bx(buf, s0, s1, d0, d1, z, h0); z = Math.max(z, h1); }
+      bx(buf, s0, s1, d0, d1, z, z1);
+    }
+  };
+  const fire = (a, zc, gw, gh, d) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(gw, gh), M.fire);
+    m.position.set(ax ? F0 - sg * d : a, zc, ax ? a : F0 - sg * d); m.rotation.y = Math.atan2(n[0], n[1]);
+    G.fixtures.add(pick(m, f.label));
+  };
+  const hearth = (C.model.casework || []).find((c) => c.t === "hearth" && c.lvl === f.lvl && f.x > c.r[0] - 1 && f.x < c.r[2] + 1 && f.y > c.r[1] - 1 && f.y < c.r[3] + 1);
+  const hz = b + (hearth ? hearth.z1 ?? 1.5 : 1.5);
+  const pl = new Buf(), st = new Buf(), stl = new Buf(), wd = new Buf(), dk = new Buf(), lin = new Buf();
+  const liner = (a0, a1, d1, z0, z1) => { // firebox: matte black lining, back, sides, top, floor
+    bx(lin, a0, a1, d1 - 0.05, d1, z0, z1); bx(lin, a0, a0 + 0.04, 0, d1, z0, z1); bx(lin, a1 - 0.04, a1, 0, d1, z0, z1);
+    bx(lin, a0, a1, 0, d1, z1 - 0.04, z1); bx(lin, a0, a1, 0, d1, z0, z0 + 0.03);
+  };
+  if (f.wall === "gr") {
+    // Great room (sheet 8): 9'-4" decorative plaster field to 14'-0", recessed TV niche (75" TV shown), stone surround
+    // framing the 50" metal firebox on the raised stone hearth. The field closes the chimney-breast recess behind it.
+    const a0 = 4.2, a1 = 13.2, dB = 1.26, top = b + 14.0;
+    const nw = 2.9, nz0 = b + 6.0, nz1 = b + 9.55, ow = W / 2 + 0.15, oz1 = b + 4.2, sw = 3.3, sz1 = b + 5.2;
+    field(pl, a0, a1, 0, dB, b, top, [[A0 - nw, A0 + nw, nz0, nz1], [A0 - ow, A0 + ow, hz, oz1]]);
+    bx(pl, A0 - nw, A0 + nw, 0.33, dB, nz0, nz1); // niche back, 4" deep
+    liner(A0 - ow, A0 + ow, 0.32, hz, oz1); // kept in front of the cased opening trim in the wall behind
+    fire(A0, hz + 0.25 + (oz1 - hz - 0.5) / 2, W, oz1 - hz - 0.7, 0.26);
+    field(st, A0 - sw, A0 + sw, -0.1, 0, hz, sz1, [[A0 - ow, A0 + ow, hz, oz1]]); // stone surround, 1" proud
+  } else if (f.wall === "den") {
+    // Den (sheet 8): stone 6'-6" | 7'-0" plaster field with a 65" TV niche and the 60" DV firebox centred | stone 1'-6" |
+    // 5'-0" plank hidden door. Sheet 3: field face 2" proud of the stone (x -28.8), stone face x -29.0.
+    const a0 = A0 - 3.5, a1 = A0 + 3.5, dB = 0.63, top = b + 10.67, nw = 2.45, nz0 = b + 5.0, nz1 = b + 8.26, oz0 = b + 1.8, oz1 = b + 3.3;
+    field(pl, a0, a1, 0, dB, b, top, [[A0 - nw, A0 + nw, nz0, nz1], [A0 - nw, A0 + nw, oz0, oz1]]);
+    bx(pl, A0 - nw, A0 + nw, 0.33, dB, nz0, nz1);
+    liner(A0 - nw, A0 + nw, 0.4, oz0, oz1);
+    field(stl, A0 - nw, A0 + nw, -0.02, 0, oz0, oz1, [[A0 - W / 2, A0 + W / 2, oz0 + 0.15, oz1 - 0.12]]); // black frame
+    fire(A0, (oz0 + oz1) / 2 + 0.015, W, oz1 - oz0 - 0.27, 0.05);
+    bx(st, a1, -0.78, 0.2, 0.59, b, top); // left stone 6'-6" (to the hall wall at y -0.78)
+    bx(st, a0 - 1.45, a0, 0.2, 0.59, b, top); // right stone, a full 1'-6" bay to the plank wall
+  } else if (f.wall === "patio") {
+    // Patio 1 (sheet 3, sheet 8 outdoor grill elevation): 50" metal firebox in the wall opening, wood lintel under the
+    // chimney veneer (which starts above the head, 4'-0"), stone jambs out to the veneer face (x -60.3); WD STORAGE
+    // niche beside it: 2'-0" opening with a wood lintel, dark lining, stacked firewood.
+    const fa0 = A0 - W / 2, fa1 = A0 + W / 2, oz1 = b + 3.6, head = b + 4.0, vf = 0.58;
+    liner(fa0, fa1, 2.26, b, oz1 + 0.05); bx(st, fa0, fa1, 0.04, 2.22, b, hz);
+    field(stl, fa0, fa1, -0.03, 0.03, hz, oz1, [[fa0 + 0.15, fa1 - 0.15, hz + 0.2, oz1 - 0.15]]);
+    fire(A0, (hz + 0.2 + oz1 - 0.15) / 2, fa1 - fa0 - 0.3, oz1 - hz - 0.35, 0.02);
+    bx(wd, fa0, fa1, -vf, 0, oz1, head); // lintel
+    bx(st, -45.9, fa0, -vf, 0, hz, head); bx(st, fa1, -38.6, -vf, 0, hz, head); // jambs
+    const w0 = -47.9, w1 = -45.9, wl = b + 5.4, wh = b + 5.8, wt = b + 11.0, wf = 0.5, n0 = -48.17, n1 = -45.27, nd = 2.34;
+    bx(st, -48.5, w0, -wf, 0, b, wt); bx(st, w0, w1, -wf, 0, wh, wt); bx(wd, w0, w1, -wf, 0, wl, wh);
+    bx(dk, n0, n1, nd - 0.06, nd, b, wh); bx(dk, n0, n0 + 0.06, 0, nd, b, wh); bx(dk, n1 - 0.06, n1, 0, nd, b, wh);
+    bx(dk, n0, n1, 0, nd, wl - 0.05, wh); bx(dk, n0, n1, 0, nd, b, hz);
+    const logs = [], ends = [], rotY = ax ? 0 : Math.PI / 2, len = 2.0, dc = 0.15 + len / 2;
+    let row = 0;
+    for (let z = hz + 0.21; z < b + 4.2; z += 0.37, row++) for (let a = w0 + 0.22 + (row % 2) * 0.2, k = 0; a <= w1 - 0.2; a += 0.45, k++) {
+      const r = 0.18 + 0.025 * ((row * 7 + k * 3) % 3), j = 0.04 * (((row + k) % 3) - 1);
+      const at = (d) => [ax ? F0 - sg * d : a, ax ? a : F0 - sg * d];
+      let p = at(dc + j); logs.push(placed(cyl(r, r * 0.95, len, 9), p[0], p[1], z, rotY, 0, Math.PI / 2));
+      p = at(0.15 + j - 0.006); ends.push(placed(cyl(r * 0.85, r * 0.85, 0.012, 9), p[0], p[1], z, rotY, 0, Math.PI / 2));
+    }
+    const mg = (list, mat, label) => { if (!list.length) return; const m = new THREE.Mesh(mergeGeometries(list, false), mat); m.castShadow = true; m.receiveShadow = true; G.fixtures.add(label ? pick(m, label) : m); };
+    mg(logs, M.trunk, "Firewood · stacked in the WD STORAGE niche (sheet 8)");
+    mg(ends, M.lumberEdge, null);
+    addMesh(G.fixtures, dk.geo(), M.underlay, "WD STORAGE niche · open firewood store, dark lining (sheets 3/8)", { cast: false });
+  }
+  addMesh(G.fixtures, pl.geo(), M.plaster, `${f.label} wall · decorative plaster field, recessed TV niche (sheet 8)`);
+  addMesh(G.fixtures, st.geo(), M.stone, `${f.label} · stone surround / veneer (sheet 8)`);
+  addMesh(G.fixtures, stl.geo(), M.hw, `${f.label} · black steel frame`, { cast: false });
+  addMesh(G.fixtures, lin.geo(), M.rubber, `${f.label} · firebox lining`, { cast: false });
+  addMesh(G.fixtures, wd.geo(), M.beam, `${f.label} · wood lintel (sheet 8)`);
+}
+
+// the open firewood niche beside the Patio 1 fireplace (sheet 3 'WD STOR'): no closet shelving or baseboard
+const WOOD_STOR = /w\.?\s*d\.?\s*stor/i;
+
 /* ───────── trim ───────── */
 export function buildBaseboards(C, Qy) {
   const { model, M, G, Q, addMesh } = C;
   const bb = new Buf(), HB = 0.42, TB = 0.05, CW = 0.29;
   const doorish = new Set(["door", "door2", "pivot2", "pocket", "cased", "hidden", "open", "storefront"]);
-  const blockTypes = ["base", "vanity", "tall", "closet", "bench", "desk", "hearth", "deck", "island", "leg"];
+  const blockTypes = ["base", "vanity", "tall", "closet", "bench", "desk", "hearth", "deck", "island", "leg", "col"];
   let lf = 0;
   for (const w of Qy.walls) {
     if (w.lvl !== 1 && w.lvl !== 2) continue;
@@ -493,7 +623,7 @@ export function buildBaseboards(C, Qy) {
         const px = cx + ux * tm + n[0] * (T / 2 + 0.6), py = cy + uy * tm + n[1] * (T / 2 + 0.6);
         const rm = C.roomAt(px, py, w.lvl);
         const fz = C.baseAt(w.lvl, px, py);
-        const ok = rm && !/patio|porch|carport|balcony|terrace/i.test(rm.name || "") && !ops.some(([a, b]) => tm > a && tm < b) && !Qy.cwAt(cx + ux * tm + n[0] * (T / 2 + 0.25), cy + uy * tm + n[1] * (T / 2 + 0.25), w.lvl, blockTypes, 0.05) && Math.abs(fz - base) < 1.2;
+        const ok = rm && !/patio|porch|carport|balcony|terrace/i.test(rm.name || "") && !WOOD_STOR.test(rm.name || "") && !ops.some(([a, b]) => tm > a && tm < b) && !Qy.cwAt(cx + ux * tm + n[0] * (T / 2 + 0.25), cy + uy * tm + n[1] * (T / 2 + 0.25), w.lvl, blockTypes, 0.05) && Math.abs(fz - base) < 1.2;
         if (!ok) { flush(t0); continue; }
         if (!run || Math.abs(run[1] - fz) > 0.05) { flush(t0); run = [t0, fz + 0.03]; }
       }
@@ -746,15 +876,18 @@ export function buildStair(C, Qy, S) {
   }
   for (let k = 0; k < 4; k++) { const y = yL0 - 1 - k * ((yL0 - yTopR - 2) / 3); box(steel, x0 + 0.14, y, [1, 0], 0.2, 0.04, zAt(y) + 2.6, zAt(y) + 2.68); }
   railRun(rail, x0 + 0.26, yL0 - 0.3, yTopR + 0.3, (y) => zAt(y) + 2.83, 0.1);
-  // open east side: 34" guard rail — steel pickets ≤4" apart, oak cap, newel at the landing
+  // open east side: 34" guard rail — horizontal black steel bars ≤4" apart following the rake (Section C), steel posts,
+  // oak cap, newel at the landing
   const xg = x1 + 0.2;
-  for (let y = yL0 - 0.2; y > yTopR + 0.1; y -= 0.36) box(steel, xg, y, [1, 0], 0.055, 0.055, zAt(y) + 0.1, zAt(y) + 2.83);
+  for (let h = 0.3; h < 2.75; h += 0.32) railRun(steel, xg, yL0 - 0.1, yTopR + 0.1, (y) => zAt(y) + h, 0.045);
+  const nP = Math.max(1, Math.round((yL0 - yTopR) / 4.5));
+  for (let k = 1; k <= nP; k++) { const y = yL0 - (k / nP) * (yL0 - yTopR) + (k === nP ? 0.1 : 0); box(steel, xg, y, [1, 0], 0.13, 0.13, zAt(y) + 0.1, zAt(y) + 2.83); }
   railRun(rail, xg, yL0, yTopR, (y) => zAt(y) + 2.9, 0.16);
   box(steel, xg, yL0, [1, 0], 0.22, 0.22, zl, zl + 3.3);
   addMesh(G.interior, tr.geo(), M.wood, "Stair · 20 risers @ 7.50\", treads @ 10\", landing · white oak treads w/ 1\" nosing (sheet 3)");
   addMesh(G.interior, ri.geo(), M.trim, "Stair risers, skirt boards and stringer cap · paint grade", { cast: false });
   addMesh(G.interior, dry.geo(), M.drywall, "Under-stair storage · 1-hr separation, 5/8\" type X (sheet 3)");
-  addMesh(G.interior, steel.geo(), M.frame, "Stair guard · 34\" H. rail, ½\" square steel pickets ≤4\" o.c. (sheets 3–4)");
+  addMesh(G.interior, steel.geo(), M.frame, "Stair guard · 34\" H. rail, horizontal black steel bars ≤4\" apart, steel posts (sheets 3–4, Section C)");
   addMesh(G.interior, rail.geo(), M.beam, "Handrail · white oak, 34\" above nosings (sheets 3–4)");
   Q.stairRisers = n;
 }
@@ -775,6 +908,15 @@ function railRun(buf, x, ya, yb, zf, s) {
 export function buildGuards(C, Qy) {
   const { model, M, G, Q, addMesh } = C;
   const steel = new Buf(); let lf = 0;
+  // infill between the bottom rail and the cap: horizontal black steel bars <=4" apart with posts <=5' o.c. (balcony and
+  // L2 open-to-below: rear elevation, Section C), or vertical pickets (Patio 2 wrought-iron rail)
+  const infill = (at, u, t0, t1, b, horiz) => {
+    if (!horiz) { for (let t = t0 + 0.05; t <= t1 - 0.04; t += 0.36) box(steel, ...at(t), u, 0.055, 0.055, b + 0.33, b + 3.42); return; }
+    const [cx, cy] = at((t0 + t1) / 2);
+    for (let h = 0.62; h < 3.38; h += 0.32) box(steel, cx, cy, u, t1 - t0, 0.04, b + h - 0.025, b + h + 0.025);
+    const nP = Math.ceil((t1 - t0) / 5);
+    for (let k = 1; k < nP; k++) box(steel, ...at(t0 + (k / nP) * (t1 - t0)), u, 0.1, 0.1, b + 0.33, b + 3.42);
+  };
   for (const r of model.rooms) {
     if (r.lvl !== 2 || !/balcony|deck|terrace/i.test(r.name || "")) continue;
     const poly = r.poly;
@@ -790,7 +932,7 @@ export function buildGuards(C, Qy) {
         const tm = (t0 + t1) / 2, at = (t) => [x0 + u[0] * t + nI[0] * 0.15, y0 + u[1] * t + nI[1] * 0.15], [cx, cy] = at(tm), b = C.ffl2At(cx, cy);
         box(steel, cx, cy, u, len, 0.16, b + 3.42, b + 3.55); // cap rail, 42"
         box(steel, cx, cy, u, len, 0.08, b + 0.25, b + 0.33); // bottom rail
-        for (let t = t0 + 0.05; t <= t1 - 0.04; t += 0.36) box(steel, ...at(t), u, 0.055, 0.055, b + 0.33, b + 3.42);
+        infill(at, u, t0, t1, b, true);
         for (const t of [t0 + 0.08, t1 - 0.08]) box(steel, ...at(t), u, 0.17, 0.17, b, b + 3.55);
         lf += len;
       };
@@ -815,7 +957,7 @@ export function buildGuards(C, Qy) {
       if (t1 - t0 < 0.5) return;
       const at = (t) => [g.a[0] + u[0] * t + g.nI[0] * 0.12, g.a[1] + u[1] * t + g.nI[1] * 0.12], tm = (t0 + t1) / 2, [cx, cy] = at(tm), b = g.z != null ? g.z : C.ffl2At(cx, cy);
       box(steel, cx, cy, u, t1 - t0, 0.14, b + 3.42, b + 3.55); box(steel, cx, cy, u, t1 - t0, 0.08, b + 0.25, b + 0.33);
-      for (let t = t0 + 0.05; t <= t1 - 0.04; t += 0.36) box(steel, ...at(t), u, 0.055, 0.055, b + 0.33, b + 3.42);
+      infill(at, u, t0, t1, b, g.lvl === 2);
       for (const t of [t0 + 0.08, t1 - 0.08]) box(steel, ...at(t), u, 0.17, 0.17, b, b + 3.55);
       lf += t1 - t0;
     };
@@ -826,7 +968,7 @@ export function buildGuards(C, Qy) {
     }
     if (r0 != null) go(r0, L);
   }
-  addMesh(G.exterior, steel.geo(), M.frame, "Guard · 42\" black steel / wrought-iron rail, pickets ≤4\" o.c. (balcony, Patio 2, L2 open-to-below)");
+  addMesh(G.exterior, steel.geo(), M.frame, "Guard · 42\" black steel rail, horizontal bars ≤4\" apart (balcony, L2 open-to-below) / wrought-iron pickets (Patio 2)");
   Q.guardLF = Math.round(lf);
 }
 
@@ -838,7 +980,7 @@ export function buildClosets(C, Qy) {
   for (const r of model.rooms) {
     const nm = r.name || "";
     const wic = /w\.?\s*i\.?\s*c|closet|\bcl\b/i.test(nm), linen = /linen|stor|sotr/i.test(nm);
-    if (!wic && !linen) continue;
+    if ((!wic && !linen) || WOOD_STOR.test(nm)) continue;
     if (hasSystem(r)) continue;
     const poly = r.poly, cx0 = poly.reduce((q, p) => q + p[0], 0) / poly.length, cy0 = poly.reduce((q, p) => q + p[1], 0) / poly.length;
     // simplify the polygon to its long straight edges
