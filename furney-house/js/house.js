@@ -6,6 +6,7 @@ import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import * as TX from "./textures.js";
+import { makeQueries, buildCasework, buildFixtures, buildBaseboards, trimOpening, swingLeaf, slideLeaf, chooseSwing, buildDevices, buildCeilingFixtures, buildStair, buildGuards, buildClosets } from "./interior.js";
 
 /* ───────────────────────── helpers ───────────────────────── */
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -93,31 +94,36 @@ function boxFaces(buf, sideBufOut, sideBufIn, capBuf, cx, cy, u, L, T, z0, z1, o
 /* ───────────────────────── materials ───────────────────────── */
 function makeMaterials() {
   const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, ...o });
+  // PBR surface from a texture set: colour + normal + packed AO/roughness (the roughness map carries the value)
+  const pbr = (set, o = {}, ns = 1) => std({ map: set.map, normalMap: set.normalMap, normalScale: new THREE.Vector2(ns, ns), roughnessMap: set.roughnessMap, aoMap: set.aoMap, aoMapIntensity: 0.85, roughness: 1, ...o });
+  const stoneS = TX.stoneSet(), oak = TX.oakFloorSet(), rift = TX.riftOakSet(), sid = TX.sidingSet(), ceilT = TX.tgCeilSet(6, "#b88a5c");
+  const conc = TX.concreteSet({ base: "#c7c4bd", ft: 10, seed: 31, joints: true, broom: true }), slabS = TX.concreteSet({ base: "#b9b6ae", ft: 12, seed: 33, joints: false });
+  const grassS = TX.grassSet(), quartz = TX.quartziteSet();
   const M = {
-    stone: std({ map: TX.stone(), roughness: 0.95 }),
-    siding: std({ map: TX.siding(), roughness: 0.8 }),
-    tile: std({ map: TX.tile(), roughness: 0.78 }),
-    metal: std({ map: TX.metal(), color: 0xa4aab2, roughness: 0.58, metalness: 0.25 }),
+    stone: TX.macro(pbr(stoneS, {}, 1.15), { scale: 22, amt: 0.07, scale2: 5, amt2: 0.04 }),
+    siding: TX.macro(pbr(sid, {}, 1.0), { scale: 16, amt: 0.08 }),
+    tile: TX.macro(pbr(TX.roofTileSet(), {}, 1.2), { scale: 26, amt: 0.08 }),
+    metal: TX.macro(pbr(TX.metalSet(), { color: 0x9da3ab, metalness: 0.55 }), { scale: 30, amt: 0.04 }),
     underlay: std({ color: 0x24262a, roughness: 1 }),
     wrap: std({ color: 0xe9eef2, roughness: 0.9 }),
-    drywall: std({ color: 0xf1eee8, roughness: 0.95 }),
-    trim: std({ color: 0xe8e4dc, roughness: 0.7 }),
-    fascia: std({ color: 0x24262b, roughness: 0.6 }),
-    soffitWood: std({ map: TX.planks({ base: "#b98f60", board: 5, len: 8, seed: 4, ft: [8, 8] }), roughness: 0.7 }),
-    ceilWood: std({ map: TX.planks({ base: "#c49a6c", board: 5, len: 8, seed: 6, ft: [8, 8] }), roughness: 0.7, side: THREE.DoubleSide }),
-    ceil: std({ color: 0xf5f3ee, roughness: 1, side: THREE.DoubleSide }),
-    wood: std({ map: TX.planks({ base: "#d2b896", board: 7, len: 6, seed: 9, dark: 0.1 }), roughness: 0.55 }),
-    tileFloor: std({ map: TX.floorTile(), roughness: 0.35 }),
-    conc: std({ map: TX.concrete("#c7c4bd", [10, 10], 31, true), roughness: 0.9 }),
-    slab: std({ map: TX.concrete("#b9b6ae", [12, 12], 33, false), roughness: 0.95 }),
+    drywall: TX.macro(std({ color: 0xefebe3, roughness: 0.93 }), { scale: 14, amt: 0.018, scale2: 3, amt2: 0.008 }),
+    trim: std({ color: 0xf3f0ea, roughness: 0.55 }),
+    fascia: std({ color: 0x2b2a28, roughness: 0.55 }),
+    soffitWood: pbr(ceilT, { color: 0xf0e4d8 }, 0.8),
+    ceilWood: pbr(ceilT, { side: THREE.DoubleSide }, 0.8),
+    ceil: std({ color: 0xf6f4ef, roughness: 1, side: THREE.DoubleSide }),
+    wood: TX.macro(pbr(oak, {}, 0.7), { scale: 20, amt: 0.05 }),
+    tileFloor: TX.macro(pbr(TX.floorTileSet(), {}, 0.9), { scale: 18, amt: 0.03 }),
+    conc: TX.macro(pbr(conc, {}, 0.8), { scale: 24, amt: 0.07, scale2: 6, amt2: 0.04 }),
+    slab: TX.macro(pbr(slabS, {}, 0.8), { scale: 24, amt: 0.06 }),
     rubber: std({ color: 0x2c2e31, roughness: 0.95 }),
     epoxy: std({ color: 0x8f9499, roughness: 0.3, metalness: 0.1 }),
     drive: std({ map: TX.concrete("#d3d0c8", [10, 10], 35, true), roughness: 0.9 }),
     grass: std({ map: TX.grass(), roughness: 1 }),
     water: new THREE.MeshPhysicalMaterial({ map: TX.water(), roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.9, clearcoat: 1 }),
     poolTile: std({ color: 0x2a8fb3, roughness: 0.3 }),
-    beam: std({ map: TX.planks({ base: "#9b7149", board: 12, len: 20, seed: 13, ft: [8, 8], dark: 0.05 }), roughness: 0.65 }),
-    frame: std({ color: 0x15171a, roughness: 0.45, metalness: 0.6 }),
+    beam: pbr(TX.timberSet(), {}, 1.0),
+    frame: std({ color: 0x17181a, roughness: 0.38, metalness: 0.7 }),
     metalPanel: std({ color: 0x2a2d31, roughness: 0.5, metalness: 0.55 }),
     turf: std({ map: TX.grass(), color: 0x7fae5a, roughness: 0.9 }),
     putting: std({ map: TX.grass(), color: 0x6fb04e, roughness: 0.75 }),
@@ -127,10 +133,11 @@ function makeMaterials() {
     boulder: std({ map: TX.concrete("#cbbd9c", [3, 3], 41, false), roughness: 0.95, side: THREE.DoubleSide }),
     lantern: std({ color: 0x1a1b1d, roughness: 0.5, metalness: 0.6 }),
     lanternGlass: std({ color: 0xfff1d0, emissive: 0xffc870, emissiveIntensity: 0.9, roughness: 0.3 }),
-    glass: new THREE.MeshPhysicalMaterial({ color: 0x8fa9b8, roughness: 0.04, metalness: 0.2, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false }),
+    // clear low-iron glass: nearly transparent head-on, reflective (sky, trees, house) at grazing angles
+    glass: TX.glassify(new THREE.MeshPhysicalMaterial({ color: 0xe3ecee, roughness: 0.02, metalness: 0.0, reflectivity: 0.6, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false }), { boost: 2.6, k: 1.6 }),
     frost: std({ color: 0xc9d3d9, roughness: 0.35, metalness: 0.2, transparent: true, opacity: 0.75 }),
-    door: std({ map: TX.planks({ base: "#a77e55", board: 6, len: 8, seed: 17, ft: [4, 8], dark: 0.08 }), roughness: 0.6 }),
-    doorPaint: std({ color: 0xf2efe9, roughness: 0.6 }),
+    door: pbr(TX.doorWoodSet(), {}, 0.7),
+    doorPaint: std({ color: 0xf1eee8, roughness: 0.5 }),
     lumber: std({ color: 0xd9b98a, roughness: 0.85 }),
     lumberEdge: std({ color: 0xc79c62, roughness: 0.85 }),
     joist: std({ color: 0xe6c895, roughness: 0.85 }),
@@ -139,14 +146,26 @@ function makeMaterials() {
     beamConc: std({ color: 0x9c9a94, roughness: 0.95 }),
     foam: std({ color: 0xf3e3a2, roughness: 1 }),
     batt: std({ color: 0xf2a7b4, roughness: 1 }),
-    porcelain: std({ color: 0xfbfbf9, roughness: 0.18 }),
-    vanity: std({ color: 0xe9e4da, roughness: 0.5 }),
-    counter: std({ color: 0xf1efea, roughness: 0.25 }),
-    steel: std({ color: 0xc9ced3, roughness: 0.25, metalness: 0.9 }),
-    cab: std({ map: TX.planks({ base: "#bfa281", board: 1.6, len: 3, seed: 41, ft: [3, 3], dark: 0.08 }), roughness: 0.55 }), // light rift oak (sheet 2 kitchen perspective)
+    porcelain: std({ color: 0xfafaf7, roughness: 0.12 }),
+    vanity: pbr(rift, { color: 0xf0e6da }, 0.5), // rift white oak vanities (sheet 8 bath elevations)
+    counter: pbr(quartz, {}, 0.25),
+    steel: std({ color: 0x80868c, roughness: 0.38, metalness: 0.9 }),
+    plaster: TX.macro(std({ color: 0xe4ddd1, roughness: 0.92 }), { scale: 3, amt: 0.035, scale2: 0.8, amt2: 0.02 }),
+    cab: pbr(rift, {}, 0.5), // rift white oak slab fronts (sheet 2 kitchen perspective)
     leaf: std({ color: 0x4f6b35, roughness: 1, flatShading: true }),
     trunk: std({ color: 0x5b4632, roughness: 1 }),
     chimCap: std({ color: 0x1d1f22, roughness: 0.4, metalness: 0.7 }),
+    // installed-product details (interior.js)
+    hw: std({ color: 0x1b1a19, roughness: 0.42, metalness: 0.75 }), // matte black hardware, steel surrounds
+    chrome: std({ color: 0xaeb3b8, roughness: 0.14, metalness: 1.0 }),
+    basin: std({ color: 0xe7e7e3, roughness: 0.2 }),
+    devicePlate: std({ color: 0xf6f5f1, roughness: 0.38 }),
+    trimWhite: std({ color: 0xf7f6f3, roughness: 0.45 }),
+    canLens: std({ color: 0xfff6e6, emissive: 0xfff0d6, emissiveIntensity: 1.3, roughness: 0.4 }),
+    grille: std({ map: TX.grilleTex(9), roughness: 0.55 }),
+    fire: std({ color: 0x000000, emissive: 0xffffff, emissiveMap: TX.flameTex(), emissiveIntensity: 1.6, roughness: 0.1, metalness: 0.4 }),
+    mirror: std({ color: 0xf4f6f6, roughness: 0.02, metalness: 1.0 }),
+    showerGlass: TX.glassify(new THREE.MeshPhysicalMaterial({ color: 0xeef4f3, roughness: 0.03, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false }), { boost: 2.0, k: 1.2 }),
     // systems
     cold: std({ color: 0x2f7bff, emissive: 0x0b2a66, emissiveIntensity: 0.6, roughness: 0.35 }),
     hot: std({ color: 0xff3b3b, emissive: 0x661010, emissiveIntensity: 0.6, roughness: 0.35 }),
@@ -184,7 +203,9 @@ function roofZ(r, x, y) {
 
 /* ───────────────────────── build ───────────────────────── */
 export function buildHouse(model, opts = {}) {
-  const M = makeMaterials();
+  const prof = {}, now = () => (typeof performance !== "undefined" ? performance.now() : Date.now()); let tMark = now();
+  const mark = (k) => { const t = now(); prof[k] = Math.round(t - tMark); tMark = t; }; // build-time profile (H.prof)
+  const M = makeMaterials(); mark("materials");
   const FFL2 = model.meta.l2ffl;
   // Second floor is split-level: kid's loft + front tower are 2 risers (1'-0") above the rest (elevations, sheet 4).
   const RZ = (model.meta.l2raised && model.meta.l2raised.zones) || [], RF = model.meta.l2raised ? model.meta.l2raised.ffl : FFL2;
@@ -310,7 +331,13 @@ export function buildHouse(model, opts = {}) {
   };
   const vaultAt = (x, y, base) => { const z = roofAt(x, y, base + 7); return z == null ? null : z - 0.62; };
   const ROUTE = { cavity1, cavity2, attic2, cavOK, routeOK, routeH, outOfL2, vaultAt, underL2, roofTop };
+  // context for the installed-product details (interior.js)
+  const C = { model, M, G, Q, pick, addMesh, roomAt, ffl2At, baseAt, wallBase, VEN_SIDING, VEN_STONE };
+  const Qy = makeQueries(C);
+  const doors = []; // H.doors: swing / slide leaves pivoted at the hinge (main.js animates set(t))
+  const trimB = { trim: new Buf(), ret: new Buf(), stool: new Buf() };
 
+  mark("roofHelpers");
   /* ---- walls ---- */
   const B = { stone: new Buf(), siding: new Buf(), dry: new Buf(), wrap: new Buf(), batt: new Buf(), cap: new Buf() };
   const B2 = { stone: new Buf(), siding: new Buf() };
@@ -481,13 +508,14 @@ export function buildHouse(model, opts = {}) {
     void avgTop;
   }
 
+  mark("walls");
   /* ---- openings: headers, sills, windows, doors ---- */
   const winGroup = new THREE.Group(); G.openings.add(winGroup);
   const frameBuf = new Buf(), glassBuf = new Buf(), frostBuf = new Buf();
   const doorBufs = { wood: new Buf(), paint: new Buf() };
   const opInfo = [];
   const frameBox = (buf, x, y, z0, z1, u, len, depth) => boxFaces(buf, buf, buf, buf, x, y, u, len, depth, z0, z1, null);
-  for (const o of model.openings) {
+  for (const [oi, o] of model.openings.entries()) {
     const w = o.host >= 0 ? walls[o.host] : null;
     const lvl = o.lvl, base = o.host >= 0 ? wallBase(walls[o.host]) : baseAt(lvl, o.c[0], o.c[1]);
     const ext = o.ext;
@@ -618,27 +646,23 @@ export function buildHouse(model, opts = {}) {
       else { Q.windows++; Q.windowUnits += panes; Q.windowSF += o.w * H; }
       opInfo.push({ c: o.c, lvl, z: (z0 + z1) / 2, info: o.kind === "storefront" ? `Storefront / multi-slide · ${o.w.toFixed(1)}' × ${(o.head - (o.sill || 0)).toFixed(1)}' · black aluminum` : `${panes > 1 ? panes + "-unit mulled " : ""}${o.op === "csmt" ? "casement" : "fixed"} window · ${(o.w / panes).toFixed(1)}' × ${(o.head - o.sill).toFixed(1)}' · head ${o.head.toFixed(1)}'${o.sdl ? " · divided lites" : ""}${o.transom ? " + transoms" : ""}` });
     } else if (o.kind === "door" || o.kind === "door2" || o.kind === "pivot2") {
+      // each leaf is its own Object3D pivoted at its hinge (H.doors), closed at t = 0
       const leaves = o.kind === "door" ? 1 : 2, lw = o.w / leaves;
+      const hinges = [];
       for (let k = 0; k < leaves; k++) {
-        const hingeT = k === 0 ? -o.w / 2 : o.w / 2, dir = k === 0 ? 1 : -1;
-        const hx = cx + u[0] * hingeT, hy = cy + u[1] * hingeT;
-        const ang = ext ? 0 : (o.kind === "pivot2" ? 0.9 : 1.25) * dir; // interior doors shown open
-        const cosA = Math.cos(ang), sinA = Math.sin(ang);
-        const ru = [dir * (u[0] * cosA - no[0] * sinA * dir), dir * (u[1] * cosA - no[1] * sinA * dir)];
-        const mx = hx + ru[0] * lw / 2, my = hy + ru[1] * lw / 2;
-        if (ext && o.glass !== false) {
-          frameBox(frameBuf, mx, my, base, head, ru, lw, 0.18);
-          glassAt(mx, my, ru, lw - 0.35, base + 0.3, head - 0.2, glassBuf);
-        } else {
-          const db = doorBufs[ext || o.kind === "pivot2" ? "wood" : "paint"];
-          boxFaces(db, db, db, db, mx, my, ru, lw, 0.15, base, base + 8, null);
-        }
+        const hingeT = k === 0 ? -o.w / 2 : o.w / 2, dirU = k === 0 ? [u[0], u[1]] : [-u[0], -u[1]];
+        hinges.push([[cx + u[0] * hingeT, cy + u[1] * hingeT], dirU, lw]);
+      }
+      const swing = ext ? [-no[0], -no[1]] : chooseSwing(C, Qy, o, hinges); // exterior doors swing in
+      const glassLeaf = ext && o.glass !== false, wood = ext || o.kind === "pivot2";
+      const info = `${o.tag ? o.tag + " · " : ""}${ext ? (glassLeaf ? "Exterior steel-framed glass door" : "Exterior wood door") : o.kind === "pivot2" ? "Double pivot door · wood" : "Interior door · 8'-0\" solid core, paint grade"}`;
+      for (const [hp, dirU] of hinges) {
+        doors.push(swingLeaf(C, { i: oi, o, hinge: hp, dirU, lw, base, T, swing, mat: wood ? M.door : M.doorPaint, glass: glassLeaf, info, group: ext ? G.openings : G.doors, h: Math.min(head - base, 10) }));
       }
       if (ext) Q.extDoors += leaves; else Q.intDoors += 1;
       opInfo.push({ c: o.c, lvl, z: base + 4, info: `${o.tag ? o.tag + " · " : ""}${ext ? "Exterior" : "Interior"} ${o.kind === "pivot2" ? "double pivot " : leaves === 2 ? "double " : ""}door · ${o.w.toFixed(1)}' × 8'-0"` });
     } else if (o.kind === "pocket") { // slab parked inside the wall pocket, a sliver showing
-      const db = doorBufs.paint;
-      boxFaces(db, db, db, db, cx - u[0] * o.w * 0.82, cy - u[1] * o.w * 0.82, u, o.w, 0.12, base, base + 8, null);
+      doors.push(slideLeaf(C, { i: oi, o, base, mat: M.doorPaint, info: `${o.tag || "D08"} · Pocket door · ${o.w.toFixed(1)}' × 8'-0"`, group: G.doors, h: Math.min(head - base, 10) }));
       Q.intDoors += 1;
       opInfo.push({ c: o.c, lvl, z: base + 4, info: `${o.tag || "D08"} · Pocket door · ${o.w.toFixed(1)}' × 8'-0"` });
     } else if (o.kind === "hidden") { // D18: door faced in vertical wood planks to read as wall
@@ -647,10 +671,12 @@ export function buildHouse(model, opts = {}) {
       Q.intDoors += 1;
       opInfo.push({ c: o.c, lvl, z: base + 4, info: `${o.tag || "D18"} · Hidden door in vertical wood plank wall (den → game room)` });
     } else if (o.kind === "cased") { Q.cased++; }
+    if (o.kind !== "open" && o.host !== -2) trimOpening(C, o, { base, head, sill, no, T, ext }, trimB);
   }
   for (const w of model.garage.walls) void w;
 
   let garageTop = null, garageBay = null;
+  mark("openings");
   /* ---- metal panel between stacked windows (front tower: METAL PANEL between the 1st- and 2nd-floor units, sheet 5) ---- */
   {
     const mp = new Buf();
@@ -816,8 +842,12 @@ export function buildHouse(model, opts = {}) {
   const gl = addMesh(G.openings, glassBuf.geo(), M.glass, null, { cast: false }); if (gl) gl.renderOrder = 5;
   addMesh(G.openings, frostBuf.geo(), M.frost, "Full-view aluminum/glass sectional garage doors · 18'-0\" × 8'-0\" (D01 × 2)");
   addMesh(G.doors, doorBufs.paint.geo(), M.doorPaint, "Interior doors · 8'-0\" solid core (door schedule, sheet 1)");
+  addMesh(G.drywall, trimB.trim.geo(), M.trim, "Door casing · 3½\" flat stock, jamb liners (paint grade)", { cast: false });
+  addMesh(G.drywall, trimB.ret.geo(), M.drywall, "Drywall return at window / door jambs", { cast: false });
+  addMesh(G.drywall, trimB.stool.geo(), M.counter, "Window stool · stone, eased edge", { cast: false });
   addMesh(G.openings, doorBufs.wood.geo(), M.door, "Exterior wood door");
 
+  mark("garageEtc");
   /* ---- framing instanced ---- */
   {
     const box = new THREE.BoxGeometry(1, 1, 1);
@@ -842,6 +872,7 @@ export function buildHouse(model, opts = {}) {
     Q.cut = Q.cut || {}; Q.cut.studs = studInst.map((a) => [Math.round((a[3] - a[2]) * 1000) / 1000, a[6] > 0.4 ? 6 : 4, Math.round(a[0] * 100) / 100, Math.round(a[1] * 100) / 100, Math.round(a[2] * 100) / 100, Math.round(a[3] * 100) / 100]); Q.cut.headers = headerInst.map((a) => Math.round(a[3] * 100) / 100);
   }
 
+  mark("framing");
   /* ---- roofs ---- */
   {
     const tile = new Buf(), metal = new Buf(), soffit = new Buf(), soffitW = new Buf(), fascia = new Buf(), foam = new Buf(), ridge = new Buf(), gableTile = new Buf();
@@ -1060,6 +1091,7 @@ export function buildHouse(model, opts = {}) {
     Q.cut = Q.cut || {}; Q.cut.rafters = rafters.map((r) => Math.round(Math.hypot(r[3] - r[0], r[4] - r[1], r[5] - r[2]) * 100) / 100);
   }
 
+  mark("roofs");
   /* ---- chimneys ---- */
   for (const c of model.chimneys) {
     const cx = (c.x0 + c.x1) / 2, cy = (c.y0 + c.y1) / 2, w = c.x1 - c.x0, d = c.y1 - c.y0;
@@ -1246,13 +1278,7 @@ export function buildHouse(model, opts = {}) {
     Q.cut = Q.cut || {}; Q.cut.joists = joists.map(([, a, b]) => Math.round((b - a) * 100) / 100);
 
     // stair: 20 risers @ 7.5" (sheet 3)
-    const st = new Buf();
-    const sx0 = -30.0, sx1 = -26.7, yTop = 4.6, run = 10 / 12, rise = FFL2 / 20;
-    for (let i = 0; i < 19; i++) {
-      const y1 = yTop + (19 - i) * run, y0 = y1 - run, z = (i + 1) * rise;
-      boxFaces(st, st, st, st, (sx0 + sx1) / 2, (y0 + y1) / 2, [1, 0], sx1 - sx0, run, z - rise, z, null);
-    }
-    addMesh(G.interior, st.geo(), M.wood, "Stair · 20 risers @ 7.50\", 18 treads @ 10\", 1-hr separation under (sheet 3)");
+    buildStair(C, Qy, { x0: -29.4, x1: -25.2, rise: FFL2 / 20, n: 20, yL0: 17.1, yL1: 21.4, yTopR: 2.8, xBot: -23.6 }); // sheets 3/4 plan geometry
     // exposed beams: great room 8x12 beams, ridge beams at vaulted rooms
     const bm = new Buf();
     for (const by of [4.3, 13.3]) boxFaces(bm, bm, bm, bm, 19.0, by, [1, 0], 29, 0.67, 13.0, 14.0, null);
@@ -1263,68 +1289,18 @@ export function buildHouse(model, opts = {}) {
     addMesh(G.interior, bm.geo(), M.beam, "Exposed wood beams · 8\"×12\" great room, 6\"×16\" ridge beams (sheet 3)");
   }
 
-  /* ---- fixtures: plumbing fixtures, cabinets, appliances ---- */
+  mark("floors");
+  /* ---- fixtures: casework, plumbing fixtures, appliances, fireplaces, trim, devices (interior.js) ---- */
   {
-    const F = model.plumbing.fixtures;
-    const por = new Buf(), van = new Buf(), ctr = new Buf(), stl = new Buf(), cab = new Buf(), gls = new Buf();
-    const bx = (buf, x, y, w, d, z0, z1) => boxFaces(buf, buf, buf, buf, x, y, [1, 0], w, d, z0, z1, null);
-    for (const f of F) {
-      const b = baseAt(f.lvl, f.x, f.y);
-      if (f.t === "wc") { bx(por, f.x, f.y, 1.5, 1.0, b, b + 1.3); bx(por, f.x, f.y, 0.6, 1.6, b + 1.3, b + 2.5); }
-      else if (f.t === "lav") { bx(van, f.x, f.y, 2.6, 1.8, b, b + 2.85); bx(ctr, f.x, f.y, 2.7, 1.9, b + 2.85, b + 3.0); bx(por, f.x, f.y, 1.4, 1.0, b + 3.0, b + 3.25); }
-      else if (f.t === "tub") { bx(por, f.x, f.y, 5.0, 2.6, b, b + 1.8); }
-      else if (f.t === "shower" || f.t === "steam") { bx(gls, f.x, f.y, 3.6, 3.6, b, b + 7.5); bx(ctr, f.x, f.y, 3.6, 3.6, b, b + 0.2); }
-      else if (f.t === "ksink" || f.t === "sink" || f.t === "usink") { bx(stl, f.x, f.y, 2.2, 1.6, b + 2.9, b + 3.05); }
-      else if (f.t === "range") { bx(stl, f.x, f.y, 2.2, 4.0, b, b + 3.0); bx(stl, f.x - 0.4, f.y, 1.4, 4.2, b + 6.0, b + 8.0); }
-      else if (f.t === "ref") { bx(stl, f.x, f.y, 4.0, 2.2, b, b + 7.0); }
-      else if (f.t === "wd" && f.stack) { bx(por, f.x, f.y, 1.5, 2.4, b, b + 3.1); bx(por, f.x, f.y, 1.5, 2.4, b + 3.2, b + 6.3); }
-      else if (f.t === "wd") { bx(por, f.x - 1.4, f.y, 2.4, 2.4, b, b + 3.2); bx(por, f.x + 1.4, f.y, 2.4, 2.4, b, b + 3.2); }
-      else if (f.t === "wh") { bx(stl, f.x, f.y, 1.4, 0.8, b + 4.0, b + 6.2); }
-      else if (f.t === "ws") { bx(por, f.x, f.y, 1.2, 1.2, b, b + 4.0); }
-      else if (f.t === "grill") { bx(stl, f.x, f.y, 1.8, 3.2, b + 2.9, b + 3.6); }
-      else if (f.t === "pool") { bx(stl, f.x, f.y, 3, 6, b, b + 3.5); }
-      else if (f.t === "fp") { const fb = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.3, 4.2), new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xff7a2a, emissiveIntensity: 0.9 })); fb.position.set(f.x, b + 1.6, f.y); if (Math.abs(f.y - 8.4) > 1) fb.rotation.y = Math.PI / 2; G.fixtures.add(pick(fb, f.label)); }
-      Q.plumbingFixtures += ["hb", "fp", "grill", "range"].includes(f.t) ? 0 : 1;
-    }
-    // casework: every built-in on sheets 3-4, heights from the sheet 8 interior elevations (model.casework)
-    const dryB = new Buf(), stn = new Buf(), shelfB = new Buf();
-    for (const c of model.casework || []) {
-      const [x0, y0, x1, y1] = c.r, w = x1 - x0, d = y1 - y0, x = (x0 + x1) / 2, y = (y0 + y1) / 2;
-      const b = c.lvl === 1 ? 0 : ffl2At(x, y), run = Math.max(w, d);
-      if (c.t === "base" || c.t === "island") { bx(cab, x, y, w, d, b, b + 2.92); bx(ctr, x, y, w + 0.12, d + 0.12, b + 2.92, b + 3.08); Q.cabinetsLF += run; Q.counterSF += w * d; }
-      else if (c.t === "vanity") { bx(van, x, y, w, d, b, b + 2.8); bx(ctr, x, y, w + 0.1, d + 0.1, b + 2.8, b + 2.95); Q.cabinetsLF += run; Q.counterSF += w * d; }
-      else if (c.t === "upper") { bx(cab, x, y, w, d, b + (c.z0 ?? 4.5), b + (c.z1 ?? 8.0)); Q.cabinetsLF += run; }
-      else if (c.t === "tall" || c.t === "closet") { bx(cab, x, y, w, d, b, b + (c.z1 ?? 8.0)); Q.cabinetsLF += run; }
-      else if (c.t === "top") { bx(ctr, x, y, w, d, b + 2.92, b + 3.08); Q.counterSF += w * d; }
-      else if (c.t === "leg") bx(cab, x, y, w, d, b, b + 2.92);
-      else if (c.t === "hood") bx(dryB, x, y, w, d, b + (c.z0 ?? 4.5), b + (c.z1 ?? 8.0));
-      else if (c.t === "desk") { bx(cab, x0 + 0.75, y, 1.5, d, b, b + 2.4); bx(cab, x1 - 0.75, y, 1.5, d, b, b + 2.4); bx(ctr, x, y, w, d, b + 2.4, b + 2.52); Q.cabinetsLF += run; }
-      else if (c.t === "deck" || c.t === "hearth") bx(c.t === "deck" ? ctr : stn, x, y, w, d, b, b + (c.z1 ?? 1.5));
-      else if (c.t === "shelf") for (const z of c.z || [5]) bx(cab, x, y, w, d, b + z, b + z + 0.15);
-      else if (c.t === "shelves") { // open shelving: side panels + boards every 14"
-        const along = w >= d, L = along ? w : d;
-        for (const e of [-1, 1]) bx(shelfB, along ? x + e * (w / 2 - 0.06) : x, along ? y : y + e * (d / 2 - 0.06), along ? 0.12 : w, along ? d : 0.12, b + c.z0, b + c.z1);
-        for (let z = c.z0; z <= c.z1 - 0.2; z += 1.17) bx(shelfB, x, y, w, d, b + z, b + z + 0.12);
-        Q.cabinetsLF += L;
-      } else if (c.t === "bench") { // seat + back panel + open cubbies + uppers along the wall side
-        const wy = c.wall === "s" ? y1 : c.wall === "n" ? y0 : null, wx = c.wall === "e" ? x1 : c.wall === "w" ? x0 : null;
-        bx(cab, x, y, w, d, b, b + 1.5); bx(ctr, x, y, w + 0.05, d + 0.05, b + 1.5, b + 1.62);
-        if (wy != null) { const sg = c.wall === "s" ? -1 : 1; bx(cab, x, wy + sg * 0.1, w, 0.2, b + 1.62, b + 5.5); bx(cab, x, wy + sg * 0.6, w, 1.2, b + 5.5, b + 8.0); }
-        if (wx != null) { const sg = c.wall === "e" ? -1 : 1; bx(cab, wx + sg * 0.1, y, 0.2, d, b + 1.62, b + 5.5); bx(cab, wx + sg * 0.6, y, 1.2, d, b + 5.5, b + 8.0); }
-        Q.cabinetsLF += run;
-      }
-    }
-    addMesh(G.fixtures, dryB.geo(), M.drywall, "Range hood · plaster (sheet 8 kitchen elevation)");
-    addMesh(G.fixtures, stn.geo(), M.stone, "Raised stone hearth (sheet 8 great room)");
-    addMesh(G.fixtures, shelfB.geo(), M.cab, "Open shelving · built-in (sheet 8)");
-    addMesh(G.fixtures, por.geo(), M.porcelain, "Plumbing fixture · vitreous china / cast tub");
-    addMesh(G.fixtures, van.geo(), M.vanity, "Vanity cabinet (sheet 8 bath elevations)");
-    addMesh(G.fixtures, ctr.geo(), M.counter, "Countertop · quartzite / natural stone");
-    addMesh(G.fixtures, stl.geo(), M.steel, "Appliance / sink · stainless (48\" range, 48\" ref)");
-    addMesh(G.fixtures, cab.geo(), M.cab, "Custom cabinetry (sheet 8 interior elevations)");
-    const sg = addMesh(G.fixtures, gls.geo(), M.glass, "Frameless shower glass", { cast: false }); if (sg) sg.renderOrder = 5;
+    const frames = buildCasework(C, Qy);
+    buildFixtures(C, Qy, frames);
+    buildBaseboards(C, Qy);
+    buildDevices(C, Qy);
+    buildGuards(C, Qy);
+    buildClosets(C, Qy);
   }
 
+  mark("interior");
   /* ---- site, pool, plinth, drive, trees ---- */
   // Existing grade from the sheet 2 contours (model.site.terrain, z relative to FF). The house, patios, pool deck,
   // garage and motor court sit on pads: where natural grade is higher the pad is cut in with a graded slope (the
@@ -1621,14 +1597,17 @@ export function buildHouse(model, opts = {}) {
     }
   }
 
+  mark("site");
   /* ---- MEP systems ---- */
   buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, ROUTE);
   buildPlumbing(model, G, M, Q, pick, roofAt, ffl2At, ROUTE);
-  buildHVAC(model, G, M, Q, pick, ffl2At, ROUTE, roomAt);
+  const hv = buildHVAC(model, G, M, Q, pick, ffl2At, ROUTE, roomAt);
+  buildCeilingFixtures(C, hv.regs, hv.sideRegs); // finished supply / sidewall register grilles (shown with fixtures)
 
+  mark("mep");
   // shadows: only big things cast
   root.traverse((o) => { if (o.isMesh && o.material === M.glass) o.castShadow = false; });
-  return { root, G, M, Q, picks, opInfo, ground, ROUTE, roofAt, ffl2At, roomAt };
+  return { root, G, M, Q, picks, opInfo, ground, ROUTE, roofAt, ffl2At, roomAt, doors, prof };
 }
 
 /* ───────────────────────── electrical ───────────────────────── */
@@ -1911,4 +1890,5 @@ function buildHVAC(model, G, M, Q, pick, ffl2At, RT, roomAt) {
       const c = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, len, 6), M.lineset); c.quaternion.setFromUnitVectors(up, dir); c.position.copy(A).add(Bv).multiplyScalar(0.5); G.hvac.add(pick(c, "Refrigerant lineset (designed)"));
     }
   });
+  return { regs, sideRegs };
 }

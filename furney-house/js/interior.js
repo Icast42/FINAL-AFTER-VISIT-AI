@@ -1,0 +1,880 @@
+// Installed-product detail for the Furney twin: casework (doors, drawers, toe kicks, pulls, eased-edge tops,
+// backsplashes), plumbing fixtures and fittings, trim (baseboards, casings, jamb returns, stools), door leaves with
+// hinges and levers (pivoted for opening), switch / receptacle plates, thermostats, return grilles and ceiling
+// fixtures. Everything is placed from model.json (casework, plumbing.fixtures, electrical devices, hvac, openings).
+// No furniture (owner's rule).
+import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { Buf, box, boxFaces, slab, P, V3, inPoly, polyArea, placed, yawOf } from "./geom.js";
+
+/* ───────── shared spatial queries ───────── */
+export function makeQueries(C) {
+  const { model } = C;
+  const walls = model.walls.filter((w) => !w.post);
+  const posts = model.walls.filter((w) => w.post);
+  // distance from a point to a wall rectangle (0 inside)
+  const rectD = (w, x, y) => { const [cx, cy, ux, uy, L, T] = w.r; const al = Math.abs((x - cx) * ux + (y - cy) * uy) - L / 2, ac = Math.abs(-(x - cx) * uy + (y - cy) * ux) - T / 2; return Math.hypot(Math.max(al, 0), Math.max(ac, 0)); };
+  const wallClear = (x, y, lvl, incPosts = true) => { let d = 1e9; for (const w of incPosts ? model.walls : walls) if (w.lvl === lvl) d = Math.min(d, rectD(w, x, y)); return d; };
+  const inWall = (x, y, lvl, pad = 0) => walls.some((w) => w.lvl === lvl && rectD(w, x, y) <= pad);
+  // nearest wall face to a point: { x, y (point on the face), n (face normal, into the room), u, w, d }
+  const nearestFace = (x, y, lvl, maxD = 1.2, endPad = 0.12) => {
+    let best = null;
+    for (const w of walls) {
+      if (w.lvl !== lvl) continue;
+      const [cx, cy, ux, uy, L, T] = w.r;
+      const al = (x - cx) * ux + (y - cy) * uy; if (Math.abs(al) > L / 2 - endPad) continue;
+      const ac = -(x - cx) * uy + (y - cy) * ux; if (Math.abs(ac) > T / 2 + maxD) continue;
+      const d = Math.abs(Math.abs(ac) - T / 2);
+      if (!best || d < best.d) best = { d, w, al, ac };
+    }
+    if (!best) return null;
+    const { w, al, ac } = best, [cx, cy, ux, uy, , T] = w.r;
+    let s = Math.sign(ac) || 1;
+    const px = cx + ux * al, py = cy + uy * al;
+    if (Math.abs(ac) <= T / 2 + 0.02) { // drawn on the wall line: put it on the side with a room (inside for exterior walls)
+      if (w.ext && w.n) s = -Math.sign(-uy * w.n[0] + ux * w.n[1]) || 1;
+      else { const rA = C.roomAt(px - uy * (T / 2 + 0.7), py + ux * (T / 2 + 0.7), lvl), rB = C.roomAt(px + uy * (T / 2 + 0.7), py - ux * (T / 2 + 0.7), lvl); if (rA && !rB) s = 1; else if (rB && !rA) s = -1; }
+    }
+    const n = [-uy * s, ux * s];
+    const outward = w.ext && w.n && n[0] * w.n[0] + n[1] * w.n[1] > 0;
+    const off = T / 2 + (outward ? (w.mat === "siding" ? C.VEN_SIDING : C.VEN_STONE) : 0);
+    return { x: px + n[0] * off, y: py + n[1] * off, n, u: [ux, uy], w, d: best.d, outward };
+  };
+  const cwAt = (x, y, lvl, types, pad = 0) => (model.casework || []).find((c) => c.lvl === lvl && (!types || types.includes(c.t)) && x >= c.r[0] - pad && x <= c.r[2] + pad && y >= c.r[1] - pad && y <= c.r[3] + pad);
+  return { walls, posts, rectD, wallClear, inWall, nearestFace, cwAt };
+}
+
+/* ───────── casework ───────── */
+// Frame of a run: along axis a, front direction f (away from the wall it stands against), length L, depth D.
+function runFrame(C, Qy, c) {
+  const [x0, y0, x1, y1] = c.r, w = x1 - x0, d = y1 - y0, x = (x0 + x1) / 2, y = (y0 + y1) / 2;
+  const alongX = w >= d, a = alongX ? [1, 0] : [0, 1], L = Math.max(w, d), D = Math.min(w, d);
+  const cands = alongX ? [[0, 1], [0, -1]] : [[1, 0], [-1, 0]];
+  const clr = cands.map((f) => Qy.wallClear(x + f[0] * (D / 2 + 0.45), y + f[1] * (D / 2 + 0.45), c.lvl));
+  let f;
+  if (Math.abs(clr[0] - clr[1]) > 0.25) f = clr[0] > clr[1] ? cands[0] : cands[1];
+  else { // free-standing: face away from the counter overhang (island seating), else toward the room's middle
+    const top = (C.model.casework || []).find((q) => q !== c && q.t === "top" && q.lvl === c.lvl && q.r[0] < x1 && q.r[2] > x0 && q.r[1] < y1 && q.r[3] > y0);
+    if (top) { const tx = (top.r[0] + top.r[2]) / 2 - x, ty = (top.r[1] + top.r[3]) / 2 - y; f = cands[0][0] * tx + cands[0][1] * ty > 0 ? cands[1] : cands[0]; }
+    else f = cands[0];
+  }
+  const back = Math.min(...clr) < 0.6 || clr[cands.indexOf(f) ^ 1] < 0.6;
+  return { x, y, a, f, L, D, against: back && Math.max(...clr) - Math.min(...clr) > 0.25 };
+}
+
+export function buildCasework(C, Qy) {
+  const { model, M, G, Q, addMesh } = C;
+  const cab = new Buf(), fr = new Buf(), van = new Buf(), vanF = new Buf(), ctr = new Buf(), pull = new Buf(), dryB = new Buf(), stn = new Buf(), shelfB = new Buf(), splash = new Buf(), hw = new Buf();
+  const appS = new Buf(), appG = new Buf();
+  const frames = new Map(), mirB = new Buf(), mirF = new Buf(), porB = new Buf(), basB = new Buf();
+  const R = 0.012, FT = 0.06; // reveal, front thickness (ft)
+  for (const c of model.casework || []) {
+    const F = runFrame(C, Qy, c); frames.set(c, F);
+    const { x, y, a, f, L, D } = F, b = c.lvl === 1 ? 0 : C.ffl2At(x, y);
+    const lb = (buf, s, t, ls, lt, z0, z1) => box(buf, x + a[0] * s + f[0] * t, y + a[1] * s + f[1] * t, a, ls, lt, z0, z1);
+    const pullH = (s, t, z, len) => { lb(pull, s, t + 0.1, len, 0.035, z - 0.0175, z + 0.0175); for (const e of [-1, 1]) lb(pull, s + e * (len / 2 - 0.04), t + 0.05, 0.03, 0.1, z - 0.012, z + 0.012); };
+    const pullV = (s, t, z, len) => { lb(pull, s, t + 0.1, 0.035, 0.035, z - len / 2, z + len / 2); for (const e of [-1, 1]) lb(pull, s, t + 0.05, 0.025, 0.1, z + e * (len / 2 - 0.04) - 0.012, z + e * (len / 2 - 0.04) + 0.012); };
+    // a row of fronts across the run, `kind(k, nb)` → "drawers" | "door" | "door+drawer"
+    const fronts = (bufF, zf0, zf1, kind, upper = false, side = 1, segs = [[-L / 2, L / 2]]) => {
+      for (const [sa, sb] of segs) fronts1(bufF, zf0, zf1, kind, upper, side, sa, sb);
+    };
+    const fronts1 = (bufF, zf0, zf1, kind, upper, side, sa, sb) => {
+      const Ls = sb - sa; if (Ls < 0.3) return;
+      const nb = Math.max(1, Math.round(Ls / (upper ? 1.6 : 1.85))), bw = Ls / nb, tF = side * (D / 2 - FT / 2);
+      for (let k = 0; k < nb; k++) {
+        const sc = sa + (k + 0.5) * bw, wv = bw - 2 * R, kd = kind(k, nb);
+        const piece = (za, zb, isDrawer, latch) => {
+          const tt = tF; box(bufF, x + a[0] * sc + f[0] * tt, y + a[1] * sc + f[1] * tt, a, wv, FT, za + R, zb - R);
+          const tp = side * (D / 2);
+          if (isDrawer) pullH(sc, tp * side > 0 ? D / 2 : -D / 2, zb - Math.min(0.22, (zb - za) / 2), Math.min(0.55, wv * 0.45));
+          else pullV(sc + latch * (wv / 2 - 0.16), side > 0 ? D / 2 : -D / 2, upper ? za + 0.4 : zb - 0.42, 0.55);
+        };
+        if (kd === "drawers") { const h = zf1 - zf0, h1 = Math.min(0.55, h * 0.24), h2 = (h - h1) / 2; piece(zf1 - h1, zf1, true); piece(zf1 - h1 - h2, zf1 - h1, true); piece(zf0, zf1 - h1 - h2, true); }
+        else if (kd === "door+drawer") { const h1 = 0.55; piece(zf1 - h1, zf1, true); piece(zf0, zf1 - h1, false, k % 2 ? -1 : 1); }
+        else if (kd === "stack") { const zm = zf0 + Math.min(zf1 - zf0 - 1.2, 5.0); piece(zf0, zm, false, k % 2 ? -1 : 1); piece(zm, zf1, false, k % 2 ? -1 : 1); }
+        else piece(zf0, zf1, false, k % 2 ? -1 : 1);
+      }
+    };
+    // appliances named in the run's label (sheet 3/8 tags): panels set into the run in place of cabinet bays
+    const apps = [];
+    if (c.t === "base") {
+      const lab = c.label || "", want = [];
+      if (/FRZ/i.test(lab)) want.push(["frz", 2]);
+      if (/24" REF/i.test(lab)) want.push(["ref24", 2]);
+      if (/U\.?C\.? ref/i.test(lab)) want.push(["ucr", 2]);
+      if (/DW drawer/i.test(lab)) want.push(["dwd", 2]);
+      else if (/\bDW\b/.test(lab)) want.push(["dw", 2]);
+      if (/\bice\b/i.test(lab)) want.push(["ice", 1.25]);
+      if (/trash/i.test(lab)) want.push(["trash", 1.5]);
+      const fx = model.plumbing.fixtures.filter((q) => q.lvl === c.lvl && q.x > c.r[0] - 0.4 && q.x < c.r[2] + 0.4 && q.y > c.r[1] - 0.4 && q.y < c.r[3] + 0.4);
+      const sOf = (q) => (q.x - x) * a[0] + (q.y - y) * a[1];
+      const sinks = fx.filter((q) => /sink/.test(q.t)).map(sOf);
+      const free = (s0, w) => s0 - w / 2 >= -L / 2 - 1e-6 && s0 + w / 2 <= L / 2 + 1e-6 && !apps.some((p) => Math.abs(p.s - s0) < (p.w + w) / 2 - 1e-6) && !sinks.some((ss) => Math.abs(ss - s0) < w / 2 + 0.9);
+      for (const [k, w] of want) {
+        const hit = fx.find((q) => q.t === (k === "dwd" ? "dw" : k));
+        let s0 = hit ? Math.min(Math.max(sOf(hit), -L / 2 + w / 2), L / 2 - w / 2) : null;
+        if (s0 == null || !free(s0, w)) { s0 = null; for (let t = -L / 2 + w / 2; t <= L / 2 - w / 2 + 1e-6; t += 0.25) if (free(t, w)) { s0 = t; break; } }
+        if (s0 != null && apps.reduce((q, p) => q + p.w, 0) + w < L - 0.8) apps.push({ k, w, s: s0 });
+      }
+    }
+    const appSegs = () => {
+      const iv = apps.map((p) => [p.s - p.w / 2, p.s + p.w / 2]).sort((p, q) => p[0] - q[0]), out = []; let s0 = -L / 2;
+      for (const [p0, p1] of iv) { if (p0 > s0) out.push([s0, p0]); s0 = Math.max(s0, p1); }
+      if (s0 < L / 2) out.push([s0, L / 2]); return out;
+    };
+    const appliance = (p, zf0, zf1) => {
+      const tF = D / 2 - FT / 2, wv = p.w - 2 * R, at = (ds, dt) => [x + a[0] * (p.s + ds) + f[0] * (tF + dt), y + a[1] * (p.s + ds) + f[1] * (tF + dt)];
+      const zt = zf1, zb = zf0;
+      if (p.k === "trash") { box(fr, ...at(0, 0), a, wv, FT, zb + R, zt - R); pullH(p.s, D / 2, zt - 0.22, 0.5); return; }
+      if (p.k === "ucr" || p.k === "frz" || p.k === "ref24") { // stainless frame, dark glass door (ref) or solid (freezer), bar handle
+        box(appS, ...at(0, 0), a, wv, FT, zb + R, zt - R);
+        if (p.k !== "frz") box(appG, ...at(0, 0.035), a, wv - 0.25, 0.01, zb + 0.25, zt - 0.3);
+        box(appS, ...at(0, 0.1), a, wv - 0.3, 0.04, zt - 0.2, zt - 0.14); for (const e of [-1, 1]) box(appS, ...at(e * (wv / 2 - 0.2), 0.06), a, 0.04, 0.08, zt - 0.2, zt - 0.14);
+        box(appG, ...at(0, 0), a, wv, FT + 0.01, zb - 0.0, zb + 0.2); // vent grille
+        return;
+      }
+      if (p.k === "dw" || p.k === "dwd") { // fully integrated panel(s) in the oak, pocket handle line at top
+        const zs = p.k === "dwd" ? [zb, (zb + zt) / 2, zt] : [zb, zt];
+        for (let i = 0; i + 1 < zs.length; i++) { box(fr, ...at(0, 0), a, wv, FT, zs[i] + R, zs[i + 1] - R); pullH(p.s, D / 2, zs[i + 1] - 0.2, 0.9); }
+        return;
+      }
+      if (p.k === "ice") { box(appS, ...at(0, 0), a, wv, FT, zb + R, zt - R); box(appG, ...at(0, 0.035), a, wv - 0.2, 0.01, zb + 0.08, zb + 0.4); box(appS, ...at(0, 0.1), a, wv - 0.3, 0.04, zt - 0.2, zt - 0.14); }
+    };
+    const overUpper = (model.casework || []).find((q) => q.t === "upper" && q.lvl === c.lvl && q.r[0] < c.r[2] && q.r[2] > c.r[0] && q.r[1] < c.r[3] && q.r[3] > c.r[1]);
+    const underTop = (model.casework || []).some((q) => q.t === "top" && q.lvl === c.lvl && q.r[0] < c.r[2] - 0.05 && q.r[2] > c.r[0] + 0.05 && q.r[1] < c.r[3] - 0.05 && q.r[3] > c.r[1] + 0.05);
+    const baseRun = (bufC, bufF, zt, kind, two = false) => {
+      lb(bufC, 0, two ? 0 : -0.125, L - 0.02, two ? D - 0.5 : D - 0.25, b, b + 0.33); // toe kick, recessed
+      lb(bufC, 0, two ? 0 : -FT / 2, L, two ? D - 2 * FT : D - FT, b + 0.33, zt); // carcass, finished ends
+      fronts(bufF, b + 0.33, zt, kind, false, 1, appSegs());
+      for (const p of apps) appliance(p, b + 0.33, zt);
+      if (two) fronts(bufF, b + 0.33, zt, kind, false, -1);
+    };
+    const top = (zt, th = 0.16, oh = 0.06) => { slab(ctr, x + f[0] * (F.against ? oh / 2 : 0), y + f[1] * (F.against ? oh / 2 : 0), a, L + 0.08, D + (F.against ? oh : 2 * oh), zt, zt + th, 0.02); Q.counterSF += L * D; };
+    const backsplash = (z0, z1) => { if (!F.against || z1 <= z0 + 0.05) return; lb(splash, 0, -D / 2 + 0.03, L + 0.08, 0.06, z0, z1); Q.backsplashSF = (Q.backsplashSF || 0) + L * (z1 - z0); };
+    const sinkRun = /sink|DW|wash|vanity/i.test(c.label || "");
+    if (c.t === "base" || c.t === "island") {
+      const zt = b + 2.92;
+      baseRun(cab, fr, zt, (k, nb) => (c.t === "island" ? "drawers" : (nb > 2 && (k === 0 || k === nb - 1)) || (!sinkRun && k % 3 === 1) ? "drawers" : "door+drawer"), c.t === "island");
+      if (!underTop) top(zt); else Q.counterSF += L * D;
+      backsplash(zt + 0.16, overUpper ? b + (overUpper.z0 ?? 4.5) : b + 4.5);
+      Q.cabinetsLF += L;
+    } else if (c.t === "vanity") {
+      const zt = b + 2.8;
+      baseRun(van, vanF, zt, (k, nb) => (L < 3.2 ? "door+drawer" : nb > 2 && k === Math.floor(nb / 2) && /knee/i.test(c.label || "") ? "drawers" : k % 2 ? "drawers" : "door+drawer"));
+      top(zt, 0.15, 0.04); backsplash(zt + 0.15, zt + 0.5);
+      if (F.against || Qy.wallClear(x - f[0] * (D / 2 + 0.25), y - f[1] * (D / 2 + 0.25), c.lvl, false) < 0.4) {
+        const lavs = model.plumbing.fixtures.filter((q) => q.t === "lav" && q.lvl === c.lvl && q.x > c.r[0] - 0.3 && q.x < c.r[2] + 0.3 && q.y > c.r[1] - 0.3 && q.y < c.r[3] + 0.3);
+        const spots = lavs.length ? lavs.map((q) => [(q.x - x) * a[0] + (q.y - y) * a[1], Math.min(2.6, L / lavs.length - 0.4)]) : [[0, Math.min(L - 0.4, 4)]];
+        for (const [s0, mw] of spots) {
+          const mx = x + a[0] * s0 - f[0] * (D / 2), my = y + a[1] * s0 - f[1] * (D / 2), z0 = zt + 0.75, z1 = Math.min(zt + 4.1, b + 7.6);
+          const win = model.openings.some((o) => o.lvl === c.lvl && (o.kind === "window" || o.kind === "storefront") && Math.abs((o.c[0] - mx) * f[1] - (o.c[1] - my) * f[0]) < o.w / 2 + mw / 2 && Math.abs((o.c[0] - mx) * f[0] + (o.c[1] - my) * f[1]) < 1.0 && b + (o.sill || 0) < z1);
+          if (win) continue;
+          lb(mirF, s0, -D / 2 + 0.02, mw + 0.1, 0.04, z0 - 0.05, z1 + 0.05);
+          lb(mirB, s0, -D / 2 + 0.045, mw, 0.02, z0, z1);
+          Q.mirrors = (Q.mirrors || 0) + 1;
+        }
+      }
+      Q.cabinetsLF += L;
+    } else if (c.t === "upper") {
+      const z0 = b + (c.z0 ?? 4.5), z1 = b + (c.z1 ?? 8.0);
+      lb(cab, 0, -FT / 2, L, D - FT, z0, z1);
+      fronts(fr, z0, z1, () => (z1 - z0 > 4.2 ? "stack" : "door"), true);
+      Q.cabinetsLF += L;
+    } else if (c.t === "tall" || c.t === "closet") {
+      const z1 = b + (c.z1 ?? 8.0);
+      if (c.t === "closet") { // open closet system: panels, shelves, double hang rods
+        const nb = Math.max(1, Math.round(L / 2.5)), bw = L / nb;
+        lb(shelfB, 0, 0, L, D, b, b + 0.33); lb(shelfB, 0, 0, L, D, z1 - 0.08, z1);
+        for (let k = 0; k <= nb; k++) lb(shelfB, -L / 2 + k * bw + (k === 0 ? 0.04 : k === nb ? -0.04 : 0), 0, 0.07, D, b, z1);
+        lb(shelfB, 0, -D / 2 + 0.03, L, 0.04, b + 0.33, z1); // back panel
+        for (let k = 0; k < nb; k++) {
+          const sc = -L / 2 + (k + 0.5) * bw;
+          if (k % 3 === 2) for (let z = b + 1.2; z < z1 - 0.5; z += 1.15) lb(shelfB, sc, 0, bw - 0.08, D - 0.04, z, z + 0.06);
+          else for (const zr of [b + 3.4, b + 6.9]) { lb(shelfB, sc, 0, bw - 0.08, D - 0.04, zr + 0.35, zr + 0.41); lb(hw, sc, 0.0, bw - 0.08, 0.08, zr - 0.04, zr + 0.04); }
+        }
+      } else {
+        lb(cab, 0, -0.125, L - 0.02, D - 0.25, b, b + 0.33);
+        lb(cab, 0, -FT / 2, L, D - FT, b + 0.33, z1);
+        fronts(fr, b + 0.33, z1, () => (z1 - b > 6 ? "stack" : "door"));
+      }
+      Q.cabinetsLF += L;
+    } else if (c.t === "top") {
+      slab(ctr, x, y, a, L, D, b + 2.92, b + 3.08, 0.02); Q.counterSF += L * D;
+    } else if (c.t === "leg") lb(cab, 0, 0, L, D, b, b + 2.92);
+    else if (c.t === "hood") { // plaster hood: a straight band, then tapering back to the wall (sheet 8)
+      const z0 = b + (c.z0 ?? 4.5), z1 = b + (c.z1 ?? 8.0), zb = z0 + 0.55, Dt = D * 0.45;
+      const pt = (s, t, z) => P(x + a[0] * s + f[0] * t, y + a[1] * s + f[1] * t, z);
+      const tb = -D / 2, tf = D / 2, tt = tb + Dt, hl = L / 2;
+      const F3 = V3(f[0], 0, f[1]), Ar = V3(a[0], 0, a[1]);
+      dryB.quad(pt(-hl, tf, z0), pt(hl, tf, z0), pt(hl, tf, zb), pt(-hl, tf, zb), [0, z0], [L, z0], [L, zb], [0, zb], F3);
+      const sl = V3(f[0], (tf - tt) / (z1 - zb), f[1]).normalize();
+      dryB.quad(pt(-hl, tf, zb), pt(hl, tf, zb), pt(hl, tt, z1), pt(-hl, tt, z1), [0, zb], [L, zb], [L, z1], [0, z1], sl);
+      dryB.quad(pt(-hl, tb, z0), pt(hl, tb, z0), pt(hl, tf, z0), pt(-hl, tf, z0), [0, 0], [L, 0], [L, D], [0, D], V3(0, -1, 0));
+      dryB.quad(pt(-hl, tb, z1), pt(hl, tb, z1), pt(hl, tt, z1), pt(-hl, tt, z1), [0, 0], [L, 0], [L, D], [0, D], V3(0, 1, 0));
+      for (const e of [-1, 1]) {
+        const s = e * hl, nn = Ar.clone().multiplyScalar(e);
+        dryB.quad(pt(s, tb, z0), pt(s, tf, z0), pt(s, tf, zb), pt(s, tb, zb), [0, z0], [D, z0], [D, zb], [0, zb], nn);
+        dryB.quad(pt(s, tb, zb), pt(s, tf, zb), pt(s, tt, z1), pt(s, tb, z1), [0, zb], [D, zb], [Dt, z1], [0, z1], nn);
+      }
+      // stone/quartzite backsplash behind the range, counter height to the hood
+      lb(stn, 0, -D / 2 + 0.04, L + 0.6, 0.08, b + 3.08, b + Math.max(c.z1 ?? 8, 10)); // stone veneer behind the range up through the hood (sheet 8)
+      // liner + baffle filters under the hood
+      lb(hw, 0, 0.1, L - 0.3, D - 0.5, z0 + 0.02, z0 + 0.06);
+    } else if (c.t === "desk") { lb(cab, -L / 2 + 0.75, 0, 1.5, D, b, b + 2.4); lb(cab, L / 2 - 0.75, 0, 1.5, D, b, b + 2.4); fronts(fr, b + 0.05, b + 2.38, () => "drawers"); slab(ctr, x, y, a, L, D, b + 2.4, b + 2.52, 0.015); Q.cabinetsLF += L; }
+    else if (c.t === "deck" || c.t === "hearth") {
+      if (c.t === "deck") {
+        const dz = b + (c.z1 ?? 1.5), [x0, y0, x1, y1] = c.r, tub = model.plumbing.fixtures.find((q) => q.t === "tub" && q.lvl === c.lvl && q.x > x0 && q.x < x1 && q.y > y0 && q.y < y1);
+        if (!tub) box(ctr, x, y, a, L, D, b, dz);
+        else {
+          const ax = x1 - x0 >= y1 - y0, tl = Math.min(5.6, L - 1.2), tw = Math.min(2.7, D - 1.0);
+          const hw2 = (ax ? tl : tw) / 2, hh2 = (ax ? tw : tl) / 2;
+          const hx = Math.min(Math.max(tub.x, x0 + hw2 + 0.4), x1 - hw2 - 0.4), hy = Math.min(Math.max(tub.y, y0 + hh2 + 0.4), y1 - hh2 - 0.4);
+          const hx0 = hx - hw2, hx1 = hx + hw2, hy0 = hy - hh2, hy1 = hy + hh2;
+          const rect = (buf, ax0, ay0, ax1, ay1, z0, z1) => { if (ax1 - ax0 > 0.01 && ay1 - ay0 > 0.01) box(buf, (ax0 + ax1) / 2, (ay0 + ay1) / 2, [1, 0], ax1 - ax0, ay1 - ay0, z0, z1); };
+          rect(ctr, x0, y0, hx0, y1, b, dz); rect(ctr, hx1, y0, x1, y1, b, dz); rect(ctr, hx0, y0, hx1, hy0, b, dz); rect(ctr, hx0, hy1, hx1, y1, b, dz);
+          // the tub shell below the deck: four sloped-feeling walls (inset at the bottom) and a floor
+          const dep = 1.45, ins = 0.25, zb = dz - dep;
+          const pt = (px, py, pz) => P(px, py, pz);
+          const ring = [[hx0, hy0], [hx1, hy0], [hx1, hy1], [hx0, hy1]], inner = [[hx0 + ins, hy0 + ins], [hx1 - ins, hy0 + ins], [hx1 - ins, hy1 - ins], [hx0 + ins, hy1 - ins]];
+          for (let k = 0; k < 4; k++) {
+            const k2 = (k + 1) % 4, cxm = (hx0 + hx1) / 2, cym = (hy0 + hy1) / 2, mxm = (ring[k][0] + ring[k2][0]) / 2, mym = (ring[k][1] + ring[k2][1]) / 2;
+            const nn = V3(cxm - mxm, 0, cym - mym).normalize();
+            porB.quad(pt(...ring[k], dz - 0.01), pt(...ring[k2], dz - 0.01), pt(...inner[k2], zb), pt(...inner[k], zb), [0, 0], [1, 0], [1, 1], [0, 1], V3(nn.x, 0.3, nn.z).normalize());
+          }
+          basB.quad(pt(...inner[0], zb), pt(...inner[1], zb), pt(...inner[2], zb), pt(...inner[3], zb), inner[0], inner[1], inner[2], inner[3], V3(0, 1, 0));
+        }
+      }
+      else { box(stn, x, y, a, L, D, b, b + (c.z1 ?? 1.5) - 0.17); slab(ctr, x + f[0] * 0.04, y + f[1] * 0.04, a, L + 0.1, D + 0.08, b + (c.z1 ?? 1.5) - 0.17, b + (c.z1 ?? 1.5), 0.02); }
+    } else if (c.t === "shelf") for (const z of c.z || [5]) lb(cab, 0, 0, L, D, b + z, b + z + 0.15);
+    else if (c.t === "shelves") { // open shelving: side panels + boards every 14"
+      for (const e of [-1, 1]) lb(shelfB, e * (L / 2 - 0.06), 0, 0.12, D, b + c.z0, b + c.z1);
+      for (let z = c.z0; z <= c.z1 - 0.2; z += 1.17) lb(shelfB, 0, 0, L, D, b + z, b + z + 0.12);
+      Q.cabinetsLF += L;
+    } else if (c.t === "bench") { // seat + back panel + cubby uppers along the wall side
+      const [x0, y0, x1, y1] = c.r, w = x1 - x0, d = y1 - y0;
+      const wy = c.wall === "s" ? y1 : c.wall === "n" ? y0 : null, wx = c.wall === "e" ? x1 : c.wall === "w" ? x0 : null;
+      const bxx = (buf, cx, cy, ww, dd, z0, z1) => boxFaces(buf, buf, buf, buf, cx, cy, [1, 0], ww, dd, z0, z1, null);
+      bxx(cab, x, y, w, d, b, b + 1.5); slab(ctr, x, y, [1, 0], w + 0.05, d + 0.05, b + 1.5, b + 1.62, 0.015);
+      if (wy != null) { const sg = c.wall === "s" ? -1 : 1; bxx(cab, x, wy + sg * 0.1, w, 0.2, b + 1.62, b + 5.5); bxx(cab, x, wy + sg * 0.6, w, 1.2, b + 5.5, b + 8.0); for (let k = 1; k < Math.round(w / 1.6); k++) bxx(fr, x0 + k * w / Math.round(w / 1.6), wy + sg * 0.62, 0.06, 1.2, b + 5.5, b + 8.0); }
+      if (wx != null) { const sg = c.wall === "e" ? -1 : 1; bxx(cab, wx + sg * 0.1, y, 0.2, d, b + 1.62, b + 5.5); bxx(cab, wx + sg * 0.6, y, 1.2, d, b + 5.5, b + 8.0); }
+      for (let k = 1; k < 8; k++) { const hx = x0 + (k / 8) * w; if (wy != null) bxx(hw, hx, wy + (c.wall === "s" ? -0.3 : 0.3), 0.06, 0.25, b + 4.6, b + 4.7); } // coat hooks
+      Q.cabinetsLF += Math.max(w, d);
+    }
+  }
+  addMesh(G.fixtures, dryB.geo(), M.plaster, "Range hood · plaster, hand-troweled (sheet 8 kitchen elevation)");
+  addMesh(G.fixtures, stn.geo(), M.stone, "Raised stone hearth (sheet 8 great room)");
+  addMesh(G.fixtures, shelfB.geo(), M.cab, "Open shelving / closet system · built-in (sheet 8)");
+  addMesh(G.fixtures, cab.geo(), M.cab, "Custom cabinetry · rift white oak (sheet 8 interior elevations)");
+  addMesh(G.fixtures, fr.geo(), M.cab, "Cabinet doors & drawer fronts · rift white oak slab, ⅛\" reveals");
+  addMesh(G.fixtures, van.geo(), M.vanity, "Vanity cabinet (sheet 8 bath elevations)");
+  addMesh(G.fixtures, vanF.geo(), M.vanity, "Vanity doors & drawers");
+  addMesh(G.fixtures, ctr.geo(), M.counter, "Countertop · quartzite, 2 cm eased edge");
+  addMesh(G.fixtures, splash.geo(), M.counter, "Backsplash · quartzite slab (sheet 8)");
+  addMesh(G.fixtures, pull.geo(), M.hw, "Cabinet hardware · bar pulls", { cast: false });
+  addMesh(G.fixtures, hw.geo(), M.hw, "Closet rods · hood liner · hooks", { cast: false });
+  addMesh(G.fixtures, appS.geo(), M.steel, "Appliance · stainless (24\" freezer / refrigerator, U.C. ref, ice maker per sheet 3 tags)");
+  addMesh(G.fixtures, appG.geo(), M.hw, "Appliance glass door / toe grille", { cast: false });
+  addMesh(G.fixtures, mirF.geo(), M.hw, "Vanity mirror · thin black metal frame", { cast: false });
+  addMesh(G.fixtures, mirB.geo(), M.mirror, "Vanity mirror (sheet 8 bath elevations)", { cast: false });
+  addMesh(G.fixtures, porB.geo(), M.porcelain, "Soaking tub · undermount in stone deck");
+  addMesh(G.fixtures, basB.geo(), M.basin, null, { cast: false });
+  return frames;
+}
+
+/* ───────── plumbing fixtures, appliances, fireplaces ───────── */
+const cyl = (r0, r1, h, seg = 16) => new THREE.CylinderGeometry(r0, r1, h, seg);
+export function buildFixtures(C, Qy, frames) {
+  const { model, M, G, Q, pick, addMesh } = C;
+  const F = model.plumbing.fixtures;
+  const por = [], chrome = [], steelG = [], dark = [], glassP = new Buf(), panTile = new Buf();
+  const flatPor = new Buf(), basin = new Buf(), stl = new Buf(), van = new Buf(), ctr = new Buf(), wallTile = new Buf(), chromeB = new Buf();
+  // orientation frame at a point: front direction (away from the nearest wall)
+  const faceDir = (x, y, lvl) => { const nf = Qy.nearestFace(x, y, lvl, 3.5, -0.5); return nf ? nf : null; };
+  // local → plan helper with yaw: local x = right, local z = front
+  const L2P = (x, y, fdir) => { const r = [fdir[1], -fdir[0]]; return (lx, lz) => [x + r[0] * lx + fdir[0] * lz, y + r[1] * lx + fdir[1] * lz]; };
+  const yawFront = (fdir) => Math.atan2(fdir[0], fdir[1]); // local +z → fdir
+  const faucet = (x, y, z, fdir, reach = 0.65, h = 1.05) => { // gooseneck: riser, arc, spout tip, lever
+    const yaw = yawFront(fdir);
+    const pl = (g, lx, ly, lz, rx = 0, rz = 0) => { const [px, py] = L2P(x, y, fdir)(lx, lz); chrome.push(placed(g, px, py, z + ly, yaw, rx, rz)); };
+    pl(cyl(0.06, 0.07, 0.08), 0, 0.04, 0);
+    pl(cyl(0.035, 0.035, h), 0, h / 2, 0);
+    const arc = new THREE.TorusGeometry(reach / 2, 0.033, 8, 16, Math.PI); arc.rotateY(Math.PI / 2);
+    pl(arc, 0, h, reach / 2);
+    pl(cyl(0.034, 0.03, 0.25), 0, h - 0.12, reach);
+    pl(cyl(0.02, 0.02, 0.32), 0.14, 0.32, 0, 0, Math.PI / 2.4);
+  };
+  const sinkTop = (x, y, z, fdir, w, d, steel) => { // undermount sink seen from above: rim, bowl floor, drain
+    const yaw = yawFront(fdir), u = [fdir[1], -fdir[0]];
+    box(steel ? stl : flatPor, x, y, u, w, d, z, z + 0.006);
+    box(basin, x, y, u, w - 0.14, d - 0.14, z + 0.006, z + 0.01);
+    chrome.push(placed(cyl(0.07, 0.07, 0.01), x, y, z + 0.011, yaw));
+  };
+  for (const f of F) {
+    const b = C.baseAt(f.lvl, f.x, f.y);
+    const nf = faceDir(f.x, f.y, f.lvl);
+    const fdir = nf ? nf.n : [0, 1];
+    if (f.t === "wc") { // one-piece elongated toilet, tank against the wall
+      const yaw = yawFront(fdir), back = nf ? [nf.x, nf.y] : [f.x - fdir[0] * 1.1, f.y - fdir[1] * 1.1];
+      const at = (lz) => [back[0] + fdir[0] * lz, back[1] + fdir[1] * lz];
+      let p = at(0.45); por.push(placed(new THREE.BoxGeometry(1.45, 1.15, 0.6), p[0], p[1], b + 1.75, yaw)); // tank
+      p = at(0.42); por.push(placed(new THREE.BoxGeometry(1.5, 0.1, 0.66), p[0], p[1], b + 2.38, yaw)); // lid
+      p = at(1.45); por.push(placed(cyl(0.62, 0.42, 1.15, 24), p[0], p[1], b + 0.65, yaw, 0, 0, 0.85, 1, 1.25)); // bowl
+      por.push(placed(cyl(0.64, 0.64, 0.07, 24), p[0], p[1], b + 1.27, yaw, 0, 0, 0.85, 1, 1.25)); // seat
+      p = at(0.9); por.push(placed(new THREE.BoxGeometry(0.9, 1.2, 0.8), p[0], p[1], b + 0.6, yaw)); // trapway skirt
+      p = at(0.32); chrome.push(placed(new THREE.BoxGeometry(0.2, 0.05, 0.05), ...L2P(back[0] + fdir[0] * 0.32, back[1] + fdir[1] * 0.32, fdir)(-0.55, 0.3), b + 2.15, yaw));
+    } else if (f.t === "lav") {
+      const vc = Qy.cwAt(f.x, f.y, f.lvl, ["vanity"], 0.3), fr0 = vc && frames.get(vc);
+      if (fr0) {
+        const tz = b + 2.95, fd = fr0.f;
+        sinkTop(f.x, f.y, tz, fd, 1.65, 1.2, false);
+        const fx = f.x - fd[0] * (fr0.D / 2 - 0.35) + 0 * fd[0], fy = f.y - fd[1] * (fr0.D / 2 - 0.35);
+        faucet(fx, fy, tz, fd, 0.45, 0.75);
+      } else { // stand-alone vanity where the plan shows a lav without a casework run
+        const u = [fdir[1], -fdir[0]], back = nf ? [nf.x, nf.y] : [f.x, f.y], cx = back[0] + fdir[0] * 0.9, cy = back[1] + fdir[1] * 0.9;
+        box(van, cx, cy, u, 2.6, 1.8, b + 0.3, b + 2.8); slab(ctr, cx, cy, u, 2.7, 1.9, b + 2.8, b + 2.95, 0.02);
+        sinkTop(cx, cy, b + 2.95, fdir, 1.5, 1.1, false); faucet(cx - fdir[0] * 0.7, cy - fdir[1] * 0.7, b + 2.95, fdir, 0.45, 0.75);
+      }
+    } else if (f.t === "tub") {
+      const deck = Qy.cwAt(f.x, f.y, f.lvl, ["deck"], 0.2);
+      if (deck) { // undermount tub in the stone deck
+        const dz = b + (deck.z1 ?? 1.75), dw = deck.r[2] - deck.r[0], dd = deck.r[3] - deck.r[1], u = dw > dd ? [1, 0] : [0, 1];
+        void u;
+        const ex = dw > dd ? 0 : -1; faucet(f.x + (dw > dd ? 0 : (deck.r[0] + 0.35 - f.x)), f.y + (dw > dd ? (deck.r[1] + 0.35 - f.y) : 0), dz, dw > dd ? [0, 1] : [1, 0], 0.5, 0.6); void ex;
+      } else { // alcove tub/shower
+        const u = [fdir[1], -fdir[0]], back = nf ? [nf.x, nf.y] : [f.x, f.y], cx = back[0] + fdir[0] * 1.3, cy = back[1] + fdir[1] * 1.3;
+        const nn2 = [-u[1], u[0]], at2 = (s1, t1) => [cx + u[0] * s1 + nn2[0] * t1, cy + u[1] * s1 + nn2[1] * t1];
+        box(flatPor, ...at2(0, 1.2), u, 5.0, 0.2, b, b + 1.8); box(flatPor, ...at2(0, -1.2), u, 5.0, 0.2, b, b + 1.8); // apron / back rim
+        box(flatPor, ...at2(2.4, 0), u, 0.2, 2.2, b, b + 1.8); box(flatPor, ...at2(-2.4, 0), u, 0.2, 2.2, b, b + 1.8);
+        box(flatPor, cx, cy, u, 4.6, 2.2, b, b + 0.45); // floor of the shell
+        box(basin, cx, cy, u, 4.4, 2.0, b + 0.45, b + 0.46);
+        // tile surround on the three walls, shower head + valve
+        chrome.push(placed(cyl(0.2, 0.2, 0.05), back[0] + fdir[0] * 0.4, back[1] + fdir[1] * 0.4, b + 6.9, yawFront(fdir), Math.PI / 2.3));
+        chrome.push(placed(cyl(0.18, 0.18, 0.03), back[0] + fdir[0] * 0.02, back[1] + fdir[1] * 0.02, b + 3.6, yawFront(fdir), Math.PI / 2));
+        // glass panel on the open side
+        const gp = [cx + fdir[0] * 1.3 + u[0] * 0.9, cy + fdir[1] * 1.3 + u[1] * 0.9];
+        box(glassP, gp[0], gp[1], u, 2.6, 0.03, b + 1.8, b + 7.0);
+      }
+    } else if (f.t === "shower" || f.t === "steam") { // tiled pan, frameless glass on the open sides, head + valve
+      const S = 3.6, h = S / 2, sides = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      box(panTile, f.x, f.y, [1, 0], S, S, b + 0.01, b + 0.04);
+      let headWall = null, doorDone = false;
+      for (const s of sides) {
+        const ex = f.x + s[0] * h, ey = f.y + s[1] * h, along = [Math.abs(s[1]), Math.abs(s[0])];
+        const nearWall = Qy.wallClear(ex + s[0] * 0.15, ey + s[1] * 0.15, f.lvl, false) < 0.35;
+        if (nearWall) { // tile the wall face to 8'
+          if (!headWall) headWall = s;
+          const nf2 = Qy.nearestFace(ex, ey, f.lvl, 0.6, -2);
+          const wx2 = nf2 ? nf2.x : ex, wy2 = nf2 ? nf2.y : ey;
+          box(wallTile, wx2 - s[0] * 0.02, wy2 - s[1] * 0.02, along, S, 0.03, b + 0.04, b + 8.0);
+          continue;
+        }
+        if (!doorDone) { // fixed panel + 24" door opening (hinged glass door shown open on its hinges)
+          doorDone = true;
+          const pw = S - 2.0, off = (S - pw) / 2;
+          box(glassP, ex + along[0] * off, ey + along[1] * off, along, pw, 0.03, b + 0.04, b + 7.0);
+          for (const z of [b + 1.0, b + 6.0]) box(chromeB, ex + along[0] * (off - pw / 2), ey + along[1] * (off - pw / 2), along, 0.08, 0.06, z, z + 0.25);
+          box(chromeB, ex - along[0] * (S / 2 - 0.25), ey - along[1] * (S / 2 - 0.25), along, 0.05, 0.3, b + 3.2, b + 4.2); // door pull on the wall side
+          Q.showerGlassSF = (Q.showerGlassSF || 0) + S * 7; continue;
+        }
+        box(glassP, ex, ey, along, S, 0.03, b + 0.04, b + 7.0);
+        Q.showerGlassSF = (Q.showerGlassSF || 0) + S * 7;
+      }
+      if (f.t === "steam") { slab(ctr, f.x + h - 0.65, f.y, [0, 1], S - 0.1, 1.25, b + 1.42, b + 1.58, 0.02); box(panTile, f.x + h - 0.7, f.y, [0, 1], S - 0.1, 1.1, b + 0.04, b + 1.42); Q.showerSeats = (Q.showerSeats || 0) + 1; }
+      { const ld = headWall || [0, -1], dx = f.x + ld[0] * (h - 0.3), dy = f.y + ld[1] * (h - 0.3); box(chromeB, dx, dy, [Math.abs(ld[1]), Math.abs(ld[0])], S - 0.6, 0.18, b + 0.04, b + 0.05); } // linear drain
+      const hwl = headWall || [0, -1], yaw = yawFront([-hwl[0], -hwl[1]]), wx = f.x + hwl[0] * (h - 0.05), wy = f.y + hwl[1] * (h - 0.05);
+      chrome.push(placed(cyl(0.025, 0.025, 0.6), wx - hwl[0] * 0.3, wy - hwl[1] * 0.3, b + 6.95, yaw, Math.PI / 2));
+      chrome.push(placed(cyl(0.3, 0.3, 0.04, 24), wx - hwl[0] * 0.6, wy - hwl[1] * 0.6, b + 6.9, yaw));
+      chrome.push(placed(cyl(0.2, 0.2, 0.03, 24), wx, wy, b + 3.8, yaw, Math.PI / 2));
+      chrome.push(placed(cyl(0.03, 0.03, 0.3), wx - hwl[0] * 0.1, wy - hwl[1] * 0.1, b + 3.8, yaw, 0, Math.PI / 2));
+    } else if (f.t === "ksink" || f.t === "sink" || f.t === "usink") {
+      const cw = Qy.cwAt(f.x, f.y, f.lvl, ["base", "island", "top"], 0.4), fr0 = cw && frames.get(cw);
+      const fd = fr0 ? fr0.f : fdir, tz = b + 3.08, big = f.t === "ksink";
+      const D = fr0 ? fr0.D : 2;
+      sinkTop(f.x, f.y, tz, fd, big ? 2.6 : 1.5, big ? 1.5 : 1.25, true);
+      faucet(f.x - fd[0] * Math.min(D / 2 - 0.2, (big ? 0.75 : 0.62) + 0.12), f.y - fd[1] * Math.min(D / 2 - 0.2, (big ? 0.75 : 0.62) + 0.12), tz, fd, big ? 0.8 : 0.5, big ? 1.35 : 0.9);
+    } else if (f.t === "range") { // 48" pro range: body, oven doors with windows, handle rail, knobs, grates
+      const yaw = yawFront(fdir), back = nf ? [nf.x, nf.y] : [f.x, f.y], at = L2P(back[0], back[1], fdir);
+      const Wd = 4.0, Dp = 2.2;
+      let p = at(0, Dp / 2); steelG.push(placed(new THREE.BoxGeometry(Wd, 3.0, Dp), p[0], p[1], b + 1.5, yaw));
+      p = at(0, Dp / 2); dark.push(placed(new THREE.BoxGeometry(Wd - 0.1, 0.06, Dp - 0.3), p[0], p[1], b + 3.03, yaw)); // grates
+      for (const [lx, w] of [[-0.75, 2.3], [1.25, 1.35]]) {
+        p = at(lx, Dp + 0.01); dark.push(placed(new THREE.BoxGeometry(w - 0.5, 0.95, 0.02), p[0], p[1], b + 1.45, yaw)); // oven windows
+        p = at(lx, Dp + 0.17); chrome.push(placed(cyl(0.035, 0.035, w - 0.3), p[0], p[1], b + 2.32, yaw, 0, Math.PI / 2)); // handle
+        for (const e of [-1, 1]) { p = at(lx + e * (w / 2 - 0.25), Dp + 0.08); chrome.push(placed(cyl(0.02, 0.02, 0.16), p[0], p[1], b + 2.32, yaw, Math.PI / 2)); }
+      }
+      for (let k = 0; k < 8; k++) { p = at(-1.75 + k * 0.5, Dp + 0.05); chrome.push(placed(cyl(0.07, 0.07, 0.1), p[0], p[1], b + 2.72, yaw, Math.PI / 2)); } // knobs
+      p = at(0, 0.15); steelG.push(placed(new THREE.BoxGeometry(Wd, 0.6, 0.25), p[0], p[1], b + 3.3, yaw)); // backguard
+    } else if (f.t === "ref") { // 48" built-in: stainless, french doors over a freezer drawer
+      const yaw = yawFront(fdir), back = nf ? [nf.x, nf.y] : [f.x, f.y], at = L2P(back[0], back[1], fdir);
+      let p = at(0, 1.1); steelG.push(placed(new THREE.BoxGeometry(3.98, 7.0, 2.2), p[0], p[1], b + 3.5, yaw));
+      p = at(0, 2.205); dark.push(placed(new THREE.BoxGeometry(3.98, 0.03, 0.02), p[0], p[1], b + 2.45, yaw)); dark.push(placed(new THREE.BoxGeometry(0.025, 4.5, 0.02), p[0], p[1], b + 4.72, yaw));
+      for (const e of [-1, 1]) { p = at(e * 0.18, 2.35); chrome.push(placed(cyl(0.035, 0.035, 3.2), p[0], p[1], b + 4.8, yaw)); }
+      p = at(0, 2.35); chrome.push(placed(cyl(0.035, 0.035, 2.8), p[0], p[1], b + 2.15, yaw, 0, Math.PI / 2));
+    } else if (f.t === "wd") {
+      const yaw = yawFront(fdir), u = [fdir[1], -fdir[0]], back = nf ? [nf.x, nf.y] : [f.x, f.y];
+      const units = f.stack ? [[0, 0], [0, 3.2]] : [[-1.4, 0], [1.4, 0]];
+      for (const [lx, lz] of units) {
+        const cx = back[0] + fdir[0] * 1.25 + u[0] * lx, cy = back[1] + fdir[1] * 1.25 + u[1] * lx;
+        por.push(placed(new THREE.BoxGeometry(2.3, 3.1, 2.3), cx, cy, b + lz + 1.55, yaw));
+        dark.push(placed(cyl(0.62, 0.62, 0.05, 28), cx + fdir[0] * 1.16, cy + fdir[1] * 1.16, b + lz + 1.4, yaw, Math.PI / 2));
+        chrome.push(placed(new THREE.TorusGeometry(0.64, 0.05, 8, 28), cx + fdir[0] * 1.18, cy + fdir[1] * 1.18, b + lz + 1.4, yaw));
+      }
+    } else if (f.t === "wh") box(stl, f.x, f.y, [1, 0], 1.4, 0.8, b + 4.0, b + 6.2);
+    else if (f.t === "ws") box(flatPor, f.x, f.y, [1, 0], 1.2, 1.2, b, b + 4.0);
+    else if (f.t === "grill") box(stl, f.x, f.y, [1, 0], 1.8, 3.2, b + 2.9, b + 3.6);
+    else if (f.t === "pool") box(stl, f.x, f.y, [1, 0], 3, 6, b, b + 3.5);
+    else if (f.t === "fp") fireplace(C, Qy, f, b);
+    Q.plumbingFixtures += ["hb", "fp", "grill", "range"].includes(f.t) ? 0 : 1;
+  }
+  const mg = (list, mat, label, grp = G.fixtures) => { if (!list.length) return; const g = mergeGeometries(list, false); if (!g) return; const m = new THREE.Mesh(g, mat); m.castShadow = true; m.receiveShadow = true; grp.add(pick(m, label)); };
+  mg(por, M.porcelain, "Plumbing fixture · vitreous china (toilets) / appliances");
+  mg(chrome, M.chrome, "Plumbing fittings · faucets, shower trim, appliance handles");
+  mg(steelG, M.steel, "Appliance · stainless (48\" range, 48\" ref)");
+  mg(dark, M.hw, "Appliance glass / grates / gaskets");
+  addMesh(G.fixtures, flatPor.geo(), M.porcelain, "Plumbing fixture · vitreous china / cast tub");
+  addMesh(G.fixtures, basin.geo(), M.basin, null, { cast: false });
+  addMesh(G.fixtures, stl.geo(), M.steel, "Sink / appliance · stainless");
+  addMesh(G.fixtures, van.geo(), M.vanity, "Vanity cabinet");
+  addMesh(G.fixtures, ctr.geo(), M.counter, "Vanity top · quartzite");
+  addMesh(G.fixtures, panTile.geo(), M.tileFloor, "Shower pan · tile", { cast: false });
+  addMesh(G.fixtures, wallTile.geo(), M.tileFloor, "Shower walls · porcelain tile to 8'-0\"", { cast: false });
+  addMesh(G.fixtures, chromeB.geo(), M.chrome, "Shower door hinges / pull · linear drain", { cast: false });
+  const sg = addMesh(G.fixtures, glassP.geo(), M.showerGlass, "Frameless shower glass · ⅜\" tempered", { cast: false }); if (sg) sg.renderOrder = 5;
+}
+
+// Linear gas fireplace set in the stone wall behind its hearth: black steel surround, dark glass, flame glow.
+function fireplace(C, Qy, f, b) {
+  const { G, M, pick } = C;
+  const hearth = (C.model.casework || []).find((c) => c.t === "hearth" && c.lvl === f.lvl && f.x > c.r[0] - 2.5 && f.x < c.r[2] + 2.5 && f.y > c.r[1] - 2.5 && f.y < c.r[3] + 2.5);
+  let cx, cy, u, n, z0;
+  const W = /60/.test(f.label) ? 5.0 : 4.17, Hh = 1.4;
+  if (hearth) {
+    const [x0, y0, x1, y1] = hearth.r, alongX = x1 - x0 > y1 - y0;
+    u = alongX ? [1, 0] : [0, 1];
+    // the firebox is on the hearth's back edge (the edge toward the fixture point)
+    if (alongX) { const back = Math.abs(f.y - y0) < Math.abs(f.y - y1) ? y0 : y1; n = [0, back === y0 ? 1 : -1]; cx = Math.min(Math.max(f.x, x0 + W / 2), x1 - W / 2); cy = back; }
+    else { const back = Math.abs(f.x - x0) < Math.abs(f.x - x1) ? x0 : x1; n = [back === x0 ? 1 : -1, 0]; cx = back; cy = Math.min(Math.max(f.y, y0 + W / 2), y1 - W / 2); }
+    z0 = b + (hearth.z1 ?? 1.5) + 0.35;
+  } else {
+    const nf = Qy.nearestFace(f.x, f.y, f.lvl, 3, -0.5);
+    if (!nf) return;
+    u = nf.u; n = nf.n; cx = nf.x; cy = nf.y; z0 = b + 1.6;
+  }
+  const yaw = Math.atan2(n[0], n[1]);
+  const g = new THREE.Group(); g.position.set(cx + n[0] * 0.02, z0 + Hh / 2, cy + n[1] * 0.02); g.rotation.y = yaw;
+  const sur = new THREE.Mesh(new THREE.BoxGeometry(W + 0.35, Hh + 0.35, 0.06), M.hw); sur.position.z = 0.02;
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(W, Hh), M.fire); glass.position.z = 0.055;
+  sur.castShadow = false; g.add(pick(sur, f.label + " · black steel surround")); g.add(pick(glass, f.label));
+  G.fixtures.add(g); void u;
+}
+
+/* ───────── trim ───────── */
+export function buildBaseboards(C, Qy) {
+  const { model, M, G, Q, addMesh } = C;
+  const bb = new Buf(), HB = 0.42, TB = 0.05, CW = 0.29;
+  const doorish = new Set(["door", "door2", "pivot2", "pocket", "cased", "hidden", "open", "storefront"]);
+  const blockTypes = ["base", "vanity", "tall", "closet", "bench", "desk", "hearth", "deck", "island", "leg"];
+  let lf = 0;
+  for (const w of Qy.walls) {
+    if (w.lvl !== 1 && w.lvl !== 2) continue;
+    const [cx, cy, ux, uy, L, T] = w.r, nrm = [-uy, ux], base = C.wallBase(w);
+    const ops = model.openings.filter((o) => o.lvl === w.lvl && doorish.has(o.kind) && Math.abs(o.u[0] * ux + o.u[1] * uy) > 0.9 && Math.abs(-(o.c[0] - cx) * uy + (o.c[1] - cy) * ux) < T / 2 + 0.4)
+      .map((o) => { const t = (o.c[0] - cx) * ux + (o.c[1] - cy) * uy; return [t - o.w / 2 - CW, t + o.w / 2 + CW]; });
+    for (const s of [1, -1]) {
+      const n = [nrm[0] * s, nrm[1] * s];
+      if (w.ext && w.n && n[0] * w.n[0] + n[1] * w.n[1] > 0) continue; // outside face
+      if (w.ext && w.stoneInner) continue;
+      if (w.stoneFace) { const outerIsStone = w.stoneBoth || w.stoneFace[0] * nrm[0] + w.stoneFace[1] * nrm[1] > 0; if (w.stoneBoth || (s > 0 ? outerIsStone : !outerIsStone)) continue; }
+      const off = T / 2 + TB / 2, step = 0.5, N = Math.max(1, Math.ceil(L / step));
+      let run = null;
+      const flush = (t1) => { if (run && t1 - run[0] > 0.25) { const tm = (run[0] + t1) / 2, len = t1 - run[0]; box(bb, cx + ux * tm + n[0] * off, cy + uy * tm + n[1] * off, [ux, uy], len, TB, run[1], run[1] + HB); lf += len; } run = null; };
+      for (let i = 0; i < N; i++) {
+        const t0 = -L / 2 + (i / N) * L, t1 = -L / 2 + ((i + 1) / N) * L, tm = (t0 + t1) / 2;
+        const px = cx + ux * tm + n[0] * (T / 2 + 0.6), py = cy + uy * tm + n[1] * (T / 2 + 0.6);
+        const rm = C.roomAt(px, py, w.lvl);
+        const fz = C.baseAt(w.lvl, px, py);
+        const ok = rm && !/patio|porch|carport|balcony|terrace/i.test(rm.name || "") && !ops.some(([a, b]) => tm > a && tm < b) && !Qy.cwAt(cx + ux * tm + n[0] * (T / 2 + 0.25), cy + uy * tm + n[1] * (T / 2 + 0.25), w.lvl, blockTypes, 0.05) && Math.abs(fz - base) < 1.2;
+        if (!ok) { flush(t0); continue; }
+        if (!run || Math.abs(run[1] - fz) > 0.05) { flush(t0); run = [t0, fz + 0.03]; }
+      }
+      flush(L / 2);
+    }
+  }
+  // under windows (the wall infill below a sill is not part of the wall run)
+  for (const o of model.openings) {
+    if (o.kind !== "window" || (o.sill || 0) < 1.0 || o.host < 0) continue;
+    const w = model.walls[o.host], T = Math.max(o.t, o.ext ? 0.5 : 0.38), base = C.wallBase(w), nr = [-o.u[1], o.u[0]];
+    for (const s of [1, -1]) {
+      const n = [nr[0] * s, nr[1] * s];
+      if (o.ext && w.n && n[0] * w.n[0] + n[1] * w.n[1] > 0) continue;
+      if (!C.roomAt(o.c[0] + n[0] * 1, o.c[1] + n[1] * 1, o.lvl)) continue;
+      box(bb, o.c[0] + n[0] * (T / 2 + TB / 2), o.c[1] + n[1] * (T / 2 + TB / 2), o.u, o.w, TB, base + 0.03, base + 0.03 + HB); lf += o.w;
+    }
+  }
+  addMesh(G.drywall, bb.geo(), M.trim, "Baseboard · 5\" paint-grade MDF, eased top", { cast: false });
+  Q.baseLF = Math.round(lf);
+}
+
+// Casing, jamb liners and stools for one opening (called from the openings loop in house.js, which knows the
+// opening's floor, head, sill, wall thickness and outward normal).
+export function trimOpening(C, o, { base, head, sill, no, T, ext }, bufs) {
+  const u = o.u, cx = o.c[0], cy = o.c[1], cw = 0.29, ct = 0.055;
+  const at = (a, b) => [cx + u[0] * a + no[0] * b, cy + u[1] * a + no[1] * b];
+  if (!ext) {
+    if (o.kind === "open" || o.kind === "hidden" || (o.kind === "cased" && o.w > 9)) return;
+    for (const sg of [-1, 1]) box(bufs.trim, ...at(sg * (o.w / 2 - 0.03), 0), u, 0.06, T + 0.02, base, head);
+    box(bufs.trim, ...at(0, 0), u, o.w, T + 0.02, head - 0.06, head);
+    for (const fs of [-1, 1]) {
+      const b0 = fs * (T / 2 + ct / 2);
+      for (const sg of [-1, 1]) box(bufs.trim, ...at(sg * (o.w / 2 + cw / 2 - 0.02), b0), u, cw, ct, base + 0.03, head + cw - 0.02);
+      box(bufs.trim, ...at(0, b0), u, o.w + 2 * cw - 0.04, ct, head - 0.02, head + cw - 0.02);
+    }
+    C.Q.casingLF = (C.Q.casingLF || 0) + 2 * (2 * (head - base) + o.w + 2 * cw);
+    return;
+  }
+  // exterior: drywall returns from the frame to the inside face, stone stool under windows
+  const dep = T / 2 - 0.11; if (dep < 0.03) return;
+  const mid = -(0.11 + dep / 2);
+  for (const sg of [-1, 1]) box(bufs.ret, ...at(sg * (o.w / 2 - 0.02), mid), u, 0.04, dep, sill, head);
+  box(bufs.ret, ...at(0, mid), u, o.w, dep, head - 0.04, head);
+  if (sill > base + 0.3) {
+    const d2 = dep + 0.12; slab(bufs.stool, ...at(0, -(0.11 + d2 / 2)), u, o.w + 0.3, d2, sill - 0.09, sill + 0.005, 0.015);
+    C.Q.stoolLF = (C.Q.stoolLF || 0) + o.w + 0.3;
+  }
+}
+
+/* ───────── door leaves (pivoted at the hinge so main.js can swing them) ───────── */
+const geoCache = new Map();
+// box geometry with UVs in feet (so wood grain textures keep their scale)
+function boxFeet(w, h, d) {
+  const g = new THREE.BoxGeometry(w, h, d), pos = g.attributes.position, nrm = g.attributes.normal, uv = g.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    const nx = Math.abs(nrm.getX(i)), ny = Math.abs(nrm.getY(i));
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (nx > 0.5) uv.setXY(i, z, y); else if (ny > 0.5) uv.setXY(i, x, z); else uv.setXY(i, x, y);
+  }
+  return g;
+}
+function leafGeo(lw, h, th) {
+  const k = `leaf${lw.toFixed(2)}:${h}:${th}`; if (geoCache.has(k)) return geoCache.get(k);
+  const g = boxFeet(lw - 0.02, h - 0.03, th); g.translate(lw / 2, h / 2 + 0.03, 0); geoCache.set(k, g); return g;
+}
+// hinges on the hinge edge (knuckles on the swing face), levers both sides at 36"
+function hwGeo(lw, th, zs, slide = false) {
+  const k = `hw${lw.toFixed(2)}:${th}:${zs}:${slide}`; if (geoCache.has(k)) return geoCache.get(k);
+  const parts = [];
+  if (slide) { // recessed flush pulls near the leading edge
+    for (const e of [-1, 1]) { const g = new THREE.BoxGeometry(0.1, 0.42, 0.01); g.translate(lw / 2 - 0.25, 3.3, e * (th / 2 + 0.004)); parts.push(g); }
+  } else {
+    for (const z of [0.75, 3.9, 7.1]) { const g = new THREE.BoxGeometry(0.06, 0.29, 0.06); g.translate(0.0, z, zs * (th / 2 + 0.01)); parts.push(g); const p = new THREE.CylinderGeometry(0.03, 0.03, 0.33, 8); p.translate(0, z, zs * (th / 2 + 0.03)); parts.push(p); }
+    for (const e of [-1, 1]) {
+      const rose = new THREE.CylinderGeometry(0.105, 0.105, 0.03, 20); rose.rotateX(Math.PI / 2); rose.translate(lw - 0.23, 3.0, e * (th / 2 + 0.015)); parts.push(rose);
+      const neck = new THREE.CylinderGeometry(0.035, 0.035, 0.17, 10); neck.rotateX(Math.PI / 2); neck.translate(lw - 0.23, 3.0, e * (th / 2 + 0.1)); parts.push(neck);
+      const lever = new THREE.BoxGeometry(0.42, 0.055, 0.055); lever.translate(lw - 0.23 - 0.19, 3.0, e * (th / 2 + 0.17)); parts.push(lever);
+    }
+  }
+  const g = mergeGeometries(parts.map((p) => p.toNonIndexed()), false); geoCache.set(k, g); return g;
+}
+// hinge = plan point of the hinge edge on the wall line; dirU = plan unit from hinge toward the strike (closed);
+// swing = plan unit the leaf opens toward. Returns the H.doors entry.
+export function swingLeaf(C, { i, o, hinge, dirU, lw, base, T, swing, mat, glass = false, info, group, h = 8 }) {
+  const th = glass ? 0.18 : 0.146, pv = new THREE.Group();
+  const off = Math.max(0, T / 2 - th / 2 - 0.02);
+  pv.position.set(hinge[0] + swing[0] * off, base, hinge[1] + swing[1] * off);
+  const th0 = yawOf(dirU);
+  const nLocal = [-dirU[1], dirU[0]], zs = nLocal[0] * swing[0] + nLocal[1] * swing[1] > 0 ? 1 : -1; // local +z ≙ plan nLocal
+  // +90° about y turns local +x (= dirU) into plan (dirU.y, -dirU.x); open toward `swing`
+  const maxAngle = (dirU[1] * swing[0] - dirU[0] * swing[1] > 0 ? 1 : -1) * 1.5;
+  if (glass) { // steel-framed glass door: stiles and rails + glass
+    const fr = new THREE.Group();
+    const bar = (x0, x1, y0, y1) => { const g = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, th), C.M.frame); g.position.set((x0 + x1) / 2, (y0 + y1) / 2, 0); g.castShadow = true; fr.add(C.pick(g, info)); };
+    bar(0.01, 0.2, 0, h); bar(lw - 0.2, lw - 0.01, 0, h); bar(0.2, lw - 0.2, 0, 0.35); bar(0.2, lw - 0.2, h - 0.2, h);
+    const gl = new THREE.Mesh(new THREE.PlaneGeometry(lw - 0.4, h - 0.55), C.M.glass); gl.position.set(lw / 2, 0.35 + (h - 0.55) / 2, 0); gl.renderOrder = 5;
+    fr.add(gl); pv.add(fr);
+  } else {
+    const leaf = new THREE.Mesh(leafGeo(lw, h, th), mat); leaf.castShadow = true; leaf.receiveShadow = true; pv.add(C.pick(leaf, info));
+  }
+  const hwm = new THREE.Mesh(hwGeo(lw, th, zs), C.M.hw); pv.add(C.pick(hwm, "Door hardware · ball-bearing hinges, lever set"));
+  const entry = { i, lvl: o.lvl, c: o.c, w: o.w, pivot: pv, maxAngle, type: "swing", t: 0, set(t) { this.t = t; pv.rotation.y = th0 + t * maxAngle; } };
+  entry.set(0);
+  group.add(pv);
+  return entry;
+}
+export function slideLeaf(C, { i, o, base, mat, info, group, h = 8 }) {
+  const th = 0.12, pv = new THREE.Group(), u = o.u;
+  pv.rotation.y = yawOf(u);
+  const leaf = new THREE.Mesh(leafGeo(o.w, h, th), mat); leaf.position.x = -o.w / 2; leaf.castShadow = true; pv.add(C.pick(leaf, info));
+  const hwm = new THREE.Mesh(hwGeo(o.w, th, 1, true), C.M.hw); hwm.position.x = -o.w / 2; pv.add(hwm);
+  const entry = { i, lvl: o.lvl, c: o.c, w: o.w, pivot: pv, maxAngle: 0, slide: o.w * 0.92, type: "slide", t: 0,
+    set(t) { this.t = t; const d = t * this.slide; pv.position.set(o.c[0] - u[0] * d, base, o.c[1] - u[1] * d); } };
+  entry.set(0);
+  group.add(pv);
+  return entry;
+}
+// which side an interior door swings to: into the smaller (served) room, never into a wall
+export function chooseSwing(C, Qy, o, hinges) {
+  const nr = [-o.u[1], o.u[0]];
+  let best = null;
+  for (const sg of [1, -1]) {
+    const sw = [nr[0] * sg, nr[1] * sg];
+    let blocked = 0;
+    for (const [hp, dirU, lw] of hinges) for (const fct of [0.35, 0.7, 0.95]) {
+      const px = hp[0] + sw[0] * (0.25 + lw * fct) + dirU[0] * 0.2, py = hp[1] + sw[1] * (0.25 + lw * fct) + dirU[1] * 0.2;
+      if (Qy.inWall(px, py, o.lvl, 0.03) || !C.roomAt(px, py, o.lvl) || Qy.cwAt(px, py, o.lvl, null, 0)) blocked++;
+    }
+    const rm = C.roomAt(o.c[0] + sw[0] * 1.5, o.c[1] + sw[1] * 1.5, o.lvl);
+    const score = blocked * 100 + (rm ? polyArea(rm.poly) / 50 : 50) + (rm && rm.name ? 0 : 3);
+    if (!best || score < best.score) best = { score, sw };
+  }
+  return best.sw;
+}
+
+/* ───────── devices: plates, thermostats, return grilles ───────── */
+export function buildDevices(C, Qy) {
+  const { model, M, G, Q, pick } = C;
+  const SW = ["switch", "switch3", "switch4", "switch5", "pb"], RC = ["rec", "rec_gfi", "rec_usb", "rec_appl", "rec_high", "rec_220", "rec_wp"], LV = ["tv_data", "av_box"];
+  const list = { sw: [], rc: [], lv: [], fl: [] };
+  for (const L of model.electrical) for (const d of L.devices || []) {
+    const kind = SW.includes(d.t) ? "sw" : RC.includes(d.t) ? "rc" : LV.includes(d.t) ? "lv" : d.t === "rec_floor" ? "fl" : null;
+    if (!kind) continue;
+    const base = L.garage ? 0 : L.lvl === 1 ? 0 : C.ffl2At(d.x, d.y);
+    if (kind === "fl") { list.fl.push([d.x, base + 0.035, d.y, 0]); continue; }
+    const z = d.z != null ? d.z : base + (d.aff ?? (kind === "sw" ? 4 : 1.33));
+    if (L.garage) continue; // the garage keeps its utility boxes (electrical layer)
+    const nf = Qy.nearestFace(d.x, d.y, L.lvl, 1.4, 0.18); if (!nf) continue;
+    // stay clear of a door casing: slide along the wall if the plate would sit on an opening
+    list[kind].push([nf.x + nf.n[0] * 0.004, z, nf.y + nf.n[1] * 0.004, Math.atan2(nf.n[0], nf.n[1]), d.t]);
+  }
+  // geometry in local space: plate faces +z
+  const plate = (insert) => {
+    const parts = [new THREE.BoxGeometry(0.235, 0.38, 0.02).translate(0, 0, 0.01)];
+    if (insert === "rocker") parts.push(new THREE.BoxGeometry(0.11, 0.22, 0.03).translate(0, 0, 0.022));
+    else if (insert === "rec") parts.push(new THREE.BoxGeometry(0.11, 0.22, 0.026).translate(0, 0, 0.02));
+    else parts.push(new THREE.BoxGeometry(0.09, 0.09, 0.024).translate(0, 0.07, 0.02), new THREE.BoxGeometry(0.09, 0.09, 0.024).translate(0, -0.07, 0.02));
+    return mergeGeometries(parts.map((p) => p.toNonIndexed()));
+  };
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), pos = new THREE.Vector3();
+  const inst = (arr, geo, mat, label) => {
+    if (!arr.length) return;
+    const im = new THREE.InstancedMesh(geo, mat, arr.length);
+    arr.forEach(([x, z, y, r], i) => { q.setFromAxisAngle(Y, r); m4.compose(pos.set(x, z, y), q, one); im.setMatrixAt(i, m4); });
+    im.receiveShadow = true; G.fixtures.add(pick(im, label));
+  };
+  void plate; // switch / receptacle plates: finished on main (buildElectrical finishDevices)
+  // thermostats: one per air handler, on an interior wall of the largest room it serves, 60" A.F.F.
+  const tstat = mergeGeometries([new THREE.BoxGeometry(0.29, 0.29, 0.07).translate(0, 0, 0.035).toNonIndexed(), new THREE.BoxGeometry(0.17, 0.11, 0.01).translate(0, 0.02, 0.072).toNonIndexed()]);
+  const T = [];
+  const zoneOf = (r) => (r.lvl === 2 ? "HP-3" : (() => { const cx = r.poly.reduce((s, p) => s + p[0], 0) / r.poly.length; return cx < -30 ? "HP-1" : cx < 22 ? "HP-2" : "HP-4"; })());
+  const rooms = model.rooms.filter((r) => r.name && polyArea(r.poly) > 80 && !/patio|balcony|w\.i\.c|bath|pwdr/i.test(r.name));
+  for (const a of model.hvac.ahu) {
+    const zr = rooms.filter((r) => zoneOf(r) === a.id).sort((p, q2) => polyArea(q2.poly) - polyArea(p.poly));
+    for (const r of zr) {
+      const cx = r.poly.reduce((s, p) => s + p[0], 0) / r.poly.length, cy = r.poly.reduce((s, p) => s + p[1], 0) / r.poly.length;
+      // walk the room's interior walls for a face inside the room, not exterior, clear of openings
+      let best = null;
+      for (const w of Qy.walls) {
+        if (w.lvl !== r.lvl || w.ext || w.stoneFace) continue;
+        const [wx, wy, ux, uy, L, Tw] = w.r;
+        for (const s of [1, -1]) { const n = [-uy * s, ux * s], px = wx + n[0] * (Tw / 2 + 0.5), py = wy + n[1] * (Tw / 2 + 0.5); if (!inPoly(px, py, r.poly) || L < 3) continue; const d = Math.hypot(px - cx, py - cy); if (!best || d < best.d) best = { d, x: wx + n[0] * Tw / 2, y: wy + n[1] * Tw / 2, n, u: [ux, uy], L }; }
+      }
+      if (!best) continue;
+      const base = r.lvl === 1 ? 0 : C.ffl2At(best.x, best.y), sh = Math.min(1.2, best.L / 2 - 0.6);
+      T.push([best.x + best.u[0] * sh, base + 5.0, best.y + best.u[1] * sh, Math.atan2(best.n[0], best.n[1])]);
+      break;
+    }
+  }
+  inst(T, tstat, M.devicePlate, "Thermostat · programmable, 60\" A.F.F. (one per system; zoning assumed)");
+  Q.thermostats = T.length;
+}
+
+/* ───────── ceiling: recessed trims, pendants, fans, registers ───────── */
+export function buildCeilingFixtures(C, regs, sideRegs) { // (cans, pendants, fans and device plates are finished on main's buildElectrical)
+  const { G, M, pick } = C;
+  const q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), pos = new THREE.Vector3(), m4 = new THREE.Matrix4();
+  const inst = (arr, geo, mat, label, fn) => {
+    if (!arr.length) return null;
+    const im = new THREE.InstancedMesh(geo, mat, arr.length);
+    arr.forEach((a, i) => { fn(a, pos, q); m4.compose(pos, q, one); im.setMatrixAt(i, m4); });
+    G.fixtures.add(pick(im, label)); return im;
+  };
+  // supply registers as finished louvered grilles (the HVAC layer shows the duct boots)
+  inst(regs, new THREE.BoxGeometry(1.05, 0.02, 0.5), M.grille, "Supply register · 10×4 louvered, white (designed)", ([x, z, y], p) => { p.set(x, z - 0.02, y); q.identity(); });
+  inst(sideRegs, new THREE.BoxGeometry(1.05, 0.5, 0.02), M.grille, "High sidewall supply register (designed)", ([x, z, y], p) => { p.set(x, z, y); q.identity(); });
+}
+
+/* ───────── stair (sheet 3): oak treads with nosings, painted risers, closed stringer / 1-hr enclosure, guard ───────── */
+export function buildStair(C, Qy, S) {
+  // Plan geometry (sheets 3/4, 1-ft grid): 4'-2" wide x −29.4..−25.2; 20 risers @ 7.5", treads @ 10"; risers 1–2 enter
+  // from the east at the bottom, landing y 17.1..21.4, then a straight run north from riser 3 (y 17.1) to riser 20 (y 2.8).
+  const { M, G, Q, addMesh } = C;
+  const { x0 = -29.4, x1 = -25.2, rise, n = 20, yL0 = 17.1, yL1 = 21.4, yTopR = 2.8, xBot = -23.6 } = S;
+  const tr = new Buf(), ri = new Buf(), dry = new Buf(), steel = new Buf(), rail = new Buf(), W = x1 - x0, cx = (x0 + x1) / 2;
+  const run = (yL0 - yTopR) / (n - 3); // risers 3..20 over the straight run
+  const runB = (xBot - x1) / 2; // two bottom treads, entering westward
+  const yB0 = Math.max(yL0 + 0.6, yL1 - 3.2), yBc = (yB0 + yL1) / 2, wB = yL1 - yB0;
+  // bottom flight: riser 1 at x = xBot, riser 2 at xBot − runB (treads run west, 1" nosing to the east)
+  for (let k = 0; k < 2; k++) {
+    const xr = xBot - k * runB, z = (k + 1) * rise;
+    box(ri, xr - 0.03, yBc, [0, 1], wB, 0.06, z - rise, z - 0.1);
+    if (k === 0) slab(tr, xr - runB / 2 + 0.045, yBc, [0, 1], wB, runB + 0.09, z - 0.1, z, 0.012);
+    box(dry, xr - runB / 2, yBc, [0, 1], wB, runB, 0, z - 0.11);
+  }
+  // landing at riser 2's height
+  const zl = 2 * rise;
+  slab(tr, cx, (yL0 + yL1) / 2, [1, 0], W, yL1 - yL0, zl - 0.1, zl, 0.012);
+  box(dry, cx, (yL0 + yL1) / 2, [1, 0], W, yL1 - yL0, 0, zl - 0.11);
+  // straight run north
+  for (let k = 3; k <= n; k++) {
+    const yr = yL0 - (k - 3) * run, z = k * rise; // riser k face at yr, tread k north of it
+    box(ri, cx, yr - 0.03, [1, 0], W, 0.06, z - rise, z - 0.1);
+    if (k < n) {
+      slab(tr, cx, yr - run / 2 + 0.045, [1, 0], W, run + 0.09, z - 0.1, z, 0.012);
+      box(dry, cx, yr - run / 2, [1, 0], W - 0.02, run, Math.max(0, z - rise - 0.7), z - 0.11);
+    }
+  }
+  const zAt = (y) => Math.max(zl, Math.min(n * rise, zl + ((yL0 - y) / run + 1) * rise)); // nosing line of the straight run
+  const seg = 24;
+  // west side: against the wall → skirt board + wall-mounted 34" rail on brackets
+  for (let k = 0; k < seg; k++) {
+    const ya = yL0 - (k / seg) * (yL0 - yTopR), yb = yL0 - ((k + 1) / seg) * (yL0 - yTopR), za = zAt(ya), zb = zAt(yb), xx = x0 + 0.01;
+    ri.quad(P(xx, ya, za - 0.3), P(xx, yb, zb - 0.3), P(xx, yb, zb + 0.45), P(xx, ya, za + 0.45), [ya, za], [yb, zb], [yb, zb + 0.75], [ya, za + 0.75], V3(1, 0, 0));
+    // east side: stud wall under the run (under-stair storage, 1-hr separation), skirt cap on top
+    const x = x1 + 0.2;
+    for (const off of [-0.2, 0.2]) dry.quad(P(x + off, ya, 0), P(x + off, yb, 0), P(x + off, yb, zb), P(x + off, ya, za), [ya, 0], [yb, 0], [yb, zb], [ya, za], V3(Math.sign(off), 0, 0));
+    ri.quad(P(x - 0.21, ya, za + 0.1), P(x + 0.21, ya, za + 0.1), P(x + 0.21, yb, zb + 0.1), P(x - 0.21, yb, zb + 0.1), [0, ya], [1, ya], [1, yb], [0, yb], V3(0, 1, 0));
+    for (const off of [-0.21, 0.21]) ri.quad(P(x + off, ya, za - 0.25), P(x + off, yb, zb - 0.25), P(x + off, yb, zb + 0.1), P(x + off, ya, za + 0.1), [ya, za], [yb, zb], [yb, zb + 0.35], [ya, za + 0.35], V3(Math.sign(off), 0, 0));
+  }
+  for (let k = 0; k < 4; k++) { const y = yL0 - 1 - k * ((yL0 - yTopR - 2) / 3); box(steel, x0 + 0.14, y, [1, 0], 0.2, 0.04, zAt(y) + 2.6, zAt(y) + 2.68); }
+  railRun(rail, x0 + 0.26, yL0 - 0.3, yTopR + 0.3, (y) => zAt(y) + 2.83, 0.1);
+  // open east side: 34" guard rail — steel pickets ≤4" apart, oak cap, newel at the landing
+  const xg = x1 + 0.2;
+  for (let y = yL0 - 0.2; y > yTopR + 0.1; y -= 0.36) box(steel, xg, y, [1, 0], 0.055, 0.055, zAt(y) + 0.1, zAt(y) + 2.83);
+  railRun(rail, xg, yL0, yTopR, (y) => zAt(y) + 2.9, 0.16);
+  box(steel, xg, yL0, [1, 0], 0.22, 0.22, zl, zl + 3.3);
+  addMesh(G.interior, tr.geo(), M.wood, "Stair · 20 risers @ 7.50\", treads @ 10\", landing · white oak treads w/ 1\" nosing (sheet 3)");
+  addMesh(G.interior, ri.geo(), M.trim, "Stair risers, skirt boards and stringer cap · paint grade", { cast: false });
+  addMesh(G.interior, dry.geo(), M.drywall, "Under-stair storage · 1-hr separation, 5/8\" type X (sheet 3)");
+  addMesh(G.interior, steel.geo(), M.frame, "Stair guard · 34\" H. rail, ½\" square steel pickets ≤4\" o.c. (sheets 3–4)");
+  addMesh(G.interior, rail.geo(), M.beam, "Handrail · white oak, 34\" above nosings (sheets 3–4)");
+  Q.stairRisers = n;
+}
+// a sloped rail along y at x: from ya to yb, height zf(y), square section s
+function railRun(buf, x, ya, yb, zf, s) {
+  const seg = 16;
+  for (let k = 0; k < seg; k++) {
+    const y0 = ya + (k / seg) * (yb - ya), y1 = ya + ((k + 1) / seg) * (yb - ya), z0 = zf(y0), z1 = zf(y1);
+    const q = (a, b, c, d, nn) => buf.quad(a, b, c, d, [y0, 0], [y1, 0], [y1, s], [y0, s], nn);
+    q(P(x - s / 2, y0, z0 - s / 2), P(x - s / 2, y1, z1 - s / 2), P(x - s / 2, y1, z1 + s / 2), P(x - s / 2, y0, z0 + s / 2), V3(-1, 0, 0));
+    q(P(x + s / 2, y0, z0 - s / 2), P(x + s / 2, y1, z1 - s / 2), P(x + s / 2, y1, z1 + s / 2), P(x + s / 2, y0, z0 + s / 2), V3(1, 0, 0));
+    q(P(x - s / 2, y0, z0 + s / 2), P(x + s / 2, y0, z0 + s / 2), P(x + s / 2, y1, z1 + s / 2), P(x - s / 2, y1, z1 + s / 2), V3(0, 1, 0));
+    q(P(x - s / 2, y0, z0 - s / 2), P(x + s / 2, y0, z0 - s / 2), P(x + s / 2, y1, z1 - s / 2), P(x - s / 2, y1, z1 - s / 2), V3(0, -1, 0));
+  }
+}
+
+/* ───────── guards at open edges of second-floor balconies ───────── */
+export function buildGuards(C, Qy) {
+  const { model, M, G, Q, addMesh } = C;
+  const steel = new Buf(); let lf = 0;
+  for (const r of model.rooms) {
+    if (r.lvl !== 2 || !/balcony|deck|terrace/i.test(r.name || "")) continue;
+    const poly = r.poly;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [x0, y0] = poly[j], [x1, y1] = poly[i], L = Math.hypot(x1 - x0, y1 - y0); if (L < 0.5) continue;
+      const u = [(x1 - x0) / L, (y1 - y0) / L];
+      let nI = [-u[1], u[0]]; const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+      if (!inPoly(mx + nI[0] * 0.5, my + nI[1] * 0.5, poly)) nI = [-nI[0], -nI[1]]; // inward normal
+      const N = Math.max(1, Math.ceil(L / 0.5));
+      let run = null;
+      const flush = (t1) => {
+        if (run == null) return; const t0 = run, len = t1 - t0; run = null; if (len < 0.4) return;
+        const tm = (t0 + t1) / 2, at = (t) => [x0 + u[0] * t + nI[0] * 0.15, y0 + u[1] * t + nI[1] * 0.15], [cx, cy] = at(tm), b = C.ffl2At(cx, cy);
+        box(steel, cx, cy, u, len, 0.16, b + 3.42, b + 3.55); // cap rail, 42"
+        box(steel, cx, cy, u, len, 0.08, b + 0.25, b + 0.33); // bottom rail
+        for (let t = t0 + 0.05; t <= t1 - 0.04; t += 0.36) box(steel, ...at(t), u, 0.055, 0.055, b + 0.33, b + 3.42);
+        for (const t of [t0 + 0.08, t1 - 0.08]) box(steel, ...at(t), u, 0.17, 0.17, b, b + 3.55);
+        lf += len;
+      };
+      for (let k = 0; k < N; k++) {
+        const t0 = (k / N) * L, tm = ((k + 0.5) / N) * L, x = x0 + u[0] * tm, y = y0 + u[1] * tm;
+        const open = Qy.wallClear(x - nI[0] * 0.1, y - nI[1] * 0.1, 2) > 0.55 && !model.openings.some((o) => o.lvl === 2 && Math.hypot(o.c[0] - x, o.c[1] - y) < o.w / 2 + 0.3);
+        if (open) { if (run == null) run = t0; } else flush(t0);
+      }
+      flush(L);
+    }
+  }
+  // Patio 2 east edge: 42" wrought-iron rail (sheet 3); L2 open-to-below over the stair hall: 42" guard on its open edges
+  const runs = [
+    { lvl: 1, a: [53.0, -24.0], b: [53.0, -11.0], z: 0, nI: [-1, 0], label: "42\" wrought-iron rail · Patio 2 east edge (sheet 3)" },
+    { lvl: 2, a: [-19.2, 4.2], b: [-19.2, 21.4], nI: [1, 0] }, // 42" H. rail, east edge of the open-to-below (sheet 4)
+    { lvl: 2, a: [-25.2, 4.2], b: [-19.2, 4.2], nI: [0, -1] }, // north edge of the open-to-below (hall side)
+  ];
+  for (const g of runs) {
+    const L = Math.hypot(g.b[0] - g.a[0], g.b[1] - g.a[1]), u = [(g.b[0] - g.a[0]) / L, (g.b[1] - g.a[1]) / L], N = Math.ceil(L / 0.5);
+    let r0 = null;
+    const go = (t0, t1) => {
+      if (t1 - t0 < 0.5) return;
+      const at = (t) => [g.a[0] + u[0] * t + g.nI[0] * 0.12, g.a[1] + u[1] * t + g.nI[1] * 0.12], tm = (t0 + t1) / 2, [cx, cy] = at(tm), b = g.z != null ? g.z : C.ffl2At(cx, cy);
+      box(steel, cx, cy, u, t1 - t0, 0.14, b + 3.42, b + 3.55); box(steel, cx, cy, u, t1 - t0, 0.08, b + 0.25, b + 0.33);
+      for (let t = t0 + 0.05; t <= t1 - 0.04; t += 0.36) box(steel, ...at(t), u, 0.055, 0.055, b + 0.33, b + 3.42);
+      for (const t of [t0 + 0.08, t1 - 0.08]) box(steel, ...at(t), u, 0.17, 0.17, b, b + 3.55);
+      lf += t1 - t0;
+    };
+    for (let k = 0; k < N; k++) {
+      const t0 = (k / N) * L, tm = ((k + 0.5) / N) * L, x = g.a[0] + u[0] * tm, y = g.a[1] + u[1] * tm;
+      const open = Qy.wallClear(x, y, g.lvl) > 0.45;
+      if (open) { if (r0 == null) r0 = t0; } else if (r0 != null) { go(r0, t0); r0 = null; }
+    }
+    if (r0 != null) go(r0, L);
+  }
+  addMesh(G.exterior, steel.geo(), M.frame, "Guard · 42\" black steel / wrought-iron rail, pickets ≤4\" o.c. (balcony, Patio 2, L2 open-to-below)");
+  Q.guardLF = Math.round(lf);
+}
+
+/* ───────── closets: shelf-and-rod per the closet callouts (W.I.C. 1R1S / 2R2S on the long wall, linen & storage 5 shelves) ───────── */
+export function buildClosets(C, Qy) {
+  const { model, M, G, Q, addMesh } = C;
+  const sh = new Buf(), rod = new Buf(); let lf = 0;
+  const hasSystem = (r) => (model.casework || []).some((c) => c.t === "closet" && c.lvl === r.lvl && r.poly.some(() => inPoly((c.r[0] + c.r[2]) / 2, (c.r[1] + c.r[3]) / 2, r.poly)));
+  for (const r of model.rooms) {
+    const nm = r.name || "";
+    const wic = /w\.?\s*i\.?\s*c|closet|\bcl\b/i.test(nm), linen = /linen|stor|sotr/i.test(nm);
+    if (!wic && !linen) continue;
+    if (hasSystem(r)) continue;
+    const poly = r.poly, cx0 = poly.reduce((q, p) => q + p[0], 0) / poly.length, cy0 = poly.reduce((q, p) => q + p[1], 0) / poly.length;
+    // simplify the polygon to its long straight edges
+    const edges = [];
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [x0, y0] = poly[j], [x1, y1] = poly[i], L = Math.hypot(x1 - x0, y1 - y0); if (L > 1.8) edges.push([x0, y0, x1, y1, L]); }
+    edges.sort((p, q) => q[4] - p[4]);
+    edges.forEach(([x0, y0, x1, y1, L], ei) => {
+      const u = [(x1 - x0) / L, (y1 - y0) / L]; let n = [-u[1], u[0]];
+      if (!inPoly((x0 + x1) / 2 + n[0] * 0.5, (y0 + y1) / 2 + n[1] * 0.5, poly)) n = [-n[0], -n[1]];
+      const dep = linen ? 1.33 : 1.0;
+      // room in front: skip an edge whose opposite wall is too close for a 2' deep shelf + 2' aisle (unless linen)
+      const b = r.lvl === 1 ? 0 : C.ffl2At(cx0, cy0);
+      const N = Math.ceil(L / 0.4); let r0 = null;
+      const go = (t0, t1) => {
+        t0 += 0.05; t1 -= 0.05; if (t1 - t0 < 1.2) return;
+        const tm = (t0 + t1) / 2, len = t1 - t0, px = x0 + u[0] * tm + n[0] * (dep / 2 + 0.02), py = y0 + u[1] * tm + n[1] * (dep / 2 + 0.02);
+        const rx = x0 + u[0] * tm + n[0] * 0.95, ry = y0 + u[1] * tm + n[1] * 0.95;
+        if (linen) for (let k = 0; k < 5; k++) box(sh, px, py, u, len, dep, b + 1.5 + k * 1.3, b + 1.56 + k * 1.3);
+        else if (ei === 0 && L > 4) { // 2 rods / 2 shelves
+          for (const zr of [3.45, 6.9]) { box(sh, x0 + u[0] * tm + n[0] * 0.62, y0 + u[1] * tm + n[1] * 0.62, u, len, 1.2, b + zr + 0.25, b + zr + 0.31); box(rod, x0 + u[0] * tm + n[0] * 0.62, y0 + u[1] * tm + n[1] * 0.62, u, len, 0.09, b + zr - 0.05, b + zr + 0.04); }
+        } else { // 1 rod / 1 shelf
+          box(sh, x0 + u[0] * tm + n[0] * 0.62, y0 + u[1] * tm + n[1] * 0.62, u, len, 1.2, b + 5.75, b + 5.81); box(rod, x0 + u[0] * tm + n[0] * 0.62, y0 + u[1] * tm + n[1] * 0.62, u, len, 0.09, b + 5.45, b + 5.54);
+          void rx; void ry;
+        }
+        lf += len;
+      };
+      for (let k = 0; k < N; k++) {
+        const t0 = (k / N) * L, tm = ((k + 0.5) / N) * L, x = x0 + u[0] * tm + n[0] * 0.3, y = y0 + u[1] * tm + n[1] * 0.3;
+        const door = model.openings.some((o) => o.lvl === r.lvl && Math.abs((x - o.c[0]) * o.u[0] + (y - o.c[1]) * o.u[1]) < o.w / 2 + 0.35 && Math.abs(-(x - o.c[0]) * o.u[1] + (y - o.c[1]) * o.u[0]) < 1.0);
+        const ok = !door && inPoly(x + n[0] * 1.6, y + n[1] * 1.6, poly);
+        if (ok) { if (r0 == null) r0 = t0; } else if (r0 != null) { go(r0, t0); r0 = null; }
+      }
+      if (r0 != null) go(r0, L);
+    });
+  }
+  addMesh(G.fixtures, sh.geo(), M.trim, "Closet shelving · 1R1S / 2R2S / 5 shelves per closet callouts (sheets 3–4)", { cast: false });
+  addMesh(G.fixtures, rod.geo(), M.chrome, "Closet rod", { cast: false });
+  Q.closetShelfLF = Math.round(lf);
+}
