@@ -465,6 +465,12 @@ async function loadExperience() {
     xp.setTime(b.dataset.tod, sunCtl, sliders); skyFor(sunCtl.get().altitudeDeg); syncLightsBtn();
   }));
   $("#lightsBtn").disabled = false; $("#droneBtn").disabled = false;
+  let studio = null;
+  $("#matBtn").disabled = false;
+  $("#matBtn").addEventListener("click", async () => {
+    if (!studio) { const m = await import("./materials.js?v=15"); studio = m.createMaterialStudio({ H, esc, toast, requestRender: () => { needsRender = true; } }); window.__twin.studio = studio; }
+    studio.open();
+  });
   $("#lightsBtn").addEventListener("click", () => { xp.setLights(!xp.lights.on); skyFor(skyAlt); syncLightsBtn(); });
   $("#kelvin").addEventListener("change", (e) => { xp.setLights(null, +e.target.value); });
   $("#walkLight").addEventListener("click", () => { const sp = xp.spaceAt(camera.position.x, camera.position.z, walk.lvl); if (!sp) return; const on = xp.toggleRoom(sp.key); $("#walkLight").setAttribute("aria-pressed", String(on)); syncLightsBtn(); });

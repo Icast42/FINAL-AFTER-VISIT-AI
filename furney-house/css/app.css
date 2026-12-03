@@ -264,3 +264,13 @@ body.cinematic .cine-exit{display:block;position:absolute;right:14px;bottom:calc
 body.cinematic .cine-exit:hover{opacity:1}
 body.droning #c{cursor:default}
 @media (max-width:980px){.hud.tc.drone-hud{top:auto;bottom:12px}.insp .ir{grid-template-columns:90px 1fr}.insp .ir .rel{grid-column:2}}
+/* material studio */
+.mstudio{position:fixed;right:16px;top:72px;z-index:60;width:min(440px,calc(100vw - 24px));max-height:calc(100vh - 96px);overflow:auto;padding:14px;display:grid;gap:9px;background:rgba(10,13,22,.97);border:1px solid var(--line2);border-radius:14px}
+.mstudio .ms-h{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.mstudio .ms-h .x{margin-left:auto}
+.mstudio .ms-l{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.mstudio .seg.wrap{flex-wrap:wrap}.mstudio .ms-row{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
+.mstudio select,.mstudio input[type=number]{background:var(--bg2);border:1px solid var(--line2);border-radius:8px;color:var(--text);padding:5px 7px}
+.mstudio input[type=color]{width:44px;height:30px;border:0;background:none;padding:0}
+.ms-saved{list-style:none;margin:0;padding:0;display:grid;gap:4px}.ms-saved li{display:flex;gap:8px;align-items:baseline;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:12px}.ms-saved li span:first-child{flex:1}
+@media (max-width:980px){.mstudio{left:12px;right:12px;top:auto;bottom:70px;width:auto;max-height:60vh}}
+.mstudio .ms-h span{order:3;flex-basis:100%}
