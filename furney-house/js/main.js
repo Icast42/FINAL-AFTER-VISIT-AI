@@ -1279,6 +1279,10 @@ async function boot() {
   for (const m of Object.values(H.M)) if (m.isMeshStandardMaterial) m.envMapIntensity = envK(m);
   scene.add(H.root); // add first, so the traverse below reaches every material built outside H.M (landscape, fixtures)
   scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m && m.isMeshStandardMaterial && !Object.values(H.M).includes(m) && m.userData.envK == null) m.envMapIntensity = envK(m); });
+  // indoor metal and mirrors reflect a neutral room, not the blue-white sky (which made faucets white, mirrors glow and stainless go blue)
+  const inMetal = new Set();
+  for (const g of ["interior", "fixtures", "doors", "electrical"]) H.G[g].traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m && m.isMeshStandardMaterial && !m.transparent && m.metalness >= 0.5) inMetal.add(m); });
+  for (const m of inMetal) { m.envMap = roomEnv; m.envMapIntensity = m.roughness < 0.08 ? 0.75 : 0.9; m.userData.envK = m.envMapIntensity; m.needsUpdate = true; }
   // clipping on everything except terrain & trees
   const skip = new Set([H.M.grass, H.M.leaf, H.M.trunk]);
   H.root.traverse((o) => {
