@@ -8,7 +8,7 @@ Run after tools/landscape.py. The landscape plan governs the pool, spa, pool dec
   * the driveway outline is smoothed (raster stair-steps removed) and the car-symbol holes in the motor court filled;
   * the planter bed in front of the west wing (drawn on L1.0 as drive stipple) is a mulch bed with stepping pavers;
   * plants: every symbol on L5.1 / L5.2, named from the planting key (symbol-image match), replace the
-    colour/size guesses; hardscape features (pots, trough, fire pit, chipping pads, drainage, cistern ...) are listed
+    colour/size guesses; hardscape features (pots, trough, fire pit, chipping pads, drainage ...) are listed
     with their drawn positions.
 Usage: python3 tools/landscape_plan.py data/model.json plan_plants.json
 """
@@ -151,7 +151,7 @@ def main(model_path, plants_path):
         entryStairs=[dict(x0=15.0, x1=25.0, z0=58.4, z1=63.0, top=-1.0, bot=-3.0, n=4), dict(x0=15.0, x1=25.0, z0=73.6, z1=77.8, top=-3.25, bot=-5.25, n=4)],
         walkProfile=[[43.0, -0.25], [45.5, -0.25], [58.4, -1.0], [63.0, -3.0], [73.6, -3.25], [77.8, -5.25], [108.0, -5.5]],
         westPath=dict(x0=-80.4, x1=-76.6, z0=-62.0, z1=5.0, pitch=2.6, paver=2.0),   # L5.2 sawn limestone pavers with block spacers
-        utility=dict(pad=[-76.0, 5.0, -70.6, 21.2], wall=[[-76.9, 3.8], [-76.9, 22.0], [-70.4, 22.0]], h=5.0),
+        utility=dict(wall=[[-74.6, 5.0], [-74.6, 21.9], [-68.9, 21.9]], h=5.0),  # L5.1 freestanding block screen; A/C pads are in house.js site equipment
         garagePadWall=[[-141.8, 17.0], [-141.8, 77.0], [-139.8, 79.0], [-117.0, 79.0]],
         firePit=dict(c=[-96.0, -71.0], d=3.5, gravel=[[-110.5, -62.0], [-82.0, -61.0], [-78.0, -66.0], [-79.5, -77.0], [-90.0, -80.5], [-104.0, -79.0], [-111.0, -72.0]], chairs=3),
         chipping=[[-87.0, -88.0], [-52.0, -95.0], [-10.0, -96.0], [10.0, -85.0]],
@@ -160,7 +160,6 @@ def main(model_path, plants_path):
         inlets=[dict(k='catch basin inlet', x=-138.5, y=75.0), dict(k='catch basin inlet', x=4.3, y=76.0), dict(k='atrium drain inlet', x=27.1, y=85.6)],
         culvert=dict(inlet=[-118.0, 152.0], outlet=[-71.0, 174.0], d=1.5),
         outlets=[[-71.0, 174.0], [52.0, 108.0]],
-        cistern=dict(c=[-199.0, 103.0], d=10.0, h=9.0),
         garage2=[[-228.0, 18.0], [-202.0, 24.0], [-207.0, 47.0], [-233.0, 40.0]],
         boulders=[[-18.0, 41.0, 3.0], [-13.0, 42.0, 2.5], [-8.0, 101.0, 3.5], [-36.0, 104.0, 3.0], [-32.0, 106.0, 2.5], [-62.0, 122.0, 3.5],
                   [-52.0, 128.0, 3.0], [-50.0, 132.0, 2.5], [-8.0, 135.0, 3.0], [-2.0, 133.0, 2.5]])

@@ -52,7 +52,7 @@ function gravelTex() { // 1½" washed river gravel
 }
 function meadowTex() { // Lady Bird Legacy wildflower + native grass mix: straw/green grass with flower flecks
   const W = 512, rnd = rng(31), [c, x] = canvas(W, W);
-  x.fillStyle = "#8f9461"; x.fillRect(0, 0, W, W);
+  x.fillStyle = "#7d8250"; x.fillRect(0, 0, W, W);
   for (let i = 0; i < 9000; i++) { const g = rnd(); x.strokeStyle = g < 0.5 ? `rgba(${150 + rnd() * 40},${150 + rnd() * 30},${90 + rnd() * 30},0.5)` : `rgba(${90 + rnd() * 30},${115 + rnd() * 30},${60 + rnd() * 20},0.5)`; const px = rnd() * W, py = rnd() * W; x.beginPath(); x.moveTo(px, py); x.lineTo(px + (rnd() - 0.5) * 4, py - 3 - rnd() * 6); x.stroke(); }
   const fl = ["#55639e", "#b0503a", "#c49f38", "#bdb8a8", "#7f5a8c"];
   for (let i = 0; i < 700; i++) { x.fillStyle = fl[Math.floor(rnd() * fl.length)]; x.beginPath(); x.arc(rnd() * W, rnd() * W, 1 + rnd() * 1.6, 0, 7); x.fill(); }
@@ -74,17 +74,17 @@ export function siteMaterials() {
     chip: std({ map: null, color: 0x2c4f25, roughness: 0.95 }),
     white: std({ color: 0xd8d8d2, roughness: 0.6 }),
     flag: std({ color: 0xc8382c, roughness: 0.7, side: THREE.DoubleSide }),
-    conc: std({ color: 0x9d998f, roughness: 0.95 }),
+    conc: std({ color: 0x77746c, roughness: 0.95 }),
     grate: std({ color: 0x2b2c2e, roughness: 0.5, metalness: 0.6 }),
     atrium: std({ color: 0x3a5a3a, roughness: 0.6 }),
-    pipe: std({ color: 0x6f7378, roughness: 0.6, metalness: 0.4 }),
-    riprap: std({ color: 0x77736b, roughness: 1, flatShading: true }),
-    steel: std({ map: corrugTex(), color: 0xc2c6c9, roughness: 0.45, metalness: 0.55 }),
+    pipe: std({ color: 0x55585c, roughness: 0.6, metalness: 0.4 }),
+    riprap: std({ color: 0x5e5a52, roughness: 1, flatShading: true }),
+    steel: std({ map: corrugTex(), color: 0x9a9ea2, roughness: 0.5, metalness: 0.5 }),
     pot: std({ color: 0x9c8462, roughness: 0.85 }),                      // cast-stone planters, tan (L5.x symbol colour)
     soil: std({ color: 0x3f2f23, roughness: 1 }),
     fire: std({ color: 0x2a2523, emissive: 0x8a3a10, emissiveIntensity: 0.6, roughness: 1 }),
     chair: std({ color: 0x5b4a3b, roughness: 0.8 }),
-    mass: std({ color: 0xaea697, roughness: 0.9 }),
+    mass: std({ color: 0x847e72, roughness: 0.9 }),
     massRoof: std({ color: 0x4a4d52, roughness: 0.8 }),
   };
   return SM;
@@ -233,11 +233,11 @@ export function buildPool(ctx) {
       if (na > za + 0.01 || nb2 > zb + 0.01) sh.quad(P(ex0, ey0, za), P(ex1, ey1, zb), P(ex1, ey1, nb2), P(ex0, ey0, na), [0, za], [L, zb], [L, nb2], [0, na], V3(nn[0], 0, nn[1]));
     }
   }
-  const plaster = new THREE.MeshStandardMaterial({ color: 0x8fc9d4, roughness: 0.55 });
+  const plaster = new THREE.MeshStandardMaterial({ color: 0x4f97a8, roughness: 0.6 });
   addMesh(G.landscape, sh.geo(), plaster, "Pool shell · tanning ledge, 3 entry steps, 3'-6\"→6'-6\" floor, 3' bench (Strata L0.0 / L5.2)", { cast: false });
   const wb = new Buf(); { const t = THREE.ShapeUtils.triangulateShape(W.map(([x, y]) => new THREE.Vector2(x, y)), []); for (const [a, b, c] of t) wb.tri(P(W[a][0], W[a][1], WL), P(W[b][0], W[b][1], WL), P(W[c][0], W[c][1], WL), W[a], W[b], W[c], V3(0, 1, 0)); }
   Q.poolSF = polyArea(W);
-  const pw = new THREE.MeshPhysicalMaterial({ color: 0x5fb4c8, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.42, depthWrite: false, clearcoat: 0.6, map: M.water.map });
+  const pw = new THREE.MeshPhysicalMaterial({ color: 0x3f93a8, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.5, depthWrite: false, clearcoat: 0.6, map: M.water.map });
   const wm = addMesh(G.landscape, wb.geo(), pw, `Pool · ≈${Math.round(Q.poolSF)} SF water, ≈51' × 14' + bench (Strata L0.0 / L5.2 — landscape set governs)`, { cast: false }); if (wm) wm.renderOrder = 4;
   // feature wall / spillway along the east coping (red bar on L0.0 / L5.2): limestone wall with a sheer descent into the pool
   {
@@ -435,7 +435,7 @@ export function buildPlanting(ctx, plants, leafTex, petalTex) {
 export function buildMeadow(ctx, pads, petalTex) {
   const { G, inPoly } = ctx, rnd = rng(99);
   const tuft = geoOf(bladeHabit(rnd, "grass", 22, 0.9, C(0x9aa06a), C(0xc2b27e), 0.4));
-  const fl = geoOf(cardCanopy(rnd, 14, 0.5, C(0x6f7f4a), C(0x5d6db3), 0.6));
+  const fl = geoOf(cardCanopy(rnd, 14, 0.5, C(0xc8d0b0), C(0xffffff), 0.7)); // white-based so the per-instance flower colour reads true
   const pal = [0x5d6db3, 0xc4553a, 0xd9b23a, 0xe6e1d2, 0x9a6aa8];
   const T = [], F = [];
   for (const pd of pads) {
@@ -506,9 +506,9 @@ export function buildFeatures(ctx) {
     for (let i = 0; i + 1 < pts.length; i++) blockSF += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) * Math.max(0.5, -ground(pts[i][0] - 1.2, pts[i][1] + 1.2)); }
   { const u = F.utility; wallLine(ctx, bw, bc, u.wall, 1.0, surfZ, (x, y) => surfZ(x, y) + u.h);
     for (let i = 0; i + 1 < u.wall.length; i++) blockSF += Math.hypot(u.wall[i + 1][0] - u.wall[i][0], u.wall[i + 1][1] - u.wall[i][1]) * u.h;
-    const pb = new Buf(), [x0, y0, x1, y1] = u.pad, z = Math.max(surfZ(x0, y0), surfZ(x1, y1), surfZ(x0, y1), surfZ(x1, y0));
+    if (u.pad) { const pb = new Buf(), [x0, y0, x1, y1] = u.pad, z = Math.max(surfZ(x0, y0), surfZ(x1, y1), surfZ(x0, y1), surfZ(x1, y0));
     prism(ctx, pb, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], z - 3, z + 0.35);
-    addMesh(G.landscape, pb.geo(), SM.conc, "Utility equipment pad · concrete (screened by the freestanding limestone block wall, L5.1 / L5.2)"); }
+    addMesh(G.landscape, pb.geo(), SM.conc, "Utility equipment pad · concrete (screened by the freestanding limestone block wall, L5.1 / L5.2)"); } } // equipment pads themselves: house.js site-equipment block
   addMesh(G.landscape, bw.geo(), SM.block, "Limestone block walls · raised garage planter T.O.W. 990.5', detached-garage pad L-wall T.O.W. 987.5' (steps with the drive), utility screen wall (L5.1 / L5.2)");
   addMesh(G.landscape, bc.geo(), SM.coping, "Limestone block wall caps");
   Q.blockWallSF = blockSF; Q.landWallSF = (Q.landWallSF || 0) + blockSF;
@@ -571,7 +571,7 @@ export function buildFeatures(ctx) {
     im.castShadow = true; im.receiveShadow = true; G.landscape.add(ctx.pick(im, "Rip-rap aprons · culvert + drain outlets (L2.0)"));
     Q.inlets = F.inlets.length; }
   // cistern (L1.0 / L2.0): ≈10' dia above-ground tank, corrugated galvanized (height assumed)
-  { const c = F.cistern, [cx, cy] = c.c, z = ground(cx, cy), r = c.d / 2;
+  if (F.cistern) { const c = F.cistern, [cx, cy] = c.c, z = ground(cx, cy), r = c.d / 2;
     const tank = new THREE.Mesh(new THREE.CylinderGeometry(r, r, c.h, 40, 1, true), SM.steel); tank.position.set(cx, z + c.h / 2 - 0.3, cy); tank.castShadow = tank.receiveShadow = true;
     tank.material.map.repeat.set(Math.round(Math.PI * c.d / 2.7) / 1, 1);
     const roof = new THREE.Mesh(new THREE.ConeGeometry(r + 0.2, 1.4, 40), new THREE.MeshStandardMaterial({ color: 0xb9bdc1, roughness: 0.4, metalness: 0.6 })); roof.position.set(cx, z + c.h - 0.3 + 0.7, cy); roof.castShadow = true;

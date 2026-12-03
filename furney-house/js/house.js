@@ -1568,7 +1568,7 @@ export function buildHouse(model, opts = {}) {
     const spw = addMesh(G.landscape, sw.geo(), M.water, `Spa · ≈${Math.round((ix1 - ix0) * (iy1 - iy0))} SF water, raised 1'-7" above the deck, spills into the pool (Strata L0.0 / L5.2)`, { cast: false }); if (spw) spw.renderOrder = 4;
     // stone foundation (house, pool terrace) and concrete retaining walls (garage pad, built-up motor court) down to grade
     const pl2 = new Buf(), rw = new Buf(), bw = new Buf();
-    const blk = new Buf(), bSegs = [];
+    const blk = new Buf(), dkw = new Buf(), bSegs = [];
     for (const pd of pads) for (const poly of pd.rings) {
       if (pd.wall === "none") continue;
       for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -1590,7 +1590,8 @@ export function buildHouse(model, opts = {}) {
             ga = pd.land ? ground(...outside(a)) : Math.min(natural(...outside(a)), ground(...outside(a))); gb = pd.land ? ground(...outside(b)) : Math.min(natural(...outside(b)), ground(...outside(b)));
             if (za - ga < 0.7 && zb - gb < 0.7) continue;
           }
-          const buf = pd.wall === "stone" ? pl2 : pd.wall === "boulder" ? bw : m[0] < -108 && m[1] > 10 && m[1] < 85 ? blk : rw, s0 = a[0] * ux + a[1] * uy, s1 = s0 + L / n; // detached-garage pad: limestone block (L5.1)
+          const inDeck = m[0] > -24 && m[0] < 58.5 && m[1] > -53.5 && m[1] < -23; // pool-terrace retaining face: sawn limestone block (L5.2)
+          const buf = pd.wall === "stone" ? (inDeck ? dkw : pl2) : pd.wall === "boulder" ? bw : m[0] < -108 && m[1] > 10 && m[1] < 85 ? blk : rw, s0 = a[0] * ux + a[1] * uy, s1 = s0 + L / n; // detached-garage pad: limestone block (L5.1)
           if (pd.wall === "boulder") Q.landWallSF = (Q.landWallSF || 0) + (L / n) * Math.max(0, (za - ga + zb - gb) / 2);
           if (pd.wall === "boulder") { bSegs.push([a, b, za, zb, ga, gb, o]); continue; } // dry-stacked pancake boulders, built in landscape.js
           buf.quad(P(a[0], a[1], Math.min(ga, za) - 0.3), P(b[0], b[1], Math.min(gb, zb) - 0.3), P(b[0], b[1], zb + 0.08), P(a[0], a[1], za + 0.08), [s0, ga], [s1, gb], [s1, zb], [s0, za], null);
@@ -1601,6 +1602,7 @@ export function buildHouse(model, opts = {}) {
     if (pl2.p.length) { const mm = new THREE.Mesh(pl2.geo(), M.stone.clone()); mm.material.side = THREE.DoubleSide; mm.castShadow = true; mm.receiveShadow = true; G.site.add(pick(mm, "Stone-faced foundation where the lot falls away toward the river (sheets 5-6)")); }
     if (bw.p.length) { const mm = new THREE.Mesh(bw.geo(), M.boulder); mm.castShadow = true; mm.receiveShadow = true; G.landscape.add(pick(mm, "Limestone boulder / block retaining wall (Strata L4.0 details 3-5)")); }
     if (rw.p.length) { const mm = new THREE.Mesh(rw.geo(), M.conc.clone()); mm.material.side = THREE.DoubleSide; mm.castShadow = true; mm.receiveShadow = true; G.site.add(pick(mm, "Retaining wall · built-up motor court (sheets 5-7)")); }
+    if (dkw.p.length) { const mm = new THREE.Mesh(dkw.geo(), SM.block.clone()); mm.material.side = THREE.DoubleSide; mm.castShadow = true; mm.receiveShadow = true; G.site.add(pick(mm, "Pool terrace retaining face · sawn limestone block (Strata L5.2)")); }
     if (blk.p.length) { const mm = new THREE.Mesh(blk.geo(), SM.block.clone()); mm.material.side = THREE.DoubleSide; mm.castShadow = true; mm.receiveShadow = true; G.landscape.add(pick(mm, "Limestone block retaining wall · detached-garage pad, T.O.W. 987.5' (L5.1)")); }
     Q.trees = 0;
     // ---- landscape plan (L5.1 / L5.2 / L2.0 / L6.0): boulder walls, planting by species, meadow, hardscape features ----

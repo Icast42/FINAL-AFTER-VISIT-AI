@@ -48,7 +48,6 @@ export function lineItems(Q, meta, opt) {
       add("Landscape", "Landscape · irrigation (drip + spray, sleeving per L1.x)", Math.round((Q.landBedSF || 0) + (Q.landLawnSF || 0) + (Q.landMeadowSF || 0)), "sf", [1.4, 2.1, 3.0], "");
       add("Landscape", "Landscape · ALLOWANCE: lighting, limestone trough water feature, fire pit + gravel area, decorative pots, boulder accents, chipping-pad targets", 1, "ls", [35000, 60000, 110000], `allowance, no source rate · L5.x / L6.0: ${Math.round(Q.gravelSF || 0)} SF river gravel, 14 pots, 10 boulder accents, 4 chipping pads`, true);
       if (Q.inlets) add("Landscape", "Landscape · ALLOWANCE: drainage — catch basin + atrium inlets, culvert with headwalls, rip-rap outlets", 1, "ls", [6000, 11000, 18000], `allowance, no source rate · Strata L2.0: ${Q.inlets} inlets, 1 culvert under the drive, 2 rip-rap aprons`, true);
-      add("Landscape", "Landscape · ALLOWANCE: rainwater cistern ≈10' dia", 1, "ea", [8000, 14000, 24000], "allowance, no source rate · shown on L1.0 / L2.0; tank type, size and plumbing not specified", true);
     } else add("Sitework", "Landscape, irrigation, lighting", 1, "ls", [60000, 110000, 200000], "", true);
   }
   if (opt.pool) {
