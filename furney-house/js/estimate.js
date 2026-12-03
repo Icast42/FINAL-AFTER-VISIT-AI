@@ -147,7 +147,7 @@ export function priceIt(Q, meta, opt) {
   const L = lineItems(Q, meta, opt);
   const tiers = [0, 1, 2];
   const direct = tiers.map((t) => L.reduce((s, it) => s + it.qty * it.rate[t], 0));
-  const gc = tiers.map((t, i) => direct[i] * [0.07, 0.09, 0.11][t]);
+  const gc = tiers.map((t, i) => (opt.gc === false ? 0 : direct[i] * [0.07, 0.09, 0.11][t])); // general conditions can be switched off to see the cost of the work alone
   const sub = tiers.map((t, i) => direct[i] + gc[i]);
   const soft = tiers.map((t, i) => (opt.soft ? sub[i] * [0.04, 0.05, 0.07][t] : 0));
   const fee = tiers.map((t, i) => (sub[i] + soft[i]) * (opt.fee / 100));

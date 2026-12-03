@@ -151,7 +151,7 @@ function setQuality(q) {
 }
 
 /* ───────── state ───────── */
-const S = { stage: 9, chips: {}, xray: 0, cut: null, dark: false, labels: false, tier: 1, built: null, opt: { fee: 15, cont: 7, esc: 0, site: true, pool: true, soft: false }, lift: 0, room: null };
+const S = { stage: 9, chips: {}, xray: 0, cut: null, dark: false, labels: false, tier: 1, built: null, opt: { fee: 0, cont: 7, esc: 0, site: true, pool: true, soft: false, gc: true }, lift: 0, room: null };
 let lastR = null; // last priced estimate
 let H = null; // build result
 let needsRender = true;
@@ -567,12 +567,12 @@ function renderEstimate() {
   const direct = R.direct[t];
   $("#estKpis").innerHTML = [
     ["$/SF living (9,250)", `$${Math.round(total / R.living)}`], ["$/SF under roof (12,870)", `$${Math.round(total / R.underRoof)}`],
-    ["Direct cost", money(direct)], ["GC + fee + contingency", money(R.gc[t] + R.fee[t] + R.cont[t] + R.soft[t] + R.esc[t])],
+    ["Direct cost", money(direct)], [S.opt.fee ? "GC + fee + contingency" : "General conditions + contingency", money(R.gc[t] + R.fee[t] + R.cont[t] + R.soft[t] + R.esc[t])],
   ].map(([k, v]) => `<div><span>${esc(k)}</span><b>${v}</b></div>`).join("");
   // divisions
   const maxV = Math.max(...R.divs.map((d) => d.v[t]));
   const open = new Set($$(".dv.open").map((d) => d.dataset.div));
-  const extra = [["General conditions (7/9/11%)", R.gc[t]], ...(S.opt.soft ? [["Architect & interior design fees", R.soft[t]]] : []), [`Builder fee ${S.opt.fee}%`, R.fee[t]], [`Contingency ${S.opt.cont}%`, R.cont[t]], ...(S.opt.esc ? [[`Escalation ${S.opt.esc}%`, R.esc[t]]] : [])];
+  const extra = [...(S.opt.gc !== false ? [["General conditions (7/9/11%)", R.gc[t]]] : []), ...(S.opt.soft ? [["Architect & interior design fees", R.soft[t]]] : []), [`Builder fee ${S.opt.fee}%`, R.fee[t]], [`Contingency ${S.opt.cont}%`, R.cont[t]], ...(S.opt.esc ? [[`Escalation ${S.opt.esc}%`, R.esc[t]]] : [])];
   $("#divs").innerHTML = R.divs.map((d) => {
     return `<div class="dv ${open.has(d.div) ? "open" : ""}" data-div="${esc(d.div)}"><button type="button"><span class="nm">${esc(d.div)}</span><span class="eye" data-eye="${esc(d.div)}" role="button" tabindex="0" title="Show in 3D">👁</span><span class="v">${money(d.v[t])}</span></button><div class="bar" style="width:${(d.v[t] / maxV) * 100}%"></div>
      <div class="its">${d.items.map((it) => `<div class="it click" data-key="${esc(it.key)}" data-name="${esc(it.name)}" title="Show in 3D"><span class="n">${esc(it.name)}${it.est ? '<span class="tag">ALLOWANCE</span>' : ""}</span><b class="mono">${money(it.qty * it.rate[t])}</b><span class="q">${it.qty.toLocaleString()} ${esc(it.unit)} × $${it.rate[t].toLocaleString()}${it.note ? " · " + esc(it.note) : ""}</span></div>`).join("")}</div></div>`;
@@ -596,6 +596,10 @@ function wireEstimate() {
   $("#optSite").addEventListener("change", (e) => { S.opt.site = e.target.checked; renderEstimate(); });
   $("#optPool").addEventListener("change", (e) => { S.opt.pool = e.target.checked; renderEstimate(); });
   $("#optSoft").addEventListener("change", (e) => { S.opt.soft = e.target.checked; renderEstimate(); });
+  $("#optGc").addEventListener("change", (e) => { S.opt.gc = e.target.checked; renderEstimate(); });
+  const syncOpt = () => { $("#fee").value = S.opt.fee; $("#cont").value = S.opt.cont; $("#esc").value = S.opt.esc; $("#optGc").checked = S.opt.gc; $("#optSoft").checked = S.opt.soft; $("#optWorkOnly").setAttribute("aria-pressed", String(!S.opt.fee && !S.opt.cont && !S.opt.esc && !S.opt.gc && !S.opt.soft)); };
+  $("#optWorkOnly").addEventListener("click", () => { Object.assign(S.opt, { fee: 0, cont: 0, esc: 0, gc: false, soft: false }); syncOpt(); renderEstimate(); });
+  $("#optFull").addEventListener("click", () => { Object.assign(S.opt, { fee: 15, cont: 7, esc: 0, gc: true }); syncOpt(); renderEstimate(); });
   $("#csvBtn").addEventListener("click", exportCSV);
   try { localStorage.removeItem("furney.bids"); localStorage.removeItem("furney.actual"); } catch {} // old bid-compare data
 }
@@ -1254,7 +1258,7 @@ async function openWorkspace(tabId) {
       applyOpt: (o, tier) => {
         Object.assign(S.opt, o); S.tier = tier;
         $("#fee").value = S.opt.fee; $("#cont").value = S.opt.cont; $("#esc").value = S.opt.esc;
-        $("#optSite").checked = S.opt.site; $("#optPool").checked = S.opt.pool; $("#optSoft").checked = S.opt.soft;
+        $("#optSite").checked = S.opt.site; $("#optPool").checked = S.opt.pool; $("#optSoft").checked = S.opt.soft; $("#optGc").checked = S.opt.gc !== false;
         $$("#tierSeg button").forEach((x) => x.setAttribute("aria-pressed", String(+x.dataset.tier === tier)));
         renderEstimate(); saveHash();
       },

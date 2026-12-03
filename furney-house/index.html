@@ -180,7 +180,7 @@
         <button type="button" data-tier="2">High</button>
       </div>
       <div class="opts">
-        <label class="field sm"><span>Builder fee %</span><input id="fee" type="number" min="0" max="40" step="0.5" value="15"></label>
+        <label class="field sm"><span>Builder fee %</span><input id="fee" type="number" min="0" max="40" step="0.5" value="0"></label>
         <label class="field sm"><span>Contingency %</span><input id="cont" type="number" min="0" max="30" step="0.5" value="7"></label>
         <label class="field sm"><span>Escalation %</span><input id="esc" type="number" min="0" max="30" step="0.5" value="0"></label>
       </div>
@@ -188,6 +188,9 @@
         <label><input type="checkbox" id="optSite" checked> Site, drive &amp; landscape</label>
         <label><input type="checkbox" id="optPool" checked> Pool, spa &amp; outdoor kitchen</label>
         <label><input type="checkbox" id="optSoft"> Architect &amp; interior design fees (if not already paid)</label>
+        <label><input type="checkbox" id="optGc" checked> General conditions (supervision, insurance, temporary facilities, cleanup)</label>
+        <div class="row-btns est-quick"><button type="button" class="chip sm" id="optWorkOnly" aria-pressed="false" title="Fee, contingency, escalation and general conditions set to zero">Cost of the work only</button><button type="button" class="chip sm" id="optFull" title="Adds a 15% builder fee">With 15% builder fee</button></div>
+        <p class="muted small">Line items are installed prices: material plus the trade labor to put it in.</p>
       </div>
     </section>
     <section class="sec">
