@@ -593,6 +593,8 @@ fx('lav',1,41.6,28.0,'Bath 6 lav'); fx('wc',1,45.1,28.2,'Bath 6 toilet'); fx('sh
 fx('wh',1,-46.2,36.4,'Tankless water heater (gas)'); fx('ws',1,-38.1,40.8,'Water softener')
 fx('pool',1,-70.5,-42.0,'Pool equipment',outdoor=True)
 fx('hb',1,-69.5,0,'Hose bib',outdoor=True); fx('hb',1,70.8,20,'Hose bib',outdoor=True); fx('hb',1,10,-22.8,'Hose bib',outdoor=True); fx('hb',1,-20,52.9,'Hose bib',outdoor=True)
+# detached garage hose bibs (sheet 7 garage plan): north by the generator pad, west, south
+fx('hb',1,-118.7,19.9,'Garage hose bib (sheet 7)',outdoor=True,garage=True); fx('hb',1,-137.4,43.7,'Garage hose bib (sheet 7)',outdoor=True,garage=True); fx('hb',1,-116.5,71.3,'Garage hose bib (sheet 7)',outdoor=True,garage=True)
 # L2
 fx('tub',2,-28.4,-10.2,'Bath 3 tub/shower'); fx('wc',2,-31.2,-8.5,'Bath 3 toilet'); fx('lav',2,-35.3,-7.9,'Bath 3 lav')
 fx('tub',2,-21.4,-4.4,'Bath 4 tub/shower'); fx('wc',2,-17.8,-6.7,'Bath 4 toilet'); fx('lav',2,-9.9,-4.4,'Bath 4 lav')

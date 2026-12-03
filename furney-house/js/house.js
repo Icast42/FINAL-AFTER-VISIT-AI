@@ -1592,7 +1592,7 @@ function buildPlumbing(model, G, M, Q, pick, roofAt, ffl2At, RT) {
   for (const f of F) {
     const FFL2 = f.lvl === 1 ? 12.5 : ffl2At(f.x, f.y);
     const base = f.lvl === 1 ? 0 : FFL2;
-    const sysList = need[f.t] || [];
+    const sysList = f.garage ? [] : need[f.t] || []; // garage bibs: own buried line below
     for (const sys of sysList) {
       const o = sys === "hot" ? 0.3 : 0;
       const zf = base + (fixZ[f.t] || 1.5);
@@ -1639,6 +1639,14 @@ function buildPlumbing(model, G, M, Q, pick, roofAt, ffl2At, RT) {
     else path("gas", [[g0[0], g0[1], 3.0], [g0[0], g0[1], -1.0], ...legs.map(([, B]) => [B[0], B[1], -1.0]), [f.x - 0.6, f.y, zf]]); // sleeved under slab / buried
   }
   path("gas", [[gm[0], gm[1], 3.0], [gm[0], gm[1], -1.5], [-112, gm[1], -1.5], [-112, 18, -1.5], [-112, 18, 0.5]]); // generator pad by garage
+  // cold water to the detached garage: buried line in the generator trench, then around the garage to its three bibs
+  { const gb = F.filter((f) => f.garage); if (gb.length) {
+    const wb = F.find((f) => f.t === "hb" && !f.garage && f.x < -60), sx = wb ? wb.x : -69.5, sy = wb ? wb.y : 0, zb = -1.8;
+    path("cold", [[sx, sy, 2.0], [sx, sy, zb], [-112.6, sy, zb], [-112.6, 17.5, zb]]);
+    for (const f of gb) {
+      const run = f.y < 30 ? [[f.x, 17.5, zb]] : f.x < -130 ? [[-139.2, 17.5, zb], [-139.2, f.y, zb], [f.x - 0.3, f.y, zb]] : [[-112.6, f.y + 1.2, zb], [f.x, f.y + 1.2, zb]];
+      path("cold", [[-112.6, 17.5, zb], ...run, [f.x, f.y, -0.5 + 1.5]]);
+    } } }
   const meter = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.4, 0.8), M.gas); meter.position.set(gm[0] - 0.6, 3.0, gm[1]); G.plumbing.add(pick(meter, "Gas meter (location assumed) → range, 3 fireplaces, grill, tankless WH, pool heater, generator"));
   // instanced cylinders per system
   const up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3(), pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), m4 = new THREE.Matrix4();
