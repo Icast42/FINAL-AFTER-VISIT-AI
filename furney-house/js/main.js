@@ -791,7 +791,7 @@ function loadHash() {
   return true;
 }
 /* visual QC: every image is checked before it is delivered; a failing frame is rejected with the reasons */
-const qcRay = new THREE.Raycaster();
+const qcRay = new THREE.Raycaster(); qcRay.camera = camera;
 function visualQC() {
   render();
   const issues = [], c = document.createElement("canvas"); c.width = 96; c.height = 60;
@@ -805,7 +805,7 @@ function visualQC() {
   if (dark / n > 0.5 && !(skyAlt < -4)) issues.push("More than half the frame is black");
   // camera clearance: a real photographer never stands inside a wall
   if (H) {
-    const objs = H.picks.filter((o) => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return o.material && !(o.material.opacity < 0.5); });
+    const objs = H.picks.filter((o) => { if (!o.isMesh) return false; for (let x = o; x; x = x.parent) if (!x.visible) return false; return o.material && !(o.material.opacity < 0.5); });
     const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
     qcRay.set(camera.position, fwd); qcRay.near = 0; qcRay.far = 50;
     const h0 = qcRay.intersectObjects(objs, false)[0];
