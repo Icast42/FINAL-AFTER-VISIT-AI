@@ -934,7 +934,7 @@ export function buildHouse(model, opts = {}) {
     // garage slab
     const gs = new Buf();
     gs.quad(P(GB[0], GB[1], gz), P(GB[2], GB[1], gz), P(GB[2], GB[3], gz), P(GB[0], GB[3], gz), [GB[0], GB[1]], [GB[2], GB[1]], [GB[2], GB[3]], [GB[0], GB[3]], V3(0, 1, 0));
-    addMesh(G.foundation, gs.geo(), M.slab, "Detached 4-car garage slab · 1,148 SF (sheet 2)");
+    addMesh(G.foundation, gs.geo(), M.slab, "Garage slab-on-grade · 1,148 SF");
     const ge = new Buf(); ge.quad(P(GB[0] + 0.5, GB[1] + 0.5, gz + 0.02), P(GB[2] - 0.5, GB[1] + 0.5, gz + 0.02), P(GB[2] - 0.5, GB[3] - 0.5, gz + 0.02), P(GB[0] + 0.5, GB[3] - 0.5, gz + 0.02), [0, 0], [1, 0], [1, 1], [0, 1], V3(0, 1, 0));
     addMesh(G.interior, ge.geo(), M.epoxy, "Garage · epoxy floor · 10'-0\" clg");
     const gc = new Buf(), cz = Math.min(GT, gz + 10.0) - 0.05; // 10'-0" flat gypsum ceiling at the plate (sheets 4, 7)
@@ -1303,25 +1303,20 @@ export function buildHouse(model, opts = {}) {
   /* ---- foundation ---- */
   const slabPolys = (model.site.slab || []).filter((p) => polyArea(p) > 100);
   {
-    const sb = new Buf(), side = new Buf(), edge = new Buf();
+    const side = new Buf();
     const shape = (poly) => { const s = new THREE.Shape(); poly.forEach(([x, y], i) => (i ? s.lineTo(x, y) : s.moveTo(x, y))); return s; };
     for (const poly of slabPolys) {
       const g = new THREE.ShapeGeometry(shape(poly)); g.rotateX(Math.PI / 2); // (x, y) → (x, 0, y)
-      const pos = g.attributes.position; for (let i = 0; i < pos.count; i++) pos.setY(i, -0.02);
+      const pos = g.attributes.position; for (let i = 0; i < pos.count; i++) pos.setY(i, 0.0);
       g.computeVertexNormals();
       const nrm = g.attributes.normal; for (let i = 0; i < nrm.count; i++) nrm.setXYZ(i, 0, 1, 0);
       const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i), pos.getZ(i));
       // flip winding so it faces up
       const idx = g.index; if (idx) for (let i = 0; i < idx.count; i += 3) { const a = idx.getX(i + 1); idx.setX(i + 1, idx.getX(i + 2)); idx.setX(i + 2, a); }
-      const m = addMesh(G.foundation, g, M.slab, "Slab-on-grade · post-tensioned (structural by others, sheet 10)"); if (m) m.castShadow = false;
-      // perimeter grade beams
-      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-        const [x0, y0] = poly[j], [x1, y1] = poly[i], L = Math.hypot(x1 - x0, y1 - y0); if (L < 0.3) continue;
-        const u = [(x1 - x0) / L, (y1 - y0) / L];
-        boxFaces(side, side, side, side, (x0 + x1) / 2, (y0 + y1) / 2, u, L, 1.0, -2.5, -0.38, null);
-        const no = [u[1], -u[0]]; edge.quad(P(x0, y0, -0.4), P(x1, y1, -0.4), P(x1, y1, -0.02), P(x0, y0, -0.02), [0, 0], [L, 0], [L, 0.4], [0, 0.4], null);
-        void no; Q.beamLF += L;
-      }
+      const m = addMesh(G.foundation, g, M.slab, "Post-tensioned slab-on-grade");
+      if (m) m.castShadow = false; // top at 0'-0" (L1 slab top): the patio finish (same plane, polygon-offset back) never fights it
+      // perimeter grade beams: built with the site (below), where they follow the finished grade down as a stem wall
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const L = Math.hypot(poly[i][0] - poly[j][0], poly[i][1] - poly[j][1]); if (L >= 0.3) Q.beamLF += L; }
       Q.slabSF += polyArea(poly);
     }
     // interior beams on a ~15' grid + PT tendons @ 4'
@@ -1332,8 +1327,7 @@ export function buildHouse(model, opts = {}) {
     for (let y = minY + 15; y < maxY; y += 15) for (const [a, b] of scanY(slabPolys, y)) { boxFaces(side, side, side, side, (a + b) / 2, y, [1, 0], b - a, 1.0, -2.2, -0.38, null); Q.beamLF += b - a; }
     for (let x = minX + 2; x < maxX; x += 4) for (const [a, b] of scanX(slabPolys, x)) { tendons.push(x, -0.2, a, x, -0.2, b); Q.tendonLF += b - a; }
     for (let y = minY + 2; y < maxY; y += 4) for (const [a, b] of scanY(slabPolys, y)) { tendons.push(a, -0.2, y, b, -0.2, y); Q.tendonLF += b - a; }
-    addMesh(G.foundation, side.geo(), M.beamConc, "Grade beams · 12\" × 30\" perimeter, 12\" interior (by structural engineer)");
-    { const eg = edge.geo(); if (eg) { const em = new THREE.Mesh(eg, M.slab.clone()); em.material.side = THREE.DoubleSide; G.foundation.add(pick(em, "Slab edge")); } }
+    addMesh(G.foundation, side.geo(), M.beamConc, "Interior grade beams · 12\" wide");
     const tg = new THREE.BufferGeometry(); tg.setAttribute("position", new THREE.Float32BufferAttribute(tendons, 3));
     const tl = new THREE.LineSegments(tg, new THREE.LineBasicMaterial({ color: 0xff8a3d, transparent: true, opacity: 0.85 }));
     G.foundation.add(tl); G.foundation.userData.tendons = tl;
@@ -1345,13 +1339,7 @@ export function buildHouse(model, opts = {}) {
       const A = poly[a], Bp = poly[b], C = poly[c];
       pc.tri(P(A[0], A[1], 0.0), P(Bp[0], Bp[1], 0.0), P(C[0], C[1], 0.0), A, Bp, C, V3(0, 1, 0));
     }
-    for (const poly of slabPolys) {
-      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-        const [x0, y0] = poly[j], [x1, y1] = poly[i], L = Math.hypot(x1 - x0, y1 - y0); if (L < 0.3) continue;
-        // exposed slab edge (the landscape grade meets it below)
-        pc.quad(P(x0, y0, -1.2), P(x1, y1, -1.2), P(x1, y1, 0.0), P(x0, y0, 0.0), [0, -1.2], [L, -1.2], [L, 0], [0, 0], null);
-      }
-    }
+    // (the exposed slab edge / stone skirt down to grade is built with the site, below)
     for (const poly of slabPolys) { const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]); for (let x = Math.min(...xs) + 0.5; x < Math.max(...xs); x += 1) for (let y = Math.min(...ys) + 0.5; y < Math.max(...ys); y += 1) if (inPoly(x, y, poly) && !roomAt(x, y, 1)) patioSF++; }
     const pm = addMesh(G.exterior, pc.geo(), M.conc, "Covered patio / entry patio / carport · CONC. at finished floor (sheet 3)", { cast: false });
     if (pm) { pm.material = M.conc.clone(); pm.material.polygonOffset = true; pm.material.polygonOffsetFactor = 2; pm.material.polygonOffsetUnits = 2; pm.material.side = THREE.DoubleSide; pm.receiveShadow = true; }
@@ -1752,7 +1740,7 @@ export function buildHouse(model, opts = {}) {
   const segDist = (px, py, [a, b]) => { const vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy; let t = L2 ? ((px - a[0]) * vx + (py - a[1]) * vy) / L2 : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(px - a[0] - vx * t, py - a[1] - vy * t); };
   const wallEdge = (x, y) => WB.some((sg) => segDist(x, y, sg) < 3.5) || EL.some((e) => (e.k === "TOW" || e.k === "BOW") && Math.hypot(e.x - x, e.y - y) < 10);
   const pads = [
-    ...slabPolys.map((p) => ({ poly: p, z: () => -0.15, wall: "stone" })),
+    ...slabPolys.map((p) => ({ poly: p, z: () => -0.15, wall: "stone", slab: true })),
     { poly: model.site.deck, z: () => (model.site.pool.deck ?? -0.15), wall: "stone" },
     { poly: [[GBx[0] - 0.6, GBx[1] - 0.6], [GBx[2] + 0.6, GBx[1] - 0.6], [GBx[2] + 0.6, GBx[3] + 0.6], [GBx[0] - 0.6, GBx[3] + 0.6]], z: () => -0.05, wall: "conc" },
     ...(LS ? [] : model.site.drive.map((p) => ({ poly: p, z: driveZ, wall: "conc" }))),
@@ -1914,6 +1902,74 @@ export function buildHouse(model, opts = {}) {
     // spillover: a sheet of water from the spa rim into the pool along the shared (north) wall
     sw.quad(P(ix0 + 1, sy0 - 0.06, WL - 0.1), P(ix1 - 1, sy0 - 0.06, WL - 0.1), P(ix1 - 1, sy0 - 0.06, DECK - 0.45), P(ix0 + 1, sy0 - 0.06, DECK - 0.45), [0, 0], [1, 0], [1, 1], [0, 1], V3(0, 0, -1));
     const spw = addMesh(G.landscape, sw.geo(), M.water, `Spa · ≈${Math.round((ix1 - ix0) * (iy1 - iy0))} SF water, raised 1'-7" above the deck, spills into the pool (Strata L0.0 / L5.2)`, { cast: false }); if (spw) spw.renderOrder = 4;
+    // ---- slab-on-grade perimeter (house + porches/patios, detached garage) ----
+    // The perimeter grade beam is 12" wide and runs down to at least 1'-0" below the lowest finished grade beside it at
+    // every point (sampled every foot), so where the lot falls away it becomes a stem wall. It is a closed solid with the
+    // slab (top, underside), so the fill under the slab is never seen. Finished stages face it (flush with the wall
+    // cladding above, or ¾" proud of the bare slab edge at porches / patios):
+    // stone under stone walls and where the grade falls away > 8" (as the retaining logic below), else the exposed
+    // concrete slab edge. Retaining / curb faces below also run ≥ 1' into the lowest grade beside them (footA).
+    const finC = new Map(), finZ = (x, y) => { // lowest finished surface at a point (terrain mesh or landscape surface), on a 3" lattice
+      const i = Math.round(x * 4), j = Math.round(y * 4), k = i * 65536 + j; let z = finC.get(k);
+      if (z === undefined) { const qx = i / 4, qy = j / 4; z = Math.min(ground(qx, qy) - 0.04, lctx.surfZ(qx, qy) - 0.05); finC.set(k, z); }
+      return z; };
+    const lowNear = (x, y, o) => { let g = finZ(x, y); for (const d of [0.1, 0.4, 0.8, 1.5, 2.5, 4]) for (const t of [-0.5, 0, 0.5]) g = Math.min(g, finZ(x + o[0] * d - o[1] * t, y + o[1] * d + o[0] * t)); return g; }; // also ½' either way along the edge
+    const footA = (p, o, g) => Math.min(g - 0.3, lowNear(p[0], p[1], o) - 1.0); // bottom of a retaining / curb face (≥ 1' into grade)
+    const visZ = (x, y) => { const nb = pads.find((q) => !q.slab && q.z && ringsIn(q.rings, x, y)); return nb ? nb.z(x, y) : ground(x, y); }; // the grade you see
+    {
+      const stem = new Buf(), skS = new Buf(), skC = new Buf(), under = new Buf();
+      const BW = 1.0, SKO = 0.06;
+      // under a clad wall the facing runs flush with the cladding above (stone veneer continues down to grade)
+      const extW = [...model.walls.filter((w) => w.ext && w.lvl === 1), ...model.garage.walls.map((w) => ({ ...w, mat: "stone" }))];
+      const venAt = (x, y, o) => { for (const w of extW) if (inPoly(x - o[0] * 0.12, y - o[1] * 0.12, w.poly)) return w.mat === "siding" ? VEN_SIDING : VEN_STONE; return SKO; };
+      const ring = (poly, top, soffit, inside) => {
+        const N = poly.length, E = [];
+        for (let i = 0; i < N; i++) { // edges i → i+1 with their outward normal
+          const a = poly[i], b = poly[(i + 1) % N], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1e-4) continue;
+          const u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], k = Math.min(0.2, L / 3);
+          const o = inside(m[0] - u[1] * k, m[1] + u[0] * k) ? [u[1], -u[0]] : [-u[1], u[0]];
+          E.push({ a, b, L, u, o });
+        }
+        const M2 = E.length;
+        for (let e = 0; e < M2; e++) { // each vertex: mitred skirt offset and a bottom low enough for both edges that meet there
+          const p = E[(e + M2 - 1) % M2], q = E[e], d = 1 + p.o[0] * q.o[0] + p.o[1] * q.o[1];
+          const mo = d > 0.3 ? [(p.o[0] + q.o[0]) / d, (p.o[1] + q.o[1]) / d] : [q.o[0], q.o[1]];
+          q.mA = mo; q.zA = Math.min(lowNear(q.a[0], q.a[1], p.o), lowNear(q.a[0], q.a[1], q.o), lowNear(q.a[0], q.a[1], [mo[0] / Math.hypot(...mo), mo[1] / Math.hypot(...mo)]));
+          p.mB = mo; p.zB = q.zA; q.vA = p.vB = Math.max(venAt(q.a[0], q.a[1], p.o), venAt(q.a[0], q.a[1], q.o));
+        }
+        for (const ed of E) {
+          const { a, L, u, o } = ed, n = Math.max(1, Math.ceil(L)), pts = [];
+          for (let k = 0; k <= n; k++) {
+            const t = (k / n) * L, x = a[0] + u[0] * t, y = a[1] + u[1] * t;
+            const g = k === 0 ? ed.zA : k === n ? ed.zB : lowNear(x, y, o), off = k === 0 ? ed.mA : k === n ? ed.mB : o, v = k === 0 ? ed.vA : k === n ? ed.vB : venAt(x, y, o);
+            pts.push({ x, y, s: x * u[0] + y * u[1], zb: Math.min(top - 2.5, g - 1.1), v, sx: x + off[0] * v, sy: y + off[1] * v, drop: -0.15 - visZ(x + o[0] * 1.2, y + o[1] * 1.2) });
+          }
+          const ns = pts.filter((q) => q.v === VEN_STONE).length, drop = pts.reduce((t, q) => t + q.drop, 0) / pts.length;
+          const sk = ns * 2 > pts.length || drop > 0.7 ? skS : skC, zt = top; // one facing per edge: stone under stone walls and where the lot falls away (> 8"), else the exposed slab edge
+          for (let k = 0; k < n; k++) {
+            const A = pts[k], Bq = pts[k + 1], ai = [A.x - o[0] * BW, A.y - o[1] * BW], bi = [Bq.x - o[0] * BW, Bq.y - o[1] * BW], on = V3(o[0], 0, o[1]);
+            stem.quad(P(A.x, A.y, A.zb), P(Bq.x, Bq.y, Bq.zb), P(Bq.x, Bq.y, top), P(A.x, A.y, top), [A.s, A.zb], [Bq.s, Bq.zb], [Bq.s, top], [A.s, top], on); // outer face, flush with the slab edge
+            stem.quad(P(...ai, A.zb), P(...bi, Bq.zb), P(...bi, soffit), P(...ai, soffit), [A.s, A.zb], [Bq.s, Bq.zb], [Bq.s, soffit], [A.s, soffit], V3(-o[0], 0, -o[1])); // inner face
+            stem.quad(P(A.x, A.y, A.zb), P(Bq.x, Bq.y, Bq.zb), P(...bi, Bq.zb), P(...ai, A.zb), [A.x, A.y], [Bq.x, Bq.y], [bi[0], bi[1]], [ai[0], ai[1]], V3(0, -1, 0)); // footing
+            sk.quad(P(A.sx, A.sy, A.zb + 0.3), P(Bq.sx, Bq.sy, Bq.zb + 0.3), P(Bq.sx, Bq.sy, zt), P(A.sx, A.sy, zt), [A.s, A.zb], [Bq.s, Bq.zb], [Bq.s, zt], [A.s, zt], on);
+            sk.quad(P(A.x, A.y, zt), P(Bq.x, Bq.y, zt), P(Bq.sx, Bq.sy, zt), P(A.sx, A.sy, zt), [A.x, A.y], [Bq.x, Bq.y], [Bq.sx, Bq.sy], [A.sx, A.sy], V3(0, 1, 0));
+          }
+        }
+      };
+      for (const poly of slabPolys) {
+        ring(poly, 0.0, -0.38, (x, y) => inPoly(x, y, poly));
+        for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(poly.map(([x, y]) => new THREE.Vector2(x, y)), [])) // slab soffit: closes the solid
+          under.tri(P(poly[a][0], poly[a][1], -0.38), P(poly[b][0], poly[b][1], -0.38), P(poly[c][0], poly[c][1], -0.38), poly[a], poly[b], poly[c], V3(0, -1, 0));
+      }
+      { const GBr = [[GBx[0], GBx[1]], [GBx[2], GBx[1]], [GBx[2], GBx[3]], [GBx[0], GBx[3]]];
+        ring(GBr, 0.0, -0.33, (x, y) => inPoly(x, y, GBr));
+        under.quad(P(GBx[0], GBx[1], -0.33), P(GBx[2], GBx[1], -0.33), P(GBx[2], GBx[3], -0.33), P(GBx[0], GBx[3], -0.33), [GBx[0], GBx[1]], [GBx[2], GBx[1]], [GBx[2], GBx[3]], [GBx[0], GBx[3]], V3(0, -1, 0)); }
+      addMesh(G.foundation, stem.geo(), M.beamConc, "Perimeter grade beam / stem wall");
+      addMesh(G.foundation, under.geo(), M.beamConc, "Slab underside on compacted fill", { cast: false });
+      const sm = addMesh(G.exterior, skS.geo(), M.stone, "Stone-faced foundation");
+      const cm = addMesh(G.exterior, skC.geo(), M.slab, "Exposed slab edge");
+      for (const m of [sm, cm]) if (m) { m.material = m.material.clone(); m.material.side = THREE.DoubleSide; }
+    }
     // stone foundation (house, pool terrace) and concrete retaining walls (garage pad, built-up motor court) down to grade
     const pl2 = new Buf(), rw = new Buf(), bw = new Buf();
     const blk = new Buf(), dkw = new Buf(), bedw = new Buf(), bSegs = [];
@@ -1941,7 +1997,7 @@ export function buildHouse(model, opts = {}) {
           }
           if (pd.wall === "block") { // raised-bed curb: outer face down into grade, an 8" cap 3" above the mulch, inner lip
             const ti = 0.67, za2 = za + 0.25, zb2 = zb + 0.25, ia = [a[0] - o[0] * ti, a[1] - o[1] * ti], ib = [b[0] - o[0] * ti, b[1] - o[1] * ti], s0 = a[0] * ux + a[1] * uy, s1 = s0 + L / n;
-            bedw.quad(P(a[0], a[1], Math.min(ga, za) - 0.3), P(b[0], b[1], Math.min(gb, zb) - 0.3), P(b[0], b[1], zb2), P(a[0], a[1], za2), [s0, ga], [s1, gb], [s1, zb2], [s0, za2], V3(o[0], 0, o[1]));
+            bedw.quad(P(a[0], a[1], footA(a, o, Math.min(ga, za))), P(b[0], b[1], footA(b, o, Math.min(gb, zb))), P(b[0], b[1], zb2), P(a[0], a[1], za2), [s0, ga], [s1, gb], [s1, zb2], [s0, za2], V3(o[0], 0, o[1]));
             bedw.quad(P(a[0], a[1], za2), P(b[0], b[1], zb2), P(ib[0], ib[1], zb2), P(ia[0], ia[1], za2), [a[0], a[1]], [b[0], b[1]], [ib[0], ib[1]], [ia[0], ia[1]], V3(0, 1, 0));
             bedw.quad(P(ia[0], ia[1], za - 0.1), P(ib[0], ib[1], zb - 0.1), P(ib[0], ib[1], zb2), P(ia[0], ia[1], za2), [s0, za], [s1, zb], [s1, zb2], [s0, za2], V3(-o[0], 0, -o[1]));
             Q.landWallSF = (Q.landWallSF || 0) + (L / n) * Math.max(0, (za - ga + zb - gb) / 2 + 0.25);
@@ -1951,8 +2007,9 @@ export function buildHouse(model, opts = {}) {
           const buf = pd.wall === "stone" ? (inDeck ? dkw : pl2) : pd.wall === "boulder" ? bw : m[0] < -108 && m[1] > 10 && m[1] < 85 ? blk : rw, s0 = a[0] * ux + a[1] * uy, s1 = s0 + L / n; // detached-garage pad: limestone block (L5.1)
           if (pd.wall === "boulder") Q.landWallSF = (Q.landWallSF || 0) + (L / n) * Math.max(0, (za - ga + zb - gb) / 2);
           if (pd.wall === "boulder") { bSegs.push([a, b, za, zb, ga, gb, o]); continue; } // dry-stacked pancake boulders, built in landscape.js
-          buf.quad(P(a[0], a[1], Math.min(ga, za) - 0.3), P(b[0], b[1], Math.min(gb, zb) - 0.3), P(b[0], b[1], zb + 0.08), P(a[0], a[1], za + 0.08), [s0, ga], [s1, gb], [s1, zb], [s0, za], null);
           if (pd.wall === "stone") Q.plinthSF += (L / n) * Math.max(0, (za - ga + zb - gb) / 2);
+          if (pd.slab) continue; // house slab: its stem wall + stone skirt follow the grade all round (built above)
+          buf.quad(P(a[0], a[1], footA(a, o, Math.min(ga, za))), P(b[0], b[1], footA(b, o, Math.min(gb, zb))), P(b[0], b[1], zb + 0.08), P(a[0], a[1], za + 0.08), [s0, ga], [s1, gb], [s1, zb], [s0, za], null);
         }
       }
     }
