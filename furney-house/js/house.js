@@ -1111,6 +1111,25 @@ export function buildHouse(model, opts = {}) {
     const tg = new THREE.BufferGeometry(); tg.setAttribute("position", new THREE.Float32BufferAttribute(tendons, 3));
     const tl = new THREE.LineSegments(tg, new THREE.LineBasicMaterial({ color: 0xff8a3d, transparent: true, opacity: 0.85 }));
     G.foundation.add(tl); G.foundation.userData.tendons = tl;
+    // covered patios, entry patio and carport are finished CONC. at floor level (sheet 3 room tags). The structural slab
+    // lives in the Foundation layer (off in the finished view), so the open parts of the slab get a visible concrete
+    // finish here — otherwise you see down to grade 9–15 ft below. Inside rooms this sits under the finish floors.
+    const pc = new Buf(); let patioSF = 0;
+    for (const poly of slabPolys) for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(poly.map(([x, y]) => new THREE.Vector2(x, y)), [])) {
+      const A = poly[a], Bp = poly[b], C = poly[c];
+      pc.tri(P(A[0], A[1], 0.0), P(Bp[0], Bp[1], 0.0), P(C[0], C[1], 0.0), A, Bp, C, V3(0, 1, 0));
+    }
+    for (const poly of slabPolys) {
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const [x0, y0] = poly[j], [x1, y1] = poly[i], L = Math.hypot(x1 - x0, y1 - y0); if (L < 0.3) continue;
+        // exposed slab edge (the landscape grade meets it below)
+        pc.quad(P(x0, y0, -1.2), P(x1, y1, -1.2), P(x1, y1, 0.0), P(x0, y0, 0.0), [0, -1.2], [L, -1.2], [L, 0], [0, 0], null);
+      }
+    }
+    for (const poly of slabPolys) { const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]); for (let x = Math.min(...xs) + 0.5; x < Math.max(...xs); x += 1) for (let y = Math.min(...ys) + 0.5; y < Math.max(...ys); y += 1) if (inPoly(x, y, poly) && !roomAt(x, y, 1)) patioSF++; }
+    const pm = addMesh(G.exterior, pc.geo(), M.conc, "Covered patio / entry patio / carport · CONC. at finished floor (sheet 3)", { cast: false });
+    if (pm) { pm.material = M.conc.clone(); pm.material.polygonOffset = true; pm.material.polygonOffsetFactor = 2; pm.material.polygonOffsetUnits = 2; pm.material.side = THREE.DoubleSide; pm.receiveShadow = true; }
+    Q.patioConcSF = patioSF;
   }
 
   /* ---- floors (finishes) + L2 floor system + ceilings ---- */
