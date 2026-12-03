@@ -1522,11 +1522,23 @@ export function buildHouse(model, opts = {}) {
     for (let i = 0, j = wp.length - 1; i < wp.length; j = i++) { const [x0, y0] = wp[j], [x1, y1] = wp[i]; pb.quad(P(x0, y0, -6), P(x1, y1, -6), P(x1, y1, -0.6), P(x0, y0, -0.6), [0, 0], [1, 0], [1, 1], [0, 1], null); }
     addMesh(G.landscape, pb.geo(), M.poolTile, null, { cast: false });
     const [sx0, sy0, sx1, sy1] = pl.spa.outer, [ix0, iy0, ix1, iy1] = pl.spa.inner;
-    const spa = new Buf();
-    boxFaces(spa, spa, spa, spa, (sx0 + sx1) / 2, (sy0 + sy1) / 2, [1, 0], sx1 - sx0, sy1 - sy0, -0.6, 1.6, null);
-    addMesh(G.landscape, spa.geo(), M.stone, "Raised spa · stone veneer");
-    const sw = new Buf(); sw.quad(P(ix0, iy0, 1.4), P(ix1, iy0, 1.4), P(ix1, iy1, 1.4), P(ix0, iy1, 1.4), [ix0, iy0], [ix1, iy0], [ix1, iy1], [ix0, iy1], V3(0, 1, 0));
-    const spw = addMesh(G.landscape, sw.geo(), M.water, "Spa"); if (spw) spw.renderOrder = 4;
+    // raised spa (sheet 3): a hollow stone shell with coping, a tiled basin, a perimeter bench and water near the rim
+    const spa = new Buf(), cop = new Buf(), basin = new Buf(), RIM = 1.6, WL = 1.25, FLOOR = -2.4, BENCH = -0.6;
+    const wallBox = (x0, y0, x1, y1) => boxFaces(spa, spa, spa, spa, (x0 + x1) / 2, (y0 + y1) / 2, [1, 0], x1 - x0, y1 - y0, -0.6, RIM - 0.17, null);
+    wallBox(sx0, sy0, sx1, iy0); wallBox(sx0, iy1, sx1, sy1); wallBox(sx0, iy0, ix0, iy1); wallBox(ix1, iy0, sx1, iy1);
+    addMesh(G.landscape, spa.geo(), M.stone, "Raised spa · stone veneer shell (sheet 3)");
+    const ov = 0.12; // coping overhangs the stone by 1½"
+    const copBox = (x0, y0, x1, y1) => boxFaces(cop, cop, cop, cop, (x0 + x1) / 2, (y0 + y1) / 2, [1, 0], x1 - x0, y1 - y0, RIM - 0.17, RIM, null);
+    copBox(sx0 - ov, sy0 - ov, sx1 + ov, iy0); copBox(sx0 - ov, iy1, sx1 + ov, sy1 + ov); copBox(sx0 - ov, iy0, ix0, iy1); copBox(ix1, iy0, sx1 + ov, iy1);
+    addMesh(G.landscape, cop.geo(), M.counter, "Spa coping · natural stone");
+    // basin: tiled inner walls and floor, a 1'-6" bench step around the inside
+    const B4 = [[ix0, iy0], [ix1, iy0], [ix1, iy1], [ix0, iy1]];
+    for (let i = 0, j = 3; i < 4; j = i++) { const [x0, y0] = B4[j], [x1, y1] = B4[i]; basin.quad(P(x0, y0, FLOOR), P(x1, y1, FLOOR), P(x1, y1, RIM - 0.17), P(x0, y0, RIM - 0.17), [0, 0], [1, 0], [1, 1], [0, 1], null); }
+    basin.quad(P(ix0, iy0, FLOOR), P(ix1, iy0, FLOOR), P(ix1, iy1, FLOOR), P(ix0, iy1, FLOOR), [0, 0], [1, 0], [1, 1], [0, 1], V3(0, 1, 0));
+    const bw2 = 1.5; for (const [x0, y0, x1, y1] of [[ix0, iy0, ix1, iy0 + bw2], [ix0, iy1 - bw2, ix1, iy1], [ix0, iy0 + bw2, ix0 + bw2, iy1 - bw2], [ix1 - bw2, iy0 + bw2, ix1, iy1 - bw2]]) boxFaces(basin, basin, basin, basin, (x0 + x1) / 2, (y0 + y1) / 2, [1, 0], x1 - x0, y1 - y0, FLOOR, BENCH, null);
+    addMesh(G.landscape, basin.geo(), M.poolTile, "Spa basin · tile, perimeter bench", { cast: false });
+    const sw = new Buf(); sw.quad(P(ix0, iy0, WL), P(ix1, iy0, WL), P(ix1, iy1, WL), P(ix0, iy1, WL), [ix0, iy0], [ix1, iy0], [ix1, iy1], [ix0, iy1], V3(0, 1, 0));
+    const spw = addMesh(G.landscape, sw.geo(), M.water, "Spa · ≈64 SF water, raised 1'-7\" above the deck (sheet 3)", { cast: false }); if (spw) spw.renderOrder = 4;
     // stone foundation (house, pool terrace) and concrete retaining walls (garage pad, built-up motor court) down to grade
     const pl2 = new Buf(), rw = new Buf(), bw = new Buf();
     for (const pd of pads) for (const poly of pd.rings) {
