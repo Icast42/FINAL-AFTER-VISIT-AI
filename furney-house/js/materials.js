@@ -33,7 +33,7 @@ const FINISHES = {
   smooth: { label: "Smooth-faced", rough: 0.6, metal: 0 },
 };
 
-export function createMaterialStudio({ H, requestRender, toast, esc, onSaved }) {
+export function createMaterialStudio({ H, requestRender, toast, esc, onSaved, onCompare }) {
   const orig = new Map(); // material → snapshot of the approved look
   const snap = (m) => { if (!orig.has(m)) orig.set(m, { color: m.color.clone(), map: m.map, rough: m.roughness, metal: m.metalness }); };
   const matsOf = (s) => s.mats.map((k) => H.M[k]).filter(Boolean);
@@ -88,7 +88,7 @@ export function createMaterialStudio({ H, requestRender, toast, esc, onSaved }) 
         <label class="field sm"><span>Photo of the real material</span><input type="file" accept="image/*" data-ms="file"></label>
         <label class="field sm"><span>Photo covers (ft)</span><input type="number" min="0.25" max="20" step="0.25" value="${a.tile || s.tile / 4}" data-ms="tile"></label></div>
       ${a.photoName ? `<div class="muted small">Using photo: ${esc(a.photoName)} · scale ${a.tile}' per photo width</div>` : ""}
-      <div class="ms-row"><button type="button" class="chip sm" data-ms="restore">Restore approved (this surface)</button><button type="button" class="chip sm" data-ms="restoreAll">Restore all</button><button type="button" class="chip sm" data-ms="save">Save as design option</button></div>
+      <div class="ms-row"><button type="button" class="chip sm" data-ms="restore">Restore approved (this surface)</button><button type="button" class="chip sm" data-ms="restoreAll">Restore all</button><button type="button" class="chip sm" data-ms="save">Save as design option</button><button type="button" class="chip sm" data-ms="compare">Before / after slider</button></div>
       ${saved.length ? `<div class="ms-l">Saved design options</div><ul class="ms-saved">${saved.slice(-8).reverse().map((o, i) => `<li><span>${esc(o.name)}</span><span class="muted small">${esc(o.at.slice(0, 16).replace("T", " "))}</span><button type="button" class="link" data-apply="${saved.length - 1 - i}">Preview</button></li>`).join("")}</ul>` : ""}
       <p class="muted small">Pricing does not change from a preview. A material change affects cost only when it is entered as a change order in the Workspace (Design Revisions &amp; Change Orders), where it is priced as an allowance until a supplier quote is entered.</p>`;
   }
@@ -102,6 +102,7 @@ export function createMaterialStudio({ H, requestRender, toast, esc, onSaved }) 
     }
     const k = b.dataset.ms;
     if (k === "close") close();
+    else if (k === "compare") { if (onCompare) onCompare(); }
     else if (k === "restore") { restore(cur); render(); }
     else if (k === "restoreAll") { restoreAll(); render(); toast("All surfaces back to the approved design"); }
     else if (k === "save") {
@@ -122,7 +123,14 @@ export function createMaterialStudio({ H, requestRender, toast, esc, onSaved }) 
   el.addEventListener("input", (e) => { if (e.target.dataset.ms === "color") { active[cur] = { ...(active[cur] || {}), color: e.target.value }; apply(cur); } });
   const onKey = (e) => { if (e.key === "Escape" && !el.hidden) close(); };
   addEventListener("keydown", onKey);
+  // draw a frame with the approved look, then put the preview back (before/after slider)
+  function withApproved(fn) {
+    const saved = [];
+    for (const [m, o] of orig) { saved.push([m, m.color.clone(), m.map, m.roughness, m.metalness]); m.color.copy(o.color); m.map = o.map; m.roughness = o.rough; m.metalness = o.metal; }
+    try { fn(); } finally { for (const [m, c, map, r, mt] of saved) { m.color.copy(c); m.map = map; m.roughness = r; m.metalness = mt; } }
+  }
+  const changed = () => Object.keys(active).length > 0;
   function open(id) { if (id) cur = id; render(); el.hidden = false; }
   function close() { el.hidden = true; }
-  return { open, close, el, restoreAll, active, SURFACES, FINISHES, options: () => store.get() };
+  return { withApproved, changed, open, close, el, restoreAll, active, SURFACES, FINISHES, options: () => store.get() };
 }

@@ -151,5 +151,36 @@ export function createExperience(ctx) {
     requestRender();
   }
 
-  return { spaces, spaceAt, lights: L, setLights, toggleRoom, applyLights, setTime, flight, FLIGHTS, stopDrone, tick, drone: D, setAlt, record, setMode, get mode() { return mode; } };
+  /* ── weather: clear · overcast · rain (wet paving and roofs read glossier) ── */
+  const W = { kind: "clear", rain: null, wet: new Map() };
+  const WET = ["conc", "drive", "paver", "tile", "metal", "stone", "slab", "boulder"].map((k) => H.M[k]).filter(Boolean);
+  function makeRain() {
+    const N = mobile ? 2500 : 7000, pos = new Float32Array(N * 6), g = new THREE.BufferGeometry();
+    for (let i = 0; i < N; i++) { const x = (Math.random() - 0.5) * 240, y = Math.random() * 120, z = (Math.random() - 0.5) * 240; pos.set([x, y, z, x + 0.08, y - 1.6, z + 0.05], i * 6); }
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    const ln = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xb9c4d0, transparent: true, opacity: 0.35, depthWrite: false }));
+    ln.frustumCulled = false; ln.name = "rain"; return ln;
+  }
+  function applyWeather() {
+    const k = W.kind, dim = k === "clear" ? 1 : k === "overcast" ? 0.28 : 0.18;
+    sun.intensity *= dim; // called right after the sun is positioned
+    if (k !== "clear") hemi.intensity = Math.max(hemi.intensity, 0.62);
+    requestRender();
+  }
+  function setWeather(kind) {
+    W.kind = kind;
+    for (const m of WET) { if (!W.wet.has(m)) W.wet.set(m, m.roughness); m.roughness = kind === "rain" ? Math.max(0.12, W.wet.get(m) * 0.35) : W.wet.get(m); m.needsUpdate = true; }
+    if (kind === "rain" && !W.rain) { W.rain = makeRain(); scene.add(W.rain); }
+    if (W.rain) W.rain.visible = kind === "rain";
+    requestRender();
+  }
+  function tickRain(dt) {
+    if (!W.rain || !W.rain.visible) return false;
+    const a = W.rain.geometry.attributes.position, arr = a.array, dy = dt * 38;
+    for (let i = 0; i < arr.length; i += 6) { arr[i + 1] -= dy; arr[i + 4] -= dy; if (arr[i + 4] < -8) { arr[i + 1] += 128; arr[i + 4] += 128; } }
+    a.needsUpdate = true; W.rain.position.set(camera.position.x, camera.position.y - 60, camera.position.z);
+    return true;
+  }
+
+  return { weather: W, setWeather, applyWeather, tickRain, spaces, spaceAt, lights: L, setLights, toggleRoom, applyLights, setTime, flight, FLIGHTS, stopDrone, tick, drone: D, setAlt, record, setMode, get mode() { return mode; } };
 }

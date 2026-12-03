@@ -91,12 +91,18 @@ const nightTex = (() => { const c = document.createElement("canvas"); c.width = 
   gr.addColorStop(0, "#03050c"); gr.addColorStop(0.55, "#0a1226"); gr.addColorStop(1, "#1c2236"); g.fillStyle = gr; g.fillRect(0, 0, 8, 256);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
 sky.visible = false; scene.add(sky);
+const overcastTex = (() => { const c = document.createElement("canvas"); c.width = 8; c.height = 256; const g = c.getContext("2d"), gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, "#8b929b"); gr.addColorStop(0.6, "#b3b8bf"); gr.addColorStop(1, "#c9ccd0"); g.fillStyle = gr; g.fillRect(0, 0, 8, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
 let skyAlt = 45;
 function skyFor(alt) {
   skyAlt = alt; if (S.dark) return;
   const phys = alt < 14 && alt > -5;
   sky.visible = phys; scene.background = phys ? null : alt <= -5 ? nightTex : skyTex;
-  scene.fog.color.set(alt <= -5 ? 0x0b1020 : alt < 6 ? 0x8d8a92 : 0xcfd9e3);
+  const wx = xp ? xp.weather.kind : "clear";
+  scene.fog.color.set(alt <= -5 ? 0x0b1020 : wx !== "clear" ? 0x9aa0a8 : alt < 6 ? 0x8d8a92 : 0xcfd9e3);
+  scene.fog.near = wx === "rain" ? 160 : wx === "overcast" ? 420 : 900; scene.fog.far = wx === "rain" ? 900 : wx === "overcast" ? 1800 : 2600;
+  if (wx !== "clear" && alt > -5) { sky.visible = false; scene.background = overcastTex; }
   if (H && H.M.glass) { H.M.glass.emissive.set(0xffc27a); H.M.glass.emissiveIntensity = alt < 2 && xp && xp.lights.on ? 0.22 : 0; }
   needsRender = true;
 }
@@ -464,11 +470,14 @@ async function loadExperience() {
     if (S.dark) $("#skyBtn").click();
     xp.setTime(b.dataset.tod, sunCtl, sliders); skyFor(sunCtl.get().altitudeDeg); syncLightsBtn();
   }));
+  $("#moments").innerHTML = MOMENTS.map((m) => `<button type="button" class="chip sm" data-moment="${m.id}">${esc(m.label)}</button>`).join("");
+  $$("[data-moment]").forEach((b) => b.addEventListener("click", () => { playMoment(b.dataset.moment); if (mobile) closePanels(); }));
+  $$("[data-wx]").forEach((b) => b.addEventListener("click", () => { $$("[data-wx]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); xp.setWeather(b.dataset.wx); $("#sunHour").dispatchEvent(new Event("input")); }));
   $("#lightsBtn").disabled = false; $("#droneBtn").disabled = false;
   let studio = null;
   $("#matBtn").disabled = false;
   $("#matBtn").addEventListener("click", async () => {
-    if (!studio) { const m = await import("./materials.js?v=15"); studio = m.createMaterialStudio({ H, esc, toast, requestRender: () => { needsRender = true; } }); window.__twin.studio = studio; }
+    if (!studio) { const m = await import("./materials.js?v=15"); studio = m.createMaterialStudio({ H, esc, toast, requestRender: () => { needsRender = true; }, onCompare: () => setCompare(!cmp.on) }); window.__twin.studio = studio; }
     studio.open();
   });
   $("#lightsBtn").addEventListener("click", () => { xp.setLights(!xp.lights.on); skyFor(skyAlt); syncLightsBtn(); });
@@ -819,7 +828,7 @@ async function loadTools() {
     const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const upd = () => {
       const month = +$("#sunMonth").value, hour = +$("#sunHour").value;
-      sunCtl.set({ month, hour }); const g = sunCtl.get(); skyFor(g.altitudeDeg);
+      sunCtl.set({ month, hour }); const g = sunCtl.get(); if (xp) xp.applyWeather(); skyFor(g.altitudeDeg);
       $("#sunMonthOut").textContent = MON[month - 1]; $("#sunOut").textContent = g.label.replace(/^\w+ \d+ · /, "");
       needsRender = true;
     };
@@ -842,10 +851,40 @@ $("#shareBtn").addEventListener("click", async () => {
 canvas.addEventListener("pointerdown", () => stopPlay());
 window.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (hl) { clearHighlight(true); badge(); } } });
 
+/* ───────── before / after: left of the divider is the approved design, right is the option being previewed ───────── */
+const cmp = { on: false, x: 0.5 };
+function setCompare(on) {
+  const st = window.__twin && window.__twin.studio;
+  if (on && !(st && st.changed())) { toast("Preview a material change first, then compare it with the approved design"); return; }
+  cmp.on = on; $("#cmpBar").hidden = !on; needsRender = true;
+  if (on) toast("Drag the divider · left: approved · right: option");
+}
+{
+  const bar = document.createElement("div"); bar.id = "cmpBar"; bar.className = "cmp-bar"; bar.hidden = true;
+  bar.innerHTML = '<span class="cmp-l">Approved</span><span class="cmp-r">Option</span><button type="button" class="cmp-h" aria-label="Drag to compare"></button><button type="button" class="chip sm cmp-x">Close compare</button>';
+  $("#stageView").appendChild(bar);
+  let drag = false;
+  const move = (e) => { if (!drag) return; const r = $("#stageView").getBoundingClientRect(); cmp.x = Math.max(0.05, Math.min(0.95, (e.clientX - r.left) / r.width)); bar.style.setProperty("--x", cmp.x); needsRender = true; };
+  bar.querySelector(".cmp-h").addEventListener("pointerdown", (e) => { drag = true; e.preventDefault(); e.stopPropagation(); });
+  addEventListener("pointermove", move); addEventListener("pointerup", () => (drag = false));
+  bar.querySelector(".cmp-x").addEventListener("click", () => setCompare(false));
+  bar.style.setProperty("--x", 0.5);
+}
+function renderCompare() {
+  const st = window.__twin.studio, w = canvas.clientWidth, h = canvas.clientHeight, xs = Math.round(w * cmp.x);
+  renderer.setScissorTest(true);
+  renderer.setScissor(0, 0, xs, h); renderer.setViewport(0, 0, w, h);
+  st.withApproved(() => renderer.render(scene, camera));
+  renderer.autoClear = false; renderer.setScissor(xs, 0, w - xs, h);
+  renderer.render(scene, camera);
+  renderer.autoClear = true; renderer.setScissorTest(false);
+}
+
 /* ───────── render: true X-ray puts the systems on top of the ghosted building ───────── */
 function render() {
   const sysOn = H && S.xray >= 40 && !hl && SYS_GROUPS.some((g) => H.G[g].visible);
   bakeSky(sun.position);
+  if (cmp.on && window.__twin.studio) { renderCompare(); return; }
   if (!sysOn) { renderer.autoClear = true; if (AO_OK && QUAL !== "design" && S.xray < 15) composer.render(); else renderer.render(scene, camera); return; }
   const vis = SYS_GROUPS.map((g) => H.G[g].visible);
   SYS_GROUPS.forEach((g) => (H.G[g].visible = false));
@@ -930,12 +969,55 @@ function loop(now) {
   tickPlay(now); tickLift(); tickWalk(now);
   const flying = xp ? xp.tick(Math.min(0.5, (now - (xp._t || now)) / 1000)) : false; if (xp) xp._t = now;
   if (flying) needsRender = true;
+  if (xp && xp.tickRain(Math.min(0.1, (now - (xp._r || now)) / 1000))) needsRender = true; if (xp) xp._r = now;
   const moved = walk.on || flying ? false : controls.update();
   if (moved || needsRender || controls.autoRotate) {
     render(); needsRender = false; frames++;
     updateLabels();
     if (measure) measure.update();
   }
+}
+
+
+/* ───────── moments: experience living in the house (eye-level poses and one guided walk) ───────── */
+// poses are plan x, y, level, yaw (0 faces the rear / pool, π/2 faces east), eye height above the floor
+const MOMENTS = [
+  { id: "island", label: "Kitchen island → great room", pose: [3.4, 8.8, 1, Math.PI / 2, -0.06, 5.6] },
+  { id: "foyer", label: "Arriving in the foyer", pose: [19.6, 36.5, 1, 0, -0.02, 5.6] },
+  { id: "bedroom", label: "Waking up · primary bedroom", pose: [44.5, 5.5, 1, 0, -0.04, 3.4] },
+  { id: "porch", label: "Seated on the back porch", pose: [20.5, -12.5, 1, 0, -0.08, 3.9] },
+  { id: "window", label: "Bedroom #3 window (2nd floor)", pose: [-29.5, -17.5, 2, 0, -0.1, 5.6] },
+  // route checked against every wall and door on the plan (garage door D02 → motor court → mud-room door D04 → kitchen)
+  { id: "garage", label: "Walk: garage → kitchen", tour: [[-120, 25.7], [-112, 25.5], [-80, 25.4], [-50.5, 25.4], [-40, 24.06], [-36.5, 23.2], [-20, 23], [-8, 23], [-7, 20], [-6.8, 14.6], [-1, 14.6], [3.4, 13.2], [3.4, 9.2]], endYaw: Math.PI / 2, dur: 26 },
+];
+function setPose([x, y, lvl, yaw, pitch, eye]) {
+  walk.lvl = lvl; walk.z = lvl === 2 ? H.FFL2 : 0; walk.eye = eye || 5.6; walk.tour = null;
+  camera.position.set(x, 0, y); walk.yaw = yaw; walk.pitch = pitch;
+  $$("[data-wl]").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.wl === lvl)));
+  setFloor(lvl === 2 ? "2" : "all"); if (lvl === 1) { S.cut = null; applyCut(); }
+  walk.where = ""; walkApply();
+}
+function playMoment(id) {
+  const m = MOMENTS.find((q) => q.id === id); if (!m || !H) return;
+  if (xp && xp.drone.on) xp.stopDrone();
+  if (!walk.on) walkStart();
+  if (m.pose) { setPose(m.pose); toast(m.label); return; }
+  const pts = m.tour.map(([x, y]) => new THREE.Vector3(x, 0, y));
+  setPose([m.tour[0][0], m.tour[0][1], 1, Math.PI / 2, -0.03, 5.6]);
+  walk.tour = { curve: new THREE.CatmullRomCurve3(pts, false, "centripetal"), t: 0, dur: m.dur, endYaw: m.endYaw, last: 0 };
+  toast(`${m.label} · drag to look around, any move key takes over`);
+}
+function tickTour(now) {
+  const T = walk.tour; if (!T) return false;
+  const dt = Math.min(0.5, (now - (T.last || now)) / 1000); T.last = now; T.t += dt;
+  const k = Math.min(1, T.t / T.dur), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+  const p = T.curve.getPointAt(e), q = T.curve.getPointAt(Math.min(1, e + 0.02));
+  camera.position.x = p.x; camera.position.z = p.z;
+  let yaw = k > 0.96 ? T.endYaw : Math.atan2(q.x - p.x, -(q.z - p.z));
+  let d = yaw - walk.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+  walk.yaw += d * Math.min(1, dt * 3); walk.bob += 0.06;
+  if (k >= 1) walk.tour = null;
+  walkApply(); return true;
 }
 
 /* ───────── walk-through (first person, wall collision, doors passable) ───────── */
@@ -955,14 +1037,14 @@ function walkBlocked(x, y) {
   }
   return false;
 }
-function walkEye() { return walk.z + 5.6 + Math.sin(walk.bob) * 0.035; }
+function walkEye() { return walk.z + (walk.eye || 5.6) + Math.sin(walk.bob) * 0.035; }
 function walkApply() {
   camera.position.y = walkEye();
   const d = new THREE.Vector3(Math.sin(walk.yaw) * Math.cos(walk.pitch), Math.sin(walk.pitch), -Math.cos(walk.yaw) * Math.cos(walk.pitch));
   camera.lookAt(camera.position.clone().add(d)); needsRender = true;
 }
 function walkTo(lvl) {
-  walk.lvl = lvl; walk.z = lvl === 2 ? H.FFL2 : 0;
+  walk.lvl = lvl; walk.z = lvl === 2 ? H.FFL2 : 0; walk.eye = 5.6; walk.tour = null;
   const r = H.model.rooms.find((q) => q.lvl === lvl && (lvl === 1 ? /Foyer/i : /Landing/i).test(q.name)) || H.model.rooms.find((q) => q.lvl === lvl && q.name);
   const xs = r.poly.map((p) => p[0]), ys = r.poly.map((p) => p[1]); let c = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
   if (!inPoly(c[0], c[1], r.poly)) c = r.poly.reduce((a, p) => [a[0] + p[0] / r.poly.length, a[1] + p[1] / r.poly.length], [0, 0]);
@@ -973,6 +1055,7 @@ function walkTo(lvl) {
 }
 function walkStart() {
   if (!H || walk.on) return;
+  walk.tour = null; walk.eye = 5.6;
   walk.saved = { pos: camera.position.clone(), tgt: controls.target.clone(), fov: camera.fov, near: camera.near, stage: S.stage, exp: renderer.toneMappingExposure };
   if (xp && xp.drone.on) xp.stopDrone();
   walk.on = true; tween = null; controls.enabled = false; controls.autoRotate = false;
@@ -996,6 +1079,9 @@ function tickWalk(now) {
   const k = walk.keys, f = (k.has("KeyW") || k.has("ArrowUp") || walk.pad === "f" ? 1 : 0) - (k.has("KeyS") || k.has("ArrowDown") || walk.pad === "b" ? 1 : 0);
   const sd = (k.has("KeyD") || walk.pad === "r" ? 1 : 0) - (k.has("KeyA") || walk.pad === "l" ? 1 : 0);
   const turn = (k.has("ArrowRight") ? 1 : 0) - (k.has("ArrowLeft") ? 1 : 0);
+  if (walk.tour && (f || sd || turn)) walk.tour = null;
+  if ((f || sd) && walk.eye !== 5.6) walk.eye = 5.6;
+  if (walk.tour) { tickTour(now); }
   if (turn) { walk.yaw += turn * 1.6 * dt; walkApply(); }
   // camera stabilization: ease velocity toward the input instead of jumping
   const spd = k.has("ShiftLeft") || k.has("ShiftRight") ? 10 : 4.6;
@@ -1022,7 +1108,7 @@ function tickWalk(now) {
   } else if (walk.lvl === 2 && floorMode !== "2") setFloor("2");
   // where am I + automatic exposure (eyes adjust between a bright terrace and an interior room)
   const sp = xp ? xp.spaceAt(px, py, walk.lvl) : null, indoor = !!(sp && !sp.outdoor);
-  const where = sp ? `${sp.name} · Level ${walk.lvl}` : sz != null ? "Stair" : `Level ${walk.lvl}`;
+  const where = sp ? `${sp.name} · Level ${walk.lvl}` : sz != null ? "Stair" : H.roomAt(px, py, walk.lvl) ? `Level ${walk.lvl}` : "Outdoors";
   if (where !== walk.where) {
     walk.where = where; $("#walkWhere").textContent = where;
     const rl = sp && xp.lights.rooms.get(sp.key); $("#walkLight").disabled = !rl;
