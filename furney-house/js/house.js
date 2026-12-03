@@ -5,12 +5,12 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
-import * as TX from "./textures.js?v=22";
-import * as LSX from "./landscape.js?v=22";
-import { finishDeviceProducts } from "./devices.js?v=22";
-import * as XP from "./extprod.js?v=22";
-import * as PR from "./products.js?v=22";
-import { makeQueries, buildCasework, buildFixtures, buildBaseboards, trimOpening, swingLeaf, slideLeaf, chooseSwing, buildDevices, buildCeilingFixtures, buildStair, buildGuards, buildClosets, hvacZone } from "./interior.js?v=22";
+import * as TX from "./textures.js?v=23";
+import * as LSX from "./landscape.js?v=23";
+import { finishDeviceProducts } from "./devices.js?v=23";
+import * as XP from "./extprod.js?v=23";
+import * as PR from "./products.js?v=23";
+import { makeQueries, buildCasework, buildFixtures, buildBaseboards, trimOpening, swingLeaf, slideLeaf, chooseSwing, buildDevices, buildCeilingFixtures, buildStair, buildGuards, buildClosets, hvacZone } from "./interior.js?v=23";
 
 /* ───────────────────────── helpers ───────────────────────── */
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);

@@ -7,9 +7,9 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { buildHouse, inPoly } from "./house.js?v=22";
-import { priceIt, money, fmt, SOURCES, cashFlow, SCHEDULE } from "./estimate.js?v=22";
-import * as TX from "./textures.js?v=22";
+import { buildHouse, inPoly } from "./house.js?v=23";
+import { priceIt, money, fmt, SOURCES, cashFlow, SCHEDULE } from "./estimate.js?v=23";
+import * as TX from "./textures.js?v=23";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -502,7 +502,7 @@ function groupOf(o) { let g = o; while (g.parent && g.parent !== H.root) g = g.p
 let xp = null;
 function syncLightsBtn() { if (xp) { $("#lightsBtn").setAttribute("aria-pressed", String(xp.lights.on)); skyFor(skyAlt); } }
 async function loadExperience() {
-  const mod = await import("./experience.js?v=22");
+  const mod = await import("./experience.js?v=23");
   xp = mod.createExperience({
     scene, camera, controls, renderer, H, sun, hemi, mobile, toast, setQuality,
     requestRender: () => { needsRender = true; },
@@ -527,7 +527,7 @@ async function loadExperience() {
   let studio = null;
   $("#matBtn").disabled = false;
   $("#matBtn").addEventListener("click", async () => {
-    if (!studio) { const m = await import("./materials.js?v=22"); studio = m.createMaterialStudio({ H, esc, toast, requestRender: () => { needsRender = true; }, onCompare: () => setCompare(!cmp.on) }); window.__twin.studio = studio; }
+    if (!studio) { const m = await import("./materials.js?v=23"); studio = m.createMaterialStudio({ H, esc, toast, requestRender: () => { needsRender = true; }, onCompare: () => setCompare(!cmp.on) }); window.__twin.studio = studio; }
     studio.open();
   });
   $("#lightsBtn").addEventListener("click", () => { xp.setLights(!xp.lights.on); skyFor(skyAlt); syncLightsBtn(); });
@@ -890,7 +890,7 @@ function toast(msg) {
 let measure = null, sunCtl = null;
 async function loadTools() {
   try {
-    const mod = await import("./measure.js?v=22");
+    const mod = await import("./measure.js?v=23");
     const shown = (o) => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
     measure = mod.createMeasure({
       camera, domElement: canvas, overlay: $("#measureLayer"),
@@ -908,7 +908,7 @@ async function loadTools() {
     });
   } catch (e) { console.warn("measure tool unavailable", e.message); }
   try {
-    const mod = await import("./sun.js?v=22");
+    const mod = await import("./sun.js?v=23");
     sunCtl = mod.createSun({ light: sun, hemi, center: [-25, 0, 0], radius: 320, requestRender: () => { needsRender = true; } });
     $("#sunTools").hidden = false;
     const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -1291,18 +1291,23 @@ function tickWalk(now) {
   if (walk.tour) { tickTour(now); }
   if (turn) { walk.yaw += turn * 1.6 * dt; walkApply(); }
   // camera stabilization: ease velocity toward the input instead of jumping
-  const spd = k.has("ShiftLeft") || k.has("ShiftRight") ? 13 : 7.2; // brisk walk; Shift jogs
+  const spd = k.has("ShiftLeft") || k.has("ShiftRight") ? 19.5 : 10.8; // brisk walk (1.5x); Shift jogs
   const fx = Math.sin(walk.yaw), fz = -Math.cos(walk.yaw);
   const tx = (fx * f - fz * sd) * spd, tz = (fz * f + fx * sd) * spd, a = 1 - Math.exp(-dt * 7);
   walk.vx += (tx - walk.vx) * a; walk.vz += (tz - walk.vz) * a;
   const moving = Math.hypot(walk.vx, walk.vz) > 0.05;
   if (moving) {
-    const dx = walk.vx * dt, dz = walk.vz * dt, x = camera.position.x, y = camera.position.z;
-    if (!walkBlocked(x + dx, y + dz)) camera.position.set(x + dx, 0, y + dz);
-    else if (!walkBlocked(x + dx, y)) { camera.position.set(x + dx, 0, y); walk.vz = 0; }
-    else if (!walkBlocked(x, y + dz)) { camera.position.set(x, 0, y + dz); walk.vx = 0; }
-    else { walk.vx = 0; walk.vz = 0; }
-    walk.bob += Math.hypot(dx, dz) * 2.4;
+    // sub-steps of at most 0.2 ft, so a fast walk on a slow frame can never hop through a wall
+    const DX = walk.vx * dt, DZ = walk.vz * dt, n = Math.min(12, Math.max(1, Math.ceil(Math.hypot(DX, DZ) / 0.2)));
+    for (let i = 0; i < n; i++) {
+      const dx = walk.vx * dt / n, dz = walk.vz * dt / n, x = camera.position.x, y = camera.position.z;
+      if (!dx && !dz) break;
+      if (!walkBlocked(x + dx, y + dz)) camera.position.set(x + dx, 0, y + dz);
+      else if (!walkBlocked(x + dx, y)) { camera.position.set(x + dx, 0, y); walk.vz = 0; }
+      else if (!walkBlocked(x, y + dz)) { camera.position.set(x, 0, y + dz); walk.vx = 0; }
+      else { walk.vx = 0; walk.vz = 0; break; }
+    }
+    walk.bob += Math.hypot(DX, DZ) * 2.4;
   } else { walk.vx = 0; walk.vz = 0; }
   // floor under the walker: stair treads, the split-level second floor (13.5' zones), patios and terraces outdoors;
   // past half way up the stair the walk switches floors
@@ -1365,7 +1370,7 @@ let ws = null;
 async function openWorkspace(tabId) {
   if (!H) return;
   if (!ws) {
-    const [mod, intelMod] = await Promise.all([import("./workspace.js?v=22"), import("./intel.js?v=22")]);
+    const [mod, intelMod] = await Promise.all([import("./workspace.js?v=23"), import("./intel.js?v=23")]);
     ws = mod.createWorkspace({
       H, priceIt, money, SOURCES, SCHEDULE, cashFlow, intel: intelMod,
       lineItems: (Q, meta, opt) => priceIt(Q, meta, opt).L,
