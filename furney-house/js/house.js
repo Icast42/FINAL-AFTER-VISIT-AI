@@ -1153,9 +1153,9 @@ export function buildHouse(model, opts = {}) {
       }
       return [lo.length >= 3 ? lo : null, hi.length >= 3 ? hi : null];
     };
-    const outsideHoles = (A, Bp, C) => { // triangle minus the hole rectangles → list of triangles
+    const outsideHoles = (A, Bp, C, rects = HOLES) => { // triangle minus the rectangles → list of triangles
       let pieces = [[A, Bp, C]];
-      for (const [x0, y0, x1, y1] of HOLES) {
+      for (const [x0, y0, x1, y1] of rects) {
         const next = [];
         for (const pc of pieces) {
           const xs = pc.map((q) => q[0]), ys = pc.map((q) => q[1]);
@@ -1172,13 +1172,25 @@ export function buildHouse(model, opts = {}) {
       const out = []; for (const pc of pieces) for (let i = 1; i < pc.length - 1; i++) if (Math.abs((pc[i][0] - pc[0][0]) * (pc[i + 1][1] - pc[0][1]) - (pc[i + 1][0] - pc[0][0]) * (pc[i][1] - pc[0][1])) > 1e-6) out.push([pc[0], pc[i], pc[i + 1]]);
       return out;
     };
+    // Ceiling heights as labelled on sheets 9–10 (audit 12/03): the field height of a room, and recessed trays / lowered
+    // bands drawn inside it ([x0, y0, x1, y1, z above the floor]).
+    const CLG_FIELD = { "Game Room + Golf Sim": 10 + 8 / 12, Den: 10 + 8 / 12, "Kid's Loft": 9.0 };
+    const CLG_ZONES = [
+      ...[[-66.1, -59.9], [-57.4, -51.1], [-48.7, -42.4], [-39.9, -34.4]].map(([a, b2]) => [a, -24.8, b2, -5.6, 11.0]), // game room: four 11'-0" T&G trays
+      [-25.4, -18.3, -11.4, -3.3, 11.0], // den: 11'-0" T&G tray inside a 10'-8" band
+      [55.0, 6.8, 63.0, 7.8, 11.0], [55.0, 14.5, 63.0, 15.5, 11.0], // primary bath: 11'-0" bands between the 11'-4" trays
+    ];
+    const zoneRects = CLG_ZONES.map((z) => z.slice(0, 4));
+    const fieldOf = (r) => (r.lvl === 1 && !r.name && inPoly(0, 23, r.poly) ? 11.0 : CLG_FIELD[r.name] ?? r.clg); // hall S of the kitchen: 11'-0" (sheet 9)
+    // ceiling height above the floor at a point (fixtures/devices mount on it)
+    ROUTE.clgAbove = (x, y, r) => { if (r.lvl === 1) for (const [x0, y0, x1, y1, zz] of CLG_ZONES) if (x > x0 && x < x1 && y > y0 && y < y1) return zz; return fieldOf(r); };
     for (const r of rooms) {
       if (polyArea(r.poly) < 4) continue;
       const rcx = r.poly.reduce((a, p) => a + p[0], 0) / r.poly.length, rcy = r.poly.reduce((a, p) => a + p[1], 0) / r.poly.length;
       const base = baseAt(r.lvl, rcx, rcy);
       const t = tri(r.poly);
       const buf = bufs[r.finish] || bufs.wood;
-      const cz = base + r.clg, cb = r.woodClg ? ceilW : ceil;
+      const cz = base + fieldOf(r), cb = r.woodClg ? ceilW : ceil;
       const czAt = (x, y) => { const rr = roofAtVis(x, y, base + 6); return rr != null ? Math.min(cz, rr - 0.62) : cz; };
       for (const [a, b, c] of t) {
         const A = r.poly[a], Bp = r.poly[b], C = r.poly[c];
@@ -1193,7 +1205,7 @@ export function buildHouse(model, opts = {}) {
             if (e[0] > 1.5 && out.length + parts.length < 4000) { const [, u1, u2, u3] = e; const mid = [(u1[0] + u2[0]) / 2, (u1[1] + u2[1]) / 2]; parts.push([u1, mid, u3], [mid, u2, u3]); continue; }
             out.push([p, q, w3]); if (!low && [p, q, w3].some((v) => czAt(v[0], v[1]) < cz - 0.01)) low = true;
           }
-          for (const [p, q, w3] of (low ? out : [[A, Bp, C]]).flatMap(([p0, q0, w0]) => (r.lvl === 1 ? outsideHoles(p0, q0, w0) : [[p0, q0, w0]]))) {
+          for (const [p, q, w3] of (low ? out : [[A, Bp, C]]).flatMap(([p0, q0, w0]) => (r.lvl === 1 ? outsideHoles(p0, q0, w0) : [[p0, q0, w0]])).flatMap(([p0, q0, w0]) => (r.lvl === 1 ? outsideHoles(p0, q0, w0, zoneRects) : [[p0, q0, w0]]))) {
             const zp = low ? czAt(p[0], p[1]) : cz, zq = low ? czAt(q[0], q[1]) : cz, zw = low ? czAt(w3[0], w3[1]) : cz;
             cb.tri(P(p[0], p[1], zp), P(q[0], q[1], zq), P(w3[0], w3[1], zw), p, q, w3, V3(0, -1, 0));
             if (r.lvl === 2 || !underL2((p[0] + q[0] + w3[0]) / 3, (p[1] + q[1] + w3[1]) / 3)) { // vented attic above: insulation lies on the ceiling
@@ -1206,6 +1218,16 @@ export function buildHouse(model, opts = {}) {
       const a = polyArea(r.poly);
       if (r.finish === "wood") Q.woodFloorSF += a; else if (r.finish === "tile") Q.tileFloorSF += a; else Q.concFloorSF += a;
       if (!r.vaulted) { Q.ceilingSF += a; if (r.woodClg) Q.woodCeilSF += a; }
+    }
+    for (const [x0, y0, x1, y1, zz] of CLG_ZONES) { // trays / bands: the panel plus the step faces down/up to the room's field
+      const r = roomAt((x0 + x1) / 2, (y0 + y1) / 2, 1); if (!r) continue;
+      const cb = r.woodClg ? ceilW : ceil, f = fieldOf(r);
+      cb.quad(P(x0, y0, zz), P(x1, y0, zz), P(x1, y1, zz), P(x0, y1, zz), [x0, y0], [x1, y0], [x1, y1], [x0, y1], V3(0, -1, 0));
+      if (Math.abs(zz - f) > 0.02) for (const [ax, ay, bx2, by, nx, ny] of [[x0, y0, x1, y0, 0, 1], [x1, y0, x1, y1, -1, 0], [x1, y1, x0, y1, 0, -1], [x0, y1, x0, y0, 1, 0]]) {
+        const lo = Math.min(zz, f), hi = Math.max(zz, f), L = Math.hypot(bx2 - ax, by - ay), sg = zz > f ? 1 : -1; // faces look into the room
+        cb.quad(P(ax, ay, lo), P(bx2, by, lo), P(bx2, by, hi), P(ax, ay, hi), [0, lo], [L, lo], [L, hi], [0, hi], V3(nx * sg, 0, ny * sg));
+        cb.quad(P(ax, ay, hi), P(bx2, by, hi), P(bx2, by, lo), P(ax, ay, lo), [0, hi], [L, hi], [L, lo], [0, lo], V3(-nx * sg, 0, -ny * sg));
+      }
     }
     { // drywall-wrapped floor edge at the open-to-below (east and north edges; the stair side gets the rail)
       const fz0 = 11.0, fz1 = FFL2 + 0.03;
@@ -1756,7 +1778,7 @@ function buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, RT) {
         if (inR([34.0, -22.3, 53.5, -11.5])) { const v = RT.vaultAt(x, y, 0); if (v != null) return v - 0.08; } // NE porch vault
         if (inR([6.4, -22.6, 34.0, -1.3]) || inR([-8.4, -21.7, 6.4, -14.3]) || inR([12.6, 38.9, 26.6, 46.0])) return 12.0 - 0.08; // Patio 2, under balcony, entry: 12'-0"
       }
-      return base + (r ? Math.min(r.clg, 14) : L.lvl === 1 ? 11 : 10) - 0.08;
+      return base + (r ? Math.min(RT.clgAbove ? RT.clgAbove(x, y, r) : r.clg, 14) : L.lvl === 1 ? 11 : 10) - 0.08;
     };
     for (const [x0, y0, x1, y1] of L.wires) { // circuits as drawn, just above the ceiling
       const z = clg((x0 + x1) / 2, (y0 + y1) / 2) + 0.25;
