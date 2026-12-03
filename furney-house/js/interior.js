@@ -66,12 +66,38 @@ function runFrame(C, Qy, c) {
   return { x, y, a, f, L, D, against: back && Math.max(...clr) - Math.min(...clr) > 0.25 };
 }
 
+// Under-cabinet LED strips (sheet 9 "ucl" symbols) are only real where an upper cabinet hangs above the counter. Each one is
+// re-hosted on the underside of the upper it sits under: one strip per upper, running its length 2½" behind the door faces.
+// Symbols with no upper above (craft room west wall, utility east/south walls, the hall bench) are dropped, so no strip is
+// left stuck to a bare wall. Runs before house.js's buildElectrical, which places the strips from these device records.
+function hostUnderCabinetLights(C, Qy) {
+  const { model, Q } = C;
+  const uppers = (model.casework || []).filter((c) => c.t === "upper" && (c.z0 ?? 4.5) < 6); // not the boxes over the refrigerators
+  let kept = 0, dropped = 0;
+  for (const E of model.electrical || []) {
+    if (!E.devices || E.garage) continue;
+    const used = new Set();
+    E.devices = E.devices.filter((d) => {
+      if (d.t !== "ucl") return true;
+      const pad = 0.45, c = uppers.find((u) => u.lvl === E.lvl && d.x >= u.r[0] - pad && d.x <= u.r[2] + pad && d.y >= u.r[1] - pad && d.y <= u.r[3] + pad);
+      if (!c || used.has(c)) { dropped++; return false; }
+      used.add(c);
+      const { x, y, a, f, L, D } = runFrame(C, Qy, c), b = c.lvl === 1 ? 0 : C.ffl2At(x, y), t = D / 2 - 0.2;
+      d.x = +(x + f[0] * t).toFixed(3); d.y = +(y + f[1] * t).toFixed(3); d.z = b + (c.z0 ?? 4.5) - 0.032; // top of the strip just under the cabinet bottom
+      d.len = +Math.max(0.5, L - 0.35).toFixed(2); d.dir = Math.abs(a[0]) >= Math.abs(a[1]) ? "h" : "v"; d.host = c.label;
+      kept++; return true;
+    });
+  }
+  Q.uclStrips = kept; Q.uclDropped = dropped;
+}
+
 export function buildCasework(C, Qy) {
   const { model, M, G, Q, addMesh } = C;
   const cab = new Buf(), fr = new Buf(), van = new Buf(), vanF = new Buf(), ctr = new Buf(), pull = new Buf(), dryB = new Buf(), stn = new Buf(), shelfB = new Buf(), splash = new Buf(), hw = new Buf();
   const appS = new Buf(), appG = new Buf();
   const frames = new Map(), mirB = new Buf(), mirF = new Buf(), porB = new Buf(), basB = new Buf();
   const R = 0.012, FT = 0.06; // reveal, front thickness (ft)
+  hostUnderCabinetLights(C, Qy);
   for (const c of model.casework || []) {
     const F = runFrame(C, Qy, c); frames.set(c, F);
     const { x, y, a, f, L, D } = F, b = c.lvl === 1 ? 0 : C.ffl2At(x, y);

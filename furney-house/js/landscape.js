@@ -58,6 +58,31 @@ function meadowTex() { // Lady Bird Legacy wildflower + native grass mix: straw/
   for (let i = 0; i < 700; i++) { x.fillStyle = fl[Math.floor(rnd() * fl.length)]; x.beginPath(); x.arc(rnd() * W, rnd() * W, 1 + rnd() * 1.6, 0, 7); x.fill(); }
   return finish(c, [10, 10]);
 }
+// pool / spa interior: 2" glass mosaic, blended aqua tones with light grout (4' repeat)
+function mosaicTex(seed, tones, grout, ft = 4, tile = 1 / 6) {
+  const W = 512, ppf = W / ft, rnd = rng(seed), [c, x] = canvas(W, W), s = tile * ppf;
+  x.fillStyle = grout; x.fillRect(0, 0, W, W);
+  for (let y = 0; y < W - 0.5; y += s) for (let xx = 0; xx < W - 0.5; xx += s) {
+    x.fillStyle = tones[Math.floor(rnd() * tones.length)]; x.fillRect(xx + 1, y + 1, s - 2, s - 2);
+    x.fillStyle = `rgba(255,255,255,${0.05 + rnd() * 0.08})`; x.fillRect(xx + 1, y + 1, s - 2, (s - 2) * 0.35);
+  }
+  grain(x, W, W, 8, rnd); return finish(c, [ft, ft]);
+}
+// spa surface: aerated water over the jets (white bubble rings, transparent elsewhere)
+function foamTex(jets, w, h) {
+  const W = 512, H = Math.round(W * h / w), rnd = rng(41), [c, x] = canvas(W, H);
+  x.clearRect(0, 0, W, H);
+  for (const [u, v, r] of jets) {
+    const R0 = r * W / w;
+    for (let k = 0; k < 5; k++) { // a boil of overlapping irregular patches, brightest where the jet breaks the surface
+      const cx = u * W + (rnd() - 0.5) * R0 * 0.6, cy = v * H + (rnd() - 0.5) * R0 * 0.6, R = R0 * (0.45 + rnd() * 0.5);
+      const g = x.createRadialGradient(cx, cy, 0, cx, cy, R); g.addColorStop(0, "rgba(250,253,253,0.42)"); g.addColorStop(0.6, "rgba(235,246,248,0.16)"); g.addColorStop(1, "rgba(235,246,248,0)");
+      x.fillStyle = g; x.beginPath(); x.ellipse(cx, cy, R, R * (0.7 + rnd() * 0.3), rnd() * 3, 0, 7); x.fill();
+    }
+    for (let i = 0; i < 90; i++) { const a = rnd() * 7, d = Math.pow(rnd(), 0.7) * R0; x.fillStyle = `rgba(255,255,255,${0.15 + rnd() * 0.35})`; x.beginPath(); x.arc(u * W + Math.cos(a) * d, v * H + Math.sin(a) * d, 0.8 + rnd() * 2.2, 0, 7); x.fill(); }
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
 function corrugTex() { const W = 128, [c, x] = canvas(W, 16); for (let i = 0; i < W; i++) { const v = 150 + 40 * Math.sin(i / W * Math.PI * 2 * 8); x.fillStyle = `rgb(${v},${v + 3},${v + 6})`; x.fillRect(i, 0, 1, 16); } return finish(c, [2.7, 1]); }
 
 export function siteMaterials() {
@@ -220,35 +245,82 @@ export function buildPool(ctx) {
   const XS = densify(xsK), YS = densify(ysK), nx = XS.length - 1, ny = YS.length - 1;
   const inside = (i, j) => i >= 0 && j >= 0 && i < nx && j < ny && inPoly((XS[i] + XS[i + 1]) / 2, (YS[j] + YS[j + 1]) / 2, W);
   const cz = (i, j, x, y) => floorAt(lerp(x, (XS[i] + XS[i + 1]) / 2, 0.002), lerp(y, (YS[j] + YS[j + 1]) / 2, 0.002));
-  const sh = new Buf(), RIMZ = DECK - 0.05;
+  const sh = new Buf(), band = new Buf(), RIMZ = DECK - 0.05;
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     if (!inside(i, j)) continue;
     const xa = XS[i], xb = XS[i + 1], ya = YS[j], yb = YS[j + 1];
     sh.quad(P(xa, ya, cz(i, j, xa, ya)), P(xb, ya, cz(i, j, xb, ya)), P(xb, yb, cz(i, j, xb, yb)), P(xa, yb, cz(i, j, xa, yb)), [xa, ya], [xb, ya], [xb, yb], [xa, yb], V3(0, 1, 0));
     // four sides: wall up to the coping where the neighbour is outside, a riser where the neighbour floor differs
     for (const [di, dj, ex0, ey0, ex1, ey1, nn] of [[-1, 0, xa, ya, xa, yb, [1, 0]], [1, 0, xb, ya, xb, yb, [-1, 0]], [0, -1, xa, ya, xb, ya, [0, 1]], [0, 1, xa, yb, xb, yb, [0, -1]]]) {
-      const za = cz(i, j, ex0, ey0), zb = cz(i, j, ex1, ey1), L = Math.hypot(ex1 - ex0, ey1 - ey0);
-      if (!inside(i + di, j + dj)) { sh.quad(P(ex0, ey0, za), P(ex1, ey1, zb), P(ex1, ey1, RIMZ), P(ex0, ey0, RIMZ), [0, za], [L, zb], [L, RIMZ], [0, RIMZ], V3(nn[0], 0, nn[1])); continue; }
+      const za = cz(i, j, ex0, ey0), zb = cz(i, j, ex1, ey1), ua = ex0 === ex1 ? ey0 : ex0, ub = ex0 === ex1 ? ey1 : ex1; // world-feet u so the mosaic runs on across cells
+      if (!inside(i + di, j + dj)) {
+        sh.quad(P(ex0, ey0, za), P(ex1, ey1, zb), P(ex1, ey1, RIMZ), P(ex0, ey0, RIMZ), [ua, za], [ub, zb], [ub, RIMZ], [ua, RIMZ], V3(nn[0], 0, nn[1]));
+        const ox = nn[0] * 0.012, oy = nn[1] * 0.012, b0 = WL - 0.5; // 6" waterline tile band just proud of the shell
+        band.quad(P(ex0 + ox, ey0 + oy, b0), P(ex1 + ox, ey1 + oy, b0), P(ex1 + ox, ey1 + oy, RIMZ), P(ex0 + ox, ey0 + oy, RIMZ), [ua, b0], [ub, b0], [ub, RIMZ], [ua, RIMZ], V3(nn[0], 0, nn[1]));
+        continue;
+      }
       const ii = i + di, jj = j + dj, na = cz(ii, jj, ex0, ey0), nb2 = cz(ii, jj, ex1, ey1);
-      if (na > za + 0.01 || nb2 > zb + 0.01) sh.quad(P(ex0, ey0, za), P(ex1, ey1, zb), P(ex1, ey1, nb2), P(ex0, ey0, na), [0, za], [L, zb], [L, nb2], [0, na], V3(nn[0], 0, nn[1]));
+      if (na > za + 0.01 || nb2 > zb + 0.01) sh.quad(P(ex0, ey0, za), P(ex1, ey1, zb), P(ex1, ey1, nb2), P(ex0, ey0, na), [ua, za], [ub, zb], [ub, nb2], [ua, na], V3(nn[0], 0, nn[1]));
     }
   }
-  const plaster = new THREE.MeshStandardMaterial({ color: 0x4f97a8, roughness: 0.6 });
-  addMesh(G.landscape, sh.geo(), plaster, "Pool shell · tanning ledge, 3 entry steps, 3'-6\"→6'-6\" floor, 3' bench (Strata L0.0 / L5.2)", { cast: false });
+  const tileM = new THREE.MeshStandardMaterial({ map: mosaicTex(43, ["#3f9fb8", "#4aa9c0", "#3592ad", "#57b3c6", "#2f8aa6", "#46a4bb"], "#cfe3e6"), roughness: 0.35 });
+  const bandM = new THREE.MeshStandardMaterial({ map: mosaicTex(47, ["#1f4f63", "#25596d", "#1a4558", "#2c6478", "#18404f"], "#9fb4b8", 4, 1 / 4), roughness: 0.25 });
+  addMesh(G.landscape, sh.geo(), tileM, "Pool shell · 2\" glass mosaic tile: tanning ledge, 3 entry steps, 3'-6\"→6'-6\" floor, 3' bench (Strata L0.0 / L5.2)", { cast: false });
+  addMesh(G.landscape, band.geo(), bandM, "Pool waterline tile · 6\" band below the coping", { cast: false });
   const wb = new Buf(); { const t = THREE.ShapeUtils.triangulateShape(W.map(([x, y]) => new THREE.Vector2(x, y)), []); for (const [a, b, c] of t) wb.tri(P(W[a][0], W[a][1], WL), P(W[b][0], W[b][1], WL), P(W[c][0], W[c][1], WL), W[a], W[b], W[c], V3(0, 1, 0)); }
   Q.poolSF = polyArea(W);
-  const pw = new THREE.MeshPhysicalMaterial({ color: 0x3f93a8, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.5, depthWrite: false, clearcoat: 0.6, map: M.water.map });
+  const pw = new THREE.MeshPhysicalMaterial({ color: 0x58afc2, roughness: 0.08, metalness: 0, transparent: true, opacity: 0.82, depthWrite: false, clearcoat: 0.25, clearcoatRoughness: 0.1, specularIntensity: 0.45, envMapIntensity: 0.55, map: M.water.map }); // a tinted body: the tiled shell reads through it, the sky glare does not wash it out
   const wm = addMesh(G.landscape, wb.geo(), pw, `Pool · ≈${Math.round(Q.poolSF)} SF water, ≈51' × 14' + bench (Strata L0.0 / L5.2 — landscape set governs)`, { cast: false }); if (wm) wm.renderOrder = 4;
   // feature wall / spillway along the east coping (red bar on L0.0 / L5.2): limestone wall with a sheer descent into the pool
   {
     const [fx0, fy0, fx1, fy1] = pl.featureWall, TOP = DECK + 2.0, b = new Buf(), c = new Buf();
-    prism(ctx, c, [[fx0, fy0], [fx1, fy0], [fx1, fy1], [fx0, fy1]], WL - 3.5, TOP - 0.17, b);
+    prism(ctx, c, [[fx0, fy0], [fx1, fy0], [fx1, fy1], [fx0, fy1]], (x, y) => Math.min(WL - 3.5, ground(x, y) - 0.4), TOP - 0.17, b); // down to grade: its north end is part of the terrace edge
     prism(ctx, c, [[fx0 - 0.15, fy0], [fx1 + 0.1, fy0], [fx1 + 0.1, fy1], [fx0 - 0.15, fy1]], TOP - 0.17, TOP);
     addMesh(G.landscape, b.geo(), M.stone, "Raised feature wall · limestone, east end of pool + spa (L0.0 / L5.2)");
     addMesh(G.landscape, c.geo(), SM.coping, "Feature wall cap · sawn limestone");
     const s = new Buf(), x = fx0 - 0.17; const za = TOP - 0.3;
     s.quad(P(x, -51.0, WL), P(x, -40.1, WL), P(x - 0.05, -40.1, za), P(x - 0.05, -51.0, za), [0, 0], [1, 0], [1, 1], [0, 1], V3(-1, 0, 0));
     const sm = addMesh(G.landscape, s.geo(), M.water, "Spillway · sheet descent from the feature wall", { cast: false }); if (sm) sm.renderOrder = 5;
+  }
+  // outer (north) edge of the pool terrace: the pool shell and the deck strip east of the feature wall sit on the terrace
+  // retaining wall (sawn limestone block, as the rest of the L5.2 terrace face), from the coping down to grade; the coping
+  // returns over its face (12" sawn limestone, 1" overhang). House.js walls the deck pad itself; the pool hole has no pad edge.
+  {
+    const [fx0, , fx1] = pl.featureWall, YN = Math.min(...pl.coping.map((p) => p[1])) - 0.1, XW = Math.min(...pl.coping.map((p) => p[0])), XE = Math.max(...model.site.deck.map((p) => p[0]));
+    const face = new Buf(), cop = new Buf(), base = (x) => Math.min(ground(x, YN - 1.5), ground(x, YN), WL - 7) - 0.4;
+    const run = (x0, x1, top, T) => {
+      const n = Math.max(1, Math.ceil((x1 - x0) / 2));
+      for (let k = 0; k < n; k++) {
+        const a = x0 + (x1 - x0) * k / n, b = x0 + (x1 - x0) * (k + 1) / n, za = base(a), zb = base(b);
+        face.quad(P(a, YN, za), P(b, YN, zb), P(b, YN, top), P(a, YN, top), [a, za], [b, zb], [b, top], [a, top], V3(0, 0, -1));
+      }
+      for (const [x, s] of [[x0, -1], [x1, 1]]) face.quad(P(x, YN, base(x)), P(x, YN + T, base(x)), P(x, YN + T, top), P(x, YN, top), [YN, base(x)], [YN + T, base(x)], [YN + T, top], [YN, top], V3(s, 0, 0));
+      face.quad(P(x0, YN, top), P(x1, YN, top), P(x1, YN + T, top), P(x0, YN + T, top), [x0, YN], [x1, YN], [x1, YN + T], [x0, YN + T], V3(0, 1, 0));
+    };
+    run(XW, fx0, COP - 0.17, 1.0);                 // under the pool coping (shell wall is 1'-1" further in)
+    run(fx1, XE, DECK + 0.06, 0.6);                // deck strip between the feature wall and the east stairs
+    prism(ctx, cop, [[XW - 0.08, YN - 0.08], [fx0, YN - 0.08], [fx0, YN + 0.1], [XW - 0.08, YN + 0.1]], COP - 0.17, COP); // coping nosing over the wall face
+    cop.quad(P(XW - 0.08, YN - 0.08, COP - 0.17), P(fx0, YN - 0.08, COP - 0.17), P(fx0, YN + 0.1, COP - 0.17), P(XW - 0.08, YN + 0.1, COP - 0.17), [0, 0], [1, 0], [1, 1], [0, 1], V3(0, -1, 0));
+    addMesh(G.landscape, face.geo(), SM.block, "Pool terrace retaining wall · sawn limestone block under the north coping, down to grade (Strata L5.2)");
+    addMesh(G.landscape, cop.geo(), SM.coping, "Pool coping · sawn limestone nosing over the terrace wall (L5.2)", { cast: false });
+  }
+  // raised spa (shell, basin and water are built in house.js at RIM = DECK + 1.6, water 4" below the rim): waterline tile
+  // band inside the basin and the aerated water over the bench jets, so it reads as a hot tub rather than a second pool
+  {
+    const [ix0, iy0, ix1, iy1] = pl.spa.inner, RIM = DECK + 1.6, SWL = RIM - 0.35, w = ix1 - ix0, h = iy1 - iy0, sb = new Buf(), o = 0.012;
+    const C4 = [[ix0 + o, iy0 + o], [ix1 - o, iy0 + o], [ix1 - o, iy1 - o], [ix0 + o, iy1 - o]], cx = (ix0 + ix1) / 2, cy = (iy0 + iy1) / 2;
+    for (let i = 0, j = 3; i < 4; j = i++) {
+      const [x0, y0] = C4[j], [x1, y1] = C4[i], ua = x0 === x1 ? y0 : x0, ub = x0 === x1 ? y1 : x1, nx = cx - (x0 + x1) / 2, ny = cy - (y0 + y1) / 2, L = Math.hypot(nx, ny);
+      sb.quad(P(x0, y0, SWL - 0.45), P(x1, y1, SWL - 0.45), P(x1, y1, RIM - 0.17), P(x0, y0, RIM - 0.17), [ua, SWL - 0.45], [ub, SWL - 0.45], [ub, RIM - 0.17], [ua, RIM - 0.17], V3(nx / L, 0, ny / L));
+    }
+    addMesh(G.landscape, sb.geo(), bandM, "Spa waterline tile · 6\" band", { cast: false });
+    const jets = [];
+    for (const u of [0.22, 0.5, 0.78]) jets.push([u, 0.09, 1.0], [u, 0.91, 1.0]);
+    for (const v of [0.33, 0.67]) jets.push([0.09, v, 1.0], [0.91, v, 1.0]);
+    jets.push([0.5, 0.5, 1.3]);
+    const fm = new THREE.MeshStandardMaterial({ map: foamTex(jets, w, h), transparent: true, depthWrite: false, roughness: 0.3 });
+    const fb = new Buf(); fb.quad(P(ix0, iy0, SWL + 0.02), P(ix1, iy0, SWL + 0.02), P(ix1, iy1, SWL + 0.02), P(ix0, iy1, SWL + 0.02), [0, 1], [1, 1], [1, 0], [0, 0], V3(0, 1, 0));
+    const fmm = addMesh(G.landscape, fb.geo(), fm, `Spa jets · ${jets.length - 1} bench jets + floor bubbler, aerated water (Strata L0.0 / L5.2)`, { cast: false }); if (fmm) fmm.renderOrder = 6;
   }
   // stairs: east (2 flights + landing, ~20 risers) down to the walking-zone terrace; NW (10 risers); house → deck steps
   const tr = new Buf(), trS = new Buf();
@@ -263,7 +335,8 @@ export function buildPool(ctx) {
     Q.landStairSF += (s.x1 - s.x0) * Math.abs(s.z1 - s.z0);
   }
   for (const [x0, x1] of pl.stepsS) [[-22.2, -23.35, -0.33], [-23.35, -24.5, -0.67]].forEach(([za, zb, top]) => tread([[x0, za], [x1, za], [x1, zb], [x0, zb]], top, DECK - 0.4));
-  { const [x0, x1] = pl.stepsW, d = (x1 - x0) / 3; [[-0.25, 0], [-0.5, 1], [-0.75, 2]].forEach(([top, k]) => tread([[x0 + d * k, -52.2], [x0 + d * (k + 1), -52.2], [x0 + d * (k + 1), -24.5], [x0 + d * k, -24.5]], top, DECK - 0.4)); }
+  { const [x0, x1] = pl.stepsW, d = (x1 - x0) / 3, n = 11, ya = -52.2, yb = -24.5, bot = (x, y) => Math.min(DECK - 0.4, ground(x, y) - 0.4); // carried down to grade where the terrace edge falls away (no see-through under the deck)
+    [[-0.25, 0], [-0.5, 1], [-0.75, 2]].forEach(([top, k]) => { for (let j = 0; j < n; j++) { const y0 = ya + (yb - ya) * j / n, y1 = ya + (yb - ya) * (j + 1) / n; tread([[x0 + d * k, y0], [x0 + d * (k + 1), y0], [x0 + d * (k + 1), y1], [x0 + d * k, y1]], top, bot); } }); }
   addMesh(G.landscape, tr.geo(), SM.tread, "Pool-deck stairs · sawn limestone treads (L5.2): east 2 flights ≈20 risers, north-west 10 risers, steps at the house");
   addMesh(G.landscape, trS.geo(), SM.block, "Stair risers / cheeks · limestone block");
   // pots on the deck
