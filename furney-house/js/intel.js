@@ -5,7 +5,7 @@
 import { inPoly } from "./house.js?v=14";
 import { NORTH_DEG } from "./sun.js";
 
-const REL = {
+export const REL = {
   V: ["Verified", "#2BD98A", "Read directly from the MSA plan set (schedules, symbols, dimensions)."],
   C: ["Calculated", "#19C3E6", "Measured on the 3D model built from the plan set."],
   P: ["Provisional", "#FFB020", "Designed by us to code where the plan set is silent (no MEP / structural sheets)."],
@@ -13,7 +13,7 @@ const REL = {
 };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const n0 = (v) => Math.round(v).toLocaleString("en-US");
-const ftin = (f) => { const t = Math.round(f * 12 * 8) / 8; const ft = Math.floor(t / 12); const i = t - ft * 12; return `${ft}'-${(+i.toFixed(3)).toString().replace(/\.(\d+)$/, (m) => ({ ".125": "⅛", ".25": "¼", ".375": "⅜", ".5": "½", ".625": "⅝", ".75": "¾", ".875": "⅞" })[m] || m)}"`; };
+export const ftin = (f) => { const t = Math.round(f * 12 * 8) / 8; const ft = Math.floor(t / 12); const i = t - ft * 12; return `${ft}'-${(+i.toFixed(3)).toString().replace(/\.(\d+)$/, (m) => ({ ".125": "⅛", ".25": "¼", ".375": "⅜", ".5": "½", ".625": "⅝", ".75": "¾", ".875": "⅞" })[m] || m)}"`; };
 const rel = (k) => `<span class="rel" style="--rc:${REL[k][1]}" title="${esc(REL[k][2])}">${REL[k][0]}</span>`;
 const usd = (v) => "$" + n0(v);
 
@@ -21,18 +21,18 @@ const usd = (v) => "$" + n0(v);
 const centroid = (poly) => { let x = 0, y = 0; for (const p of poly) { x += p[0]; y += p[1]; } return [x / poly.length, y / poly.length]; };
 
 /* ───────── 1D cutting stock (first-fit decreasing, kerf ⅛") ───────── */
-function ffd(pieces, stock, kerf = 1 / 96) {
+export function ffd(pieces, stock, kerf = 1 / 96) {
   const bins = []; // {len, rem}
   for (const p of [...pieces].sort((a, b) => b - a)) {
     let best = null;
     for (const b of bins) if (b.rem >= p + kerf && (!best || b.rem < best.rem)) best = b;
-    if (best) { best.rem -= p + kerf; continue; }
+    if (best) { best.rem -= p + kerf; best.cuts.push(p); continue; }
     const L = stock.find((s) => s >= p) ?? stock[stock.length - 1];
-    bins.push({ len: L, rem: L - p - kerf });
+    bins.push({ len: L, rem: L - p - kerf, cuts: [p] });
   }
   return bins;
 }
-const PRECUT = [92.625 / 12, 104.625 / 12, 116.625 / 12];
+export const PRECUT = [92.625 / 12, 104.625 / 12, 116.625 / 12];
 const EVEN = (max) => Array.from({ length: (max - 8) / 2 + 1 }, (_, i) => 8 + 2 * i);
 
 export function optimize(Q, m) {
@@ -46,7 +46,7 @@ export function optimize(Q, m) {
     const bins = ffd(rest, EVEN(20));
     const bfLF = (lf) => (lf * 2 * dim) / 12;
     const nLF = naive.reduce((a, b) => a + b, 0), oLF = pre.reduce((a, b) => a + b, 0) + bins.reduce((a, b) => a + b.len, 0), need = L.reduce((a, b) => a + b, 0);
-    out["studs" + dim] = { label: `2x${dim} studs, cripples, kings & jacks`, pieces: L.length, need, naive: { n: naive.length, lf: nLF, bf: bfLF(nLF) }, opt: { n: pre.length + bins.length, lf: oLF, bf: bfLF(oLF), precut: pre.length, stock: tally(bins.map((b) => b.len)) } };
+    out["studs" + dim] = { label: `2x${dim} studs, cripples, kings & jacks`, pieces: L.length, need, naive: { n: naive.length, lf: nLF, bf: bfLF(nLF) }, opt: { n: pre.length + bins.length, lf: oLF, bf: bfLF(oLF), precut: pre.length, stock: tally(bins.map((b) => b.len)) }, bins, kerf: 1 / 96 };
   }
   // plates: 3 per wall run (bottom + double top), 16' stock, FFD with 6" lap allowance
   {
@@ -55,7 +55,7 @@ export function optimize(Q, m) {
       const P = runs.filter((r) => r[1] === dim).flatMap(([l]) => { const a = []; let x = l; while (x > 16) { a.push(16); x -= 15.5; } a.push(x); return a; });
       const naive = P.reduce((a, l) => a + Math.ceil(l / 2) * 2, 0);
       const bins = ffd(P, [16]);
-      out["plate" + dim] = { label: `2x${dim} plates (bottom + double top)`, pieces: P.length, need: P.reduce((a, b) => a + b, 0), naive: { n: P.length, lf: naive, bf: (naive * 2 * dim) / 12 }, opt: { n: bins.length, lf: bins.length * 16, bf: (bins.length * 16 * 2 * dim) / 12, stock: { 16: bins.length } } };
+      out["plate" + dim] = { label: `2x${dim} plates (bottom + double top)`, pieces: P.length, need: P.reduce((a, b) => a + b, 0), naive: { n: P.length, lf: naive, bf: (naive * 2 * dim) / 12 }, opt: { n: bins.length, lf: bins.length * 16, bf: (bins.length * 16 * 2 * dim) / 12, stock: { 16: bins.length } }, bins, kerf: 1 / 96 };
     }
   }
   // rafters (2x10 assumed, Provisional) & I-joists (sold 2' increments to 48')
@@ -63,7 +63,7 @@ export function optimize(Q, m) {
     const naive = lens.reduce((a, l) => a + Math.max(8, Math.ceil(l / 2) * 2), 0);
     const bins = ffd(lens, stock);
     const lf = bins.reduce((a, b) => a + b.len, 0);
-    out[key] = { label, pieces: lens.length, need: lens.reduce((a, b) => a + b, 0), naive: { n: lens.length, lf: naive, bf: dim ? (naive * 2 * dim) / 12 : 0 }, opt: { n: bins.length, lf, bf: dim ? (lf * 2 * dim) / 12 : 0, stock: tally(bins.map((b) => b.len)) } };
+    out[key] = { label, pieces: lens.length, need: lens.reduce((a, b) => a + b, 0), naive: { n: lens.length, lf: naive, bf: dim ? (naive * 2 * dim) / 12 : 0 }, opt: { n: bins.length, lf, bf: dim ? (lf * 2 * dim) / 12 : 0, stock: tally(bins.map((b) => b.len)) }, bins, kerf: 1 / 96 };
   }
   // drywall: every wall face (interior both sides, exterior inside face), wall height from the model
   {
@@ -81,7 +81,7 @@ export function optimize(Q, m) {
     const sheetSF = (bins, w) => bins.reduce((a, b) => a + b.len * w, 0);
     const oSF = sheetSF(b4, 4) + sheetSF(b54, 4.5);
     const ceil = Q.ceilingSF || 0;
-    out.drywall = { label: "Gypsum board · walls (ceilings listed separately)", need: area, ceilingSF: ceil, naive: { n: naiveN, sf: naiveN * 32 }, opt: { n: b4.length + b54.length, sf: oSF, stock: { ...tally(b4.map((b) => `4x${b.len}`)), ...tally(b54.map((b) => `54"x${b.len}`)) } }, ceilSheets: Math.ceil((ceil * 1.08) / 48) };
+    out.drywall = { label: "Gypsum board · walls (ceilings listed separately)", need: area, ceilingSF: ceil, naive: { n: naiveN, sf: naiveN * 32 }, opt: { n: b4.length + b54.length, sf: oSF, stock: { ...tally(b4.map((b) => `4x${b.len}`)), ...tally(b54.map((b) => `54"x${b.len}`)) } }, ceilSheets: Math.ceil((ceil * 1.08) / 48), bins4: b4, bins54: b54, kerf: 0 };
   }
   return out;
 }
@@ -106,7 +106,7 @@ export function wiring(m) {
   const home = (d) => { const p = P[d.pan]; return Math.abs(p.xy[0] - d.x) + Math.abs(p.xy[1] - d.y) + 10; }; // + drop / rise into the panel
   const groups = new Map();
   for (const d of all) { const c = CKT[d.t]; if (!c) continue; const k = c[0] + "|" + c[1]; (groups.get(k) || groups.set(k, { cls: c[0], gauge: c[1], per: c[2], devs: [] }).get(k)).devs.push(d); }
-  const rows = [];
+  const rows = [], byPan = { main: {}, l2: {}, gar: {} };
   for (const g of groups.values()) {
     let lf = 0, circuits = 0;
     for (const pan of ["main", "l2", "gar"]) {
@@ -119,7 +119,7 @@ export function wiring(m) {
           if (bd > 45) break; // don't stretch a circuit across the house
           lf += bd + (/^rec|tv|av/.test(cur.t) ? 4 : 2); cur = left.splice(bi, 1)[0]; chain.push(cur);
         }
-        lf += home(chain[chain.length - 1]) + 4; circuits++;
+        lf += home(chain[chain.length - 1]) + 4; circuits++; byPan[pan][g.cls] = (byPan[pan][g.cls] || 0) + 1;
       }
     }
     rows.push({ ...g, n: g.devs.length, circuits, lf: Math.round(lf * 1.1) }); // +10% for bends, boxes, makeup
@@ -127,7 +127,7 @@ export function wiring(m) {
   rows.sort((a, b) => b.lf - a.lf);
   const feeder = (p) => Math.round((Math.abs(p.xy[0] - P.main.xy[0]) + Math.abs(p.xy[1] - P.main.xy[1]) + (p.lvl === 2 ? 14 : 0) + 15) * 1.1);
   const feeders = [{ cls: "Feeder · main → L2 sub-panel", gauge: "size by load calc", lf: feeder(P.l2) }, { cls: "Feeder · main → garage sub-panel (underground)", gauge: "size by load calc", lf: feeder(P.gar) }];
-  return { rows, feeders, panels: Object.values(P).map((p) => p.name) };
+  return { rows, feeders, panels: Object.values(P).map((p) => p.name), panelInfo: Object.entries(P).map(([k, p]) => ({ id: k, name: p.name, lvl: p.lvl, xy: p.xy, circuits: byPan[k] })) };
 }
 
 /* ───────── QC: every item below was checked by eye against the MSA plan set (sheet cited) ─────────
