@@ -382,7 +382,7 @@ export function buildHouse(model, opts = {}) {
       // up to the lowest roof over any corner of the column (a sloped roof falls across a 17" wrap)
       const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => roofAt(cx + (a * L / 2) * ux - (b * T / 2) * uy, cy + (a * L / 2) * uy + (b * T / 2) * ux, base + 7)).filter((z) => z != null);
       const top = Math.max(base + 11, (corners.length ? Math.min(...corners) : base + 11.3) - 0.35);
-      boxFaces(B.stone, B.stone, B.stone, B.cap, cx, cy, [ux, uy], L, T, base, top, null);
+      boxFaces(B.stone, B.stone, B.stone, B.cap, cx, cy, [ux, uy], L, T, base, top, null, false);
       boxFaces(B.stone, null, null, null, cx, cy, [-uy, ux], T, L, base, top, null);
       boxFaces(null, null, B.stone, null, cx, cy, [-uy, ux], T, L, base, top, null);
       Q.stoneSF += 2 * (L + T) * (top - base);
@@ -1447,6 +1447,21 @@ export function buildHouse(model, opts = {}) {
     boxFaces(bm, bm, bm, bm, 41.8, 41.0, [0, 1], 16, 0.5, 15.6, 16.9, null);  // study
     boxFaces(bm, bm, bm, bm, 19.6, 32.5, [0, 1], 9, 0.5, 16.2, 17.5, null);  // foyer
     addMesh(G.interior, bm.geo(), M.beam, "Exposed wood beams · 8\"×12\" great room, 6\"×16\" ridge beams (sheet 3)");
+  }
+
+  // media room 6" step-up (sheet 4 / Sec B: '6" STEP UP' at plan y 8.5, rear of the room raised) and the L2 hall
+  // pull-down attic stair (sheet 10 'P.D. STAIR', x -17.8..-15.8, y 12.9..17.4)
+  {
+    const st = new Buf(), x0 = -44.72, x1 = -30.08, y0 = 8.5, y1 = 15.45, zt = FFL2 + 0.5 + 0.03;
+    st.quad(P(x0, y0, zt), P(x1, y0, zt), P(x1, y1, zt), P(x0, y1, zt), [x0, y0], [x1, y0], [x1, y1], [x0, y1], V3(0, 1, 0));
+    st.quad(P(x0, y0, FFL2), P(x1, y0, FFL2), P(x1, y0, zt), P(x0, y0, zt), [x0, FFL2], [x1, FFL2], [x1, zt], [x0, zt], V3(0, 0, -1));
+    addMesh(G.interior, st.geo(), M.wood, "Media room · 6\" step-up platform, wood (sheet 4, Section B)", { cast: false });
+    Q.woodFloorSF += 0; // same room area, already counted
+    const zc = ffl2At(-16.8, 15.1) + 10.0 - 0.02, hx = -16.8, hy = 15.15; // hall ceiling 10'-0" above the raised L2 floor (sheet 10)
+    const hm = (w, h, d, x, z, y, mat) => { const mm = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); mm.position.set(x, z, y); G.interior.add(pick(mm, "Pull-down attic stair · 22\"×54\" hatch in hall ceiling (sheet 10 P.D. STAIR)")); return mm; };
+    hm(2.0, 0.04, 4.5, hx, zc - 0.03, hy, M.drywall);
+    for (const [w, d, ox, oy] of [[2.2, 0.12, 0, -2.3], [2.2, 0.12, 0, 2.3], [0.12, 4.7, -1.06, 0], [0.12, 4.7, 1.06, 0]]) hm(w, 0.06, d, hx + ox, zc - 0.05, hy + oy, M.trimWhite || M.cap || M.drywall);
+    hm(0.03, 1.2, 0.03, hx, zc - 0.65, hy + 2.0, M.door || M.drywall);
   }
 
   mark("floors");
