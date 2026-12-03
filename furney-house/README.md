@@ -158,6 +158,39 @@ Fixed in the earlier audit:
 - **Structure.** Slab, beams and framing sizes are typical. Sheet 1 note 22 says the structural design is by others.
 - **Assumed locations.** The main panel, the gas meter and the PEX manifold are not on the plans.
 
+## Intelligence panel and walk-through
+
+The **Intelligence** button in the header opens five tabs computed from the same model the 3D view draws (`js/intel.js`):
+
+- **Precision BOM.** Studs grouped by cut length, plates, headers, rafters, I-joists, sheathing, drywall, insulation, every electrical device, wire by gauge and circuit class, plumbing fixtures with fitting kits, pipe by system, and HVAC.
+  - Wire routing chains each device type to its nearest neighbours, up to a per-circuit cap, then home-runs to the nearest of the 4 panels drawn on sheets 9–10.
+- **Optimization.** First-fit-decreasing cutting stock (⅛" kerf) on the real member lengths, compared with a conventional order. It covers studs, plates, rafters, I-joists, and wall drywall (horizontal hang, 54" board on 9' walls). It reports quantities saved only; no prices are assumed.
+- **QC · conflicts.** Automated checks, each with a **Show** button that flies the camera to it:
+  - IRC R310 egress at every bedroom
+  - R314 smoke alarms
+  - R303.3 bath exhaust
+  - NEC 210.8 GFCI areas
+  - fixtures outside room outlines
+  - studs inside rough openings
+  - documents missing from the set
+- **Recommendations.** Plan-specific architectural, luxury, systems and energy items. Each gives its location, the reason, confidence, the approval needed, and a range labelled *allowance, unverified* where one applies.
+- **Versions.** Save the estimate assumptions under a name, compare any two by division, or apply one. Versions are stored in this browser only.
+
+Every row carries a reliability tag:
+
+- **Verified:** read from the plan set
+- **Calculated:** measured on the model
+- **Provisional:** designed to code where the set is silent
+- **Unresolved:** needs engineering, product selections or bids
+
+Nothing in the panel changes the drawings.
+
+**Walk** (bottom-right) is an eye-level walk-through. It starts in the foyer:
+
+- Drag to look; W A S D or the arrow keys move you; Shift moves faster; Esc exits.
+- Walls block you. Doors and cased openings let you through.
+- Buttons switch between the 1st and 2nd floor. Phones get an on-screen pad.
+
 ## The estimate
 
 `js/estimate.js` multiplies quantities measured on the model, or taken from the plan schedules, by 2025–2026 unit rates for New Braunfels / Hill Country luxury work. It then adds:

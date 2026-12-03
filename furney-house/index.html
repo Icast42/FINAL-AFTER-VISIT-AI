@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Furney Residence · Digital Twin</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 16 16 5l12 11v11H4z' fill='%2319C3E6'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/app.css?v=7">
+<link rel="stylesheet" href="css/app.css?v=8">
 <script type="importmap">
 { "imports": {
   "three": "./vendor/three/three.module.js",
@@ -24,6 +24,7 @@
     </div>
     <div class="stats" id="stats"></div>
     <div class="grow"></div>
+    <button type="button" class="chip" id="intelBtn" disabled title="BOM, material optimization, QC checks, recommendations, versions">Intelligence</button>
     <button type="button" class="chip" id="skyBtn" aria-pressed="false" title="Daylight or studio background">Studio</button>
     <button type="button" class="chip only-m" id="estBtnM">Estimate</button>
   </header>
@@ -114,7 +115,13 @@
         <button type="button" data-xr="hvac" aria-pressed="false"><i style="background:#b8c2cc"></i>HVAC</button>
       </div>
     </div>
+    <div class="hud tc card walk-hud" id="walkHud" hidden>
+      <span class="small walk-tip">Drag to look · W A S D or arrow keys to move · Shift = faster · Esc exits</span>
+      <span class="row-btns"><button type="button" class="chip sm" data-wl="1" aria-pressed="true">1st floor</button><button type="button" class="chip sm" data-wl="2" aria-pressed="false">2nd floor</button><button type="button" class="chip sm" id="walkExit">Exit walk</button></span>
+      <span class="walk-pad only-m"><button type="button" data-mv="f">▲</button><button type="button" data-mv="l">◀</button><button type="button" data-mv="b">▼</button><button type="button" data-mv="r">▶</button></span>
+    </div>
     <div class="hud br">
+      <button type="button" class="chip" id="walkBtn" aria-pressed="false" disabled title="Walk through at eye level">Walk</button>
       <button type="button" class="chip" id="labelsBtn" aria-pressed="false">Room labels</button>
       <button type="button" class="chip" id="spinBtn" aria-pressed="false">Orbit</button>
     </div>
@@ -162,6 +169,6 @@
     <button type="button" data-tab="estimate">Estimate</button>
   </nav>
 </div>
-<script type="module" src="js/main.js?v=12"></script>
+<script type="module" src="js/main.js?v=13"></script>
 </body>
 </html>

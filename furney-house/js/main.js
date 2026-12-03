@@ -7,8 +7,8 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { buildHouse, inPoly } from "./house.js?v=12";
-import { priceIt, money, fmt, SOURCES, cashFlow, SCHEDULE } from "./estimate.js?v=12";
+import { buildHouse, inPoly } from "./house.js?v=13";
+import { priceIt, money, fmt, SOURCES, cashFlow, SCHEDULE } from "./estimate.js?v=13";
 import * as TX from "./textures.js";
 
 const $ = (s) => document.querySelector(s);
@@ -651,7 +651,7 @@ function snapshot() {
   document.body.appendChild(a); a.click(); a.remove();
 }
 function toast(msg) {
-  let t = $("#toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; t.style.cssText = "position:fixed;left:50%;bottom:80px;transform:translateX(-50%);z-index:60;background:rgba(8,11,20,.95);border:1px solid rgba(25,195,230,.5);color:#E9EDF7;padding:8px 14px;border-radius:12px;font-size:13px;transition:opacity .3s"; document.body.appendChild(t); }
+  let t = $("#toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; t.style.cssText = "position:fixed;left:50%;bottom:80px;transform:translateX(-50%);z-index:70;pointer-events:none;background:rgba(8,11,20,.95);border:1px solid rgba(25,195,230,.5);color:#E9EDF7;padding:8px 14px;border-radius:12px;font-size:13px;transition:opacity .3s"; document.body.appendChild(t); }
   t.textContent = msg; t.style.opacity = "1"; clearTimeout(t._h); t._h = setTimeout(() => (t.style.opacity = "0"), 2200);
 }
 
@@ -790,14 +790,116 @@ let frames = 0;
 function loop(now) {
   requestAnimationFrame(loop);
   if (tween) tween(now);
-  tickPlay(now); tickLift();
-  const moved = controls.update();
+  tickPlay(now); tickLift(); tickWalk(now);
+  const moved = walk.on ? false : controls.update();
   if (moved || needsRender || controls.autoRotate) {
     render(); needsRender = false; frames++;
     updateLabels();
     if (measure) measure.update();
   }
 }
+
+/* ───────── walk-through (first person, wall collision, doors passable) ───────── */
+const walk = { on: false, yaw: 0, pitch: 0, lvl: 1, keys: new Set(), pad: null, last: 0, saved: null };
+const PASS = new Set(["door", "cased", "open", "pocket", "pivot2", "hidden"]);
+function walkBlocked(x, y) {
+  for (const w of H.model.walls) {
+    if (w.lvl !== walk.lvl && !(walk.lvl === 1 && w.lvl === 0)) continue;
+    const [ax, ay, ux, uy, L, t] = w.r;
+    const al = (x - ax) * ux + (y - ay) * uy, pe = Math.abs(-(x - ax) * uy + (y - ay) * ux);
+    if (Math.abs(al) > L / 2 + 0.8 || pe > t / 2 + 0.8) continue;
+    const door = H.model.openings.some((o) => o.lvl === walk.lvl && PASS.has(o.kind) && o.u && Math.abs(-(o.c[0] - ax) * uy + (o.c[1] - ay) * ux) < 1 && Math.abs((x - o.c[0]) * o.u[0] + (y - o.c[1]) * o.u[1]) < o.w / 2 - 0.4);
+    if (!door) return true;
+  }
+  return false;
+}
+function walkEye() { return (walk.lvl === 2 ? H.FFL2 : 0) + 5.6; }
+function walkApply() {
+  camera.position.y = walkEye();
+  const d = new THREE.Vector3(Math.sin(walk.yaw) * Math.cos(walk.pitch), Math.sin(walk.pitch), -Math.cos(walk.yaw) * Math.cos(walk.pitch));
+  camera.lookAt(camera.position.clone().add(d)); needsRender = true;
+}
+function walkTo(lvl) {
+  walk.lvl = lvl;
+  const r = H.model.rooms.find((q) => q.lvl === lvl && (lvl === 1 ? /Foyer/i : /Landing/i).test(q.name)) || H.model.rooms.find((q) => q.lvl === lvl && q.name);
+  const xs = r.poly.map((p) => p[0]), ys = r.poly.map((p) => p[1]); let c = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+  if (!inPoly(c[0], c[1], r.poly)) c = r.poly.reduce((a, p) => [a[0] + p[0] / r.poly.length, a[1] + p[1] / r.poly.length], [0, 0]);
+  camera.position.set(c[0], walkEye(), c[1]);
+  $$("[data-wl]").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.wl === lvl)));
+  setFloor(lvl === 2 ? "2" : "all"); if (lvl === 1) { S.cut = null; applyCut(); }
+  walkApply();
+}
+function walkStart() {
+  if (!H || walk.on) return;
+  walk.saved = { pos: camera.position.clone(), tgt: controls.target.clone(), fov: camera.fov, near: camera.near, stage: S.stage };
+  walk.on = true; tween = null; controls.enabled = false; controls.autoRotate = false;
+  if (S.stage !== 9) applyStage(9);
+  if (xrMode !== "off") xrPreset("off");
+  camera.fov = 62; camera.near = 0.15; camera.updateProjectionMatrix();
+  walk.yaw = 0; walk.pitch = -0.04; // face north, from the foyer toward the great room
+  document.body.classList.add("walking"); $("#walkHud").hidden = false; $("#walkBtn").setAttribute("aria-pressed", "true");
+  walkTo(1); toast(mobile ? "Walk mode · drag to look, hold the arrows to move" : "Walk mode · drag to look, W A S D to move");
+}
+function walkStop() {
+  if (!walk.on) return;
+  walk.on = false; walk.keys.clear(); walk.pad = null; controls.enabled = true;
+  const v = walk.saved; camera.fov = v.fov; camera.near = v.near; camera.updateProjectionMatrix();
+  camera.position.copy(v.pos); controls.target.copy(v.tgt); controls.update(); setFloor("all");
+  document.body.classList.remove("walking"); $("#walkHud").hidden = true; $("#walkBtn").setAttribute("aria-pressed", "false"); needsRender = true;
+}
+function tickWalk(now) {
+  const dt = Math.min(0.1, (now - (walk.last || now)) / 1000); walk.last = now;
+  if (!walk.on) return;
+  const k = walk.keys, f = (k.has("KeyW") || k.has("ArrowUp") || walk.pad === "f" ? 1 : 0) - (k.has("KeyS") || k.has("ArrowDown") || walk.pad === "b" ? 1 : 0);
+  const sd = (k.has("KeyD") || walk.pad === "r" ? 1 : 0) - (k.has("KeyA") || walk.pad === "l" ? 1 : 0);
+  const turn = (k.has("ArrowRight") ? 1 : 0) - (k.has("ArrowLeft") ? 1 : 0);
+  if (turn) { walk.yaw += turn * 1.6 * dt; walkApply(); }
+  if (!f && !sd) return;
+  const sp = (k.has("ShiftLeft") || k.has("ShiftRight") ? 11 : 5) * dt;
+  const fx = Math.sin(walk.yaw), fz = -Math.cos(walk.yaw);
+  const dx = (fx * f - fz * sd) * sp, dz = (fz * f + fx * sd) * sp;
+  const x = camera.position.x, y = camera.position.z;
+  if (!walkBlocked(x + dx, y + dz)) camera.position.set(x + dx, 0, y + dz);
+  else if (!walkBlocked(x + dx, y)) camera.position.set(x + dx, 0, y);
+  else if (!walkBlocked(x, y + dz)) camera.position.set(x, 0, y + dz);
+  walkApply();
+}
+{
+  let drag = null;
+  canvas.addEventListener("pointerdown", (e) => { if (walk.on) { drag = [e.clientX, e.clientY]; canvas.setPointerCapture?.(e.pointerId); } });
+  canvas.addEventListener("pointermove", (e) => { if (!walk.on || !drag) return; walk.yaw += (e.clientX - drag[0]) * 0.0042; walk.pitch = Math.max(-1.2, Math.min(1.2, walk.pitch - (e.clientY - drag[1]) * 0.0042)); drag = [e.clientX, e.clientY]; walkApply(); });
+  addEventListener("pointerup", () => { drag = null; walk.pad = null; });
+  addEventListener("keydown", (e) => { if (!walk.on || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return; if (e.code === "Escape") return walkStop(); walk.keys.add(e.code); if (/Arrow/.test(e.code)) e.preventDefault(); });
+  addEventListener("keyup", (e) => walk.keys.delete(e.code));
+  addEventListener("blur", () => walk.keys.clear());
+  $("#walkBtn").addEventListener("click", () => (walk.on ? walkStop() : walkStart()));
+  $("#walkExit").addEventListener("click", walkStop);
+  $$("[data-wl]").forEach((b) => b.addEventListener("click", () => walkTo(+b.dataset.wl)));
+  $$("[data-mv]").forEach((b) => { b.addEventListener("pointerdown", (e) => { e.preventDefault(); walk.pad = b.dataset.mv; }); b.addEventListener("pointerleave", () => (walk.pad = null)); });
+}
+
+/* ───────── intelligence panel (BOM, optimization, QC, recommendations, versions) ───────── */
+let intel = null;
+$("#intelBtn").addEventListener("click", async () => {
+  if (!H) return;
+  if (!intel) {
+    const mod = await import("./intel.js?v=13");
+    intel = mod.createIntel({
+      H, priceIt, money,
+      getState: () => ({ opt: S.opt, tier: S.tier }),
+      applyOpt: (o, tier) => {
+        Object.assign(S.opt, o); S.tier = tier;
+        $("#fee").value = S.opt.fee; $("#cont").value = S.opt.cont; $("#esc").value = S.opt.esc;
+        $("#optSite").checked = S.opt.site; $("#optPool").checked = S.opt.pool; $("#optSoft").checked = S.opt.soft;
+        $$("#tierSeg button").forEach((x) => x.setAttribute("aria-pressed", String(+x.dataset.tier === tier)));
+        renderEstimate(); toast("Version applied to the estimate");
+      },
+      flyRoom: ([x, y, lvl]) => { if (walk.on) walkStop(); setFloor(lvl === 2 ? "2" : "1"); flyTo([x + 22, (lvl === 2 ? H.FFL2 : 0) + 48, y + 30], [x, lvl === 2 ? H.FFL2 : 0, y]); },
+    });
+    window.__twin.intel = intel;
+  }
+  intel.open();
+});
 
 /* ───────── boot ───────── */
 async function boot() {
@@ -835,6 +937,7 @@ async function boot() {
   loadHash(); renderEstimate();
   booting = false;
   loadTools();
+  $("#intelBtn").disabled = false; $("#walkBtn").disabled = false;
   $("#loading").classList.add("done");
   requestAnimationFrame(loop);
 }

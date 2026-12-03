@@ -839,6 +839,7 @@ export function buildHouse(model, opts = {}) {
       const [x, y, z, L, ux, uy, d, h] = a; pos.set(x, z, y); q.setFromAxisAngle(Yax, -Math.atan2(uy, ux)); sc.set(L, h, d);
     });
     Q.studs = studInst.length;
+    Q.cut = Q.cut || {}; Q.cut.studs = studInst.map((a) => [Math.round((a[3] - a[2]) * 1000) / 1000, a[6] > 0.4 ? 6 : 4, Math.round(a[0] * 100) / 100, Math.round(a[1] * 100) / 100, Math.round(a[2] * 100) / 100, Math.round(a[3] * 100) / 100]); Q.cut.headers = headerInst.map((a) => Math.round(a[3] * 100) / 100);
   }
 
   /* ---- roofs ---- */
@@ -1057,6 +1058,7 @@ export function buildHouse(model, opts = {}) {
     });
     im.castShadow = true; pick(im, "Rafter · 2x10 @ 24\" o.c. (detail 17, sheet 11)"); G.framing.add(im);
     Q.rafters = rafters.length;
+    Q.cut = Q.cut || {}; Q.cut.rafters = rafters.map((r) => Math.round(Math.hypot(r[3] - r[0], r[4] - r[1], r[5] - r[2]) * 100) / 100);
   }
 
   /* ---- chimneys ---- */
@@ -1233,6 +1235,7 @@ export function buildHouse(model, opts = {}) {
     joists.forEach(([x, a, b, z], i) => { m4.makeScale(0.2, 0.99, b - a); m4.setPosition(x, z - 0.6, (a + b) / 2); im.setMatrixAt(i, m4); });
     im.castShadow = true; pick(im, "Floor I-joist · 11⅞\" TJI @ 16\" o.c. (second floor)"); G.framing.add(im);
     Q.joists = joists.length;
+    Q.cut = Q.cut || {}; Q.cut.joists = joists.map(([, a, b]) => Math.round((b - a) * 100) / 100);
 
     // stair: 20 risers @ 7.5" (sheet 3)
     const st = new Buf();
