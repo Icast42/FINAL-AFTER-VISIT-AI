@@ -1165,28 +1165,32 @@ function tickWalk(now) {
   $$("[data-mv]").forEach((b) => { b.addEventListener("pointerdown", (e) => { e.preventDefault(); walk.pad = b.dataset.mv; }); b.addEventListener("pointerleave", () => (walk.pad = null)); });
 }
 
-/* ───────── intelligence panel (BOM, optimization, QC, recommendations, versions) ───────── */
-let intel = null;
-$("#intelBtn").addEventListener("click", async () => {
+/* ───────── construction workspace (15 tabs; replaces the 5-tab Intelligence modal) ───────── */
+let ws = null;
+async function openWorkspace(tabId) {
   if (!H) return;
-  if (!intel) {
-    const mod = await import("./intel.js?v=14");
-    intel = mod.createIntel({
-      H, priceIt, money,
-      getState: () => ({ opt: S.opt, tier: S.tier }),
+  if (!ws) {
+    const [mod, intelMod] = await Promise.all([import("./workspace.js?v=1"), import("./intel.js?v=15")]);
+    ws = mod.createWorkspace({
+      H, priceIt, money, SOURCES, SCHEDULE, cashFlow, intel: intelMod,
+      lineItems: (Q, meta, opt) => priceIt(Q, meta, opt).L,
+      getState: () => ({ opt: { ...S.opt }, tier: S.tier }),
       applyOpt: (o, tier) => {
         Object.assign(S.opt, o); S.tier = tier;
         $("#fee").value = S.opt.fee; $("#cont").value = S.opt.cont; $("#esc").value = S.opt.esc;
         $("#optSite").checked = S.opt.site; $("#optPool").checked = S.opt.pool; $("#optSoft").checked = S.opt.soft;
         $$("#tierSeg button").forEach((x) => x.setAttribute("aria-pressed", String(+x.dataset.tier === tier)));
-        renderEstimate(); toast("Version applied to the estimate");
+        renderEstimate(); saveHash();
       },
       flyRoom: ([x, y, lvl]) => { if (walk.on) walkStop(); setFloor(lvl === 2 ? "2" : "1"); flyTo([x + 22, (lvl === 2 ? H.FFL2 : 0) + 48, y + 30], [x, lvl === 2 ? H.FFL2 : 0, y]); },
+      highlight: (keys, label) => highlight(new Set(keys), label),
+      showLayer: (name) => xrPreset(XR[name] ? name : "all"),
     });
-    window.__twin.intel = intel;
+    window.__twin.workspace = ws;
   }
-  intel.open();
-});
+  ws.open(tabId);
+}
+$("#intelBtn").addEventListener("click", () => openWorkspace());
 
 /* ───────── boot ───────── */
 async function boot() {
@@ -1225,6 +1229,7 @@ async function boot() {
   booting = false;
   loadTools().then(loadExperience).catch((e) => console.warn("experience unavailable", e.message));
   $("#intelBtn").disabled = false; $("#walkBtn").disabled = false;
+  if (/[#&]pkg=/.test(location.hash)) openWorkspace(); // QR deep link to an installer package
   $("#loading").classList.add("done");
   requestAnimationFrame(loop);
 }
