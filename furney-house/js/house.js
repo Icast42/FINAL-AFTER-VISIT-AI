@@ -1402,7 +1402,7 @@ export function buildHouse(model, opts = {}) {
       else if (f.t === "wh") { bx(stl, f.x, f.y, 1.4, 0.8, b + 4.0, b + 6.2); }
       else if (f.t === "ws") { bx(por, f.x, f.y, 1.2, 1.2, b, b + 4.0); }
       else if (f.t === "grill") { bx(stl, f.x, f.y, 1.8, 3.2, b + 2.9, b + 3.6); }
-      else if (f.t === "pool") { bx(stl, f.x, f.y, 3, 6, b, b + 3.5); }
+      else if (f.t === "pool") { /* pool equipment is built on its pad with the site equipment */ }
       else if (f.t === "fp") { const fb = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.3, 4.2), new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xff7a2a, emissiveIntensity: 0.9 })); fb.position.set(f.x, b + 1.6, f.y); if (Math.abs(f.y - 8.4) > 1) fb.rotation.y = Math.PI / 2; G.fixtures.add(pick(fb, f.label)); }
       Q.plumbingFixtures += ["hb", "fp", "grill", "range"].includes(f.t) ? 0 : 1;
     }
@@ -1753,6 +1753,71 @@ export function buildHouse(model, opts = {}) {
     }
   }
 
+  /* ---- site equipment (sheets 2-4): A/C condensers on pads behind 4' stone screen walls, pool equipment pad behind
+     5' screen walls, generator pad at the garage, water well and cistern (sheet 2) ---- */
+  {
+    const eqZ = (x, y) => { for (const pd of landPads) if (ringsIn(pd.rings, x, y)) return pd.z(x, y) + 0.02; return ground(x, y); };
+    const scr = new Buf(), padB = new Buf();
+    const screenWall = (x0, y0, x1, y1, h, label) => {
+      const L = Math.hypot(x1 - x0, y1 - y0), u = [(x1 - x0) / L, (y1 - y0) / L], cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      let zlo = 1e9, zsum = 0; for (let k = 0; k <= 4; k++) { const z = eqZ(x0 + (x1 - x0) * k / 4, y0 + (y1 - y0) * k / 4); zlo = Math.min(zlo, z); zsum += z / 5; }
+      boxFaces(scr, scr, scr, scr, cx, cy, u, L, 0.67, zlo - 0.4, zsum + h, null, true, scr);
+      Q.screenWallLF = (Q.screenWallLF || 0) + L;
+    };
+    const pad = (x, y, w, d, t = 0.33) => { let z = -1e9; for (const [i, j] of [[0, 0], [-1, -1], [-1, 1], [1, -1], [1, 1]]) z = Math.max(z, eqZ(x + i * w / 2, y + j * d / 2)); boxFaces(padB, padB, padB, padB, x, y, [1, 0], w, d, z - 0.25, z + t, null, true, padB); return z + t; };
+    const dark = new THREE.MeshStandardMaterial({ color: 0x2b2e31, roughness: 0.7, metalness: 0.4 });
+    const add = (geo, mat, x, z, y, label, ry = 0) => { const mm = new THREE.Mesh(geo, mat); mm.position.set(x, z, y); mm.rotation.y = ry; mm.castShadow = true; mm.receiveShadow = true; G.exterior.add(pick(mm, label)); return mm; };
+    // condensers: louvered coil box, corner posts, top with fan guard
+    model.hvac.condensers.forEach(([x, y], i) => {
+      const z = pad(x, y, 4.0, 4.0), lab = `A/C condenser ${i + 1} · heat pump on 4" concrete pad (sheet 3; unit size assumed)`;
+      add(new THREE.BoxGeometry(2.8, 2.9, 2.8), dark, x, z + 1.6, y, lab);
+      for (const [dx, dy] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) add(new THREE.BoxGeometry(0.22, 3.0, 0.22), M.unit, x + dx * 1.42, z + 1.6, y + dy * 1.42, lab);
+      add(new THREE.BoxGeometry(3.06, 0.22, 3.06), M.unit, x, z + 3.18, y, lab);
+      add(new THREE.BoxGeometry(3.06, 0.14, 3.06), M.unit, x, z + 0.17, y, lab);
+      add(new THREE.CylinderGeometry(1.15, 1.15, 0.08, 28), dark, x, z + 3.3, y, lab);
+      add(new THREE.CylinderGeometry(0.35, 0.35, 0.16, 16), M.unit, x, z + 3.36, y, lab);
+    });
+    screenWall(-74.6, 4.5, -68.9, 4.5, 4, "west A/C"); screenWall(-74.6, 21.9, -68.9, 21.9, 4, "west A/C");
+    screenWall(64.4, 27.6, 70.8, 27.6, 4, "east A/C");
+    // pool equipment pad (sheet 3: x -76.6..-69.5) between two 5' stone screen walls; equipment by the pool contractor
+    {
+      const z = pad(-73.1, -44.1, 7.2, 12.6), lab = "Pool equipment · pumps, filter, heater, automation (selection by pool contractor; sizes assumed)";
+      add(new THREE.BoxGeometry(2.4, 3.0, 2.0), M.unit, -73.6, z + 1.5, -40.2, lab); // heater
+      add(new THREE.BoxGeometry(2.5, 0.12, 2.1), dark, -73.6, z + 3.06, -40.2, lab);
+      add(new THREE.CylinderGeometry(0.85, 0.85, 3.4, 24), new THREE.MeshStandardMaterial({ color: 0xcfc6b4, roughness: 0.5 }), -73.6, z + 1.7, -44.2, lab); // cartridge filter
+      add(new THREE.SphereGeometry(0.85, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xcfc6b4, roughness: 0.5 }), -73.6, z + 3.4, -44.2, lab);
+      for (const py of [-47.0, -48.6]) { // two variable-speed pumps
+        add(new THREE.BoxGeometry(1.9, 1.0, 1.0), dark, -73.6, z + 0.6, py, lab);
+        const mo = add(new THREE.CylinderGeometry(0.45, 0.45, 1.1, 18), M.unit, -72.3, z + 0.75, py, lab); mo.rotation.z = Math.PI / 2;
+      }
+      add(new THREE.BoxGeometry(0.25, 2.2, 1.6), M.unit, -76.2, z + 3.2, -44.2, lab); // automation / timer panel on a post
+      add(new THREE.BoxGeometry(0.2, 4.0, 0.2), dark, -76.2, z + 2.0, -44.2, lab);
+      const pvc = new THREE.MeshStandardMaterial({ color: 0xf0f0ec, roughness: 0.6 });
+      for (const [y0, y1] of [[-48.6, -44.2], [-44.2, -40.2]]) { const pp = add(new THREE.CylinderGeometry(0.11, 0.11, y1 - y0, 10), pvc, -74.9, z + 0.9, (y0 + y1) / 2, lab); pp.rotation.x = Math.PI / 2; }
+      const pp = add(new THREE.CylinderGeometry(0.11, 0.11, 7.0, 10), pvc, -70.8, z + 0.9, -44.6, lab); pp.rotation.x = Math.PI / 2;
+      screenWall(-77.2, -51.3, -67.9, -51.3, 5, "pool equipment"); screenWall(-77.2, -37.2, -67.9, -37.2, 5, "pool equipment");
+    }
+    // generator pad on the north side of the garage (sheet 4 GENERATOR AREA; WP/GFI + disconnect at -125, 19.6)
+    {
+      const z = pad(-129.0, 17.2, 5.5, 3.2), lab = "Standby generator on concrete pad · GENERATOR AREA (sheet 4; unit by owner/electrician)";
+      add(new THREE.BoxGeometry(4.0, 2.4, 2.1), new THREE.MeshStandardMaterial({ color: 0xbfc3bd, roughness: 0.45, metalness: 0.3 }), -129.0, z + 1.2, 17.2, lab);
+      add(new THREE.BoxGeometry(4.1, 0.16, 2.2), dark, -129.0, z + 2.45, 17.2, lab);
+    }
+    // water well (wellhead + pitless cap) and rainwater cistern (≈11' dia.), sheet 2
+    {
+      const gw = eqZ(-170.1, 88.3);
+      add(new THREE.BoxGeometry(2.2, 0.33, 2.2), M.conc, -170.1, gw + 0.1, 88.3, "Water well · wellhead on pad (sheet 2)");
+      add(new THREE.CylinderGeometry(0.28, 0.28, 1.6, 16), M.unit, -170.1, gw + 1.0, 88.3, "Water well · wellhead on pad (sheet 2)");
+      add(new THREE.CylinderGeometry(0.36, 0.36, 0.22, 16), dark, -170.1, gw + 1.85, 88.3, "Water well · wellhead on pad (sheet 2)");
+      const gc = eqZ(-189.3, 105.5), cl = "Rainwater cistern · ≈11' dia. (sheet 2; capacity not given)";
+      add(new THREE.CylinderGeometry(5.4, 5.4, 9.0, 40, 1, false), new THREE.MeshStandardMaterial({ color: 0x9aa09c, roughness: 0.35, metalness: 0.6 }), -189.3, gc + 4.5, 105.5, cl);
+      add(new THREE.ConeGeometry(5.6, 1.4, 40), new THREE.MeshStandardMaterial({ color: 0x8e9490, roughness: 0.35, metalness: 0.6 }), -189.3, gc + 9.7, 105.5, cl);
+      add(new THREE.CylinderGeometry(6.0, 6.0, 0.4, 40), M.conc, -189.3, gc + 0.1, 105.5, cl);
+    }
+    addMesh(G.exterior, scr.geo(), M.stone, "Stone screen wall · 4' at A/C, 5' at pool equipment (sheet 3)");
+    addMesh(G.exterior, padB.geo(), M.conc, "Concrete equipment pad · 4\" (sheet 3)");
+  }
+
   /* ---- MEP systems ---- */
   buildElectrical(model, G, M, Q, pick, roomAt, ffl2At, ROUTE);
   buildPlumbing(model, G, M, Q, pick, roofAt, ffl2At, ROUTE);
@@ -1983,7 +2048,7 @@ function buildHVAC(model, G, M, Q, pick, ffl2At, RT, roomAt) {
   const FFL2 = model.meta.l2ffl;
   const H = model.hvac;
   const box = (x, y, z, w, h, d, mat, label) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, z, y); m.castShadow = true; G.hvac.add(label ? pick(m, label) : m); return m; };
-  H.condensers.forEach(([x, y], i) => box(x, y, 1.8, 3.0, 3.4, 3.0, M.unit, `Condenser ${i + 1} · heat pump (pads shown on sheet 3)`));
+  // condenser units are built with the site equipment (G.exterior), on their pads at grade
   const flexR = 0.33, flex = [], ducts = [];
   const rooms = model.rooms.filter((r) => r.name && Math.abs(r.area) > 30);
   for (const a of H.ahu) {
