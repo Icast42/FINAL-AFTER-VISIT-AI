@@ -693,6 +693,26 @@ function tagMeshes() {
     if (/shower glass/i.test(info)) keys = ["specialties"];
     if (/BBQ|grill/i.test(info)) keys = ["outkitchen"];
     if (/LiftMaster|878MAX|garage door/i.test(info)) keys = ["garagedoors"];
+    const lab = typeof info === "string" ? info : String((info && info.label) || "");
+    if (!keys.length && lab) { // selections-book products: one material per finish, so match by what they are
+      if (/hearth/i.test(lab)) keys = ["intstone"];
+      else if (/^(Cabinetry|Cabinet doors|Cabinet hardware|Vanity( doors)?|Open shelving|Closet rods)/.test(lab)) keys = ["cabinets"];
+      else if (/^(Countertop|Backsplash)/.test(lab)) keys = ["counters"];
+      else if (/^Vanity mirror/.test(lab)) keys = ["specialties"];
+      else if (/^Door hardware/.test(lab)) keys = ["intdoors"];
+      else if (/^Range hood/.test(lab)) keys = ["drywall", "paint"];
+      else if (/^Shower wall tile/.test(lab)) keys = ["walltile"];
+      else if (/^Shower floor tile/.test(lab)) keys = ["tilefloor"];
+      else if (/^(Shower door hinges|Priya|Toilet tissue)/.test(lab)) keys = ["specialties"];
+      else if (/^Tankless/.test(lab)) keys = ["plumbmisc"];
+      else if (/^(Thermostat|Supply register|High sidewall)/.test(lab)) keys = ["hvac"];
+      else if (/^Closet rod/.test(lab)) keys = ["cabinets"];
+      else if (/^Front-load washer/.test(lab)) keys = ["appliances"];
+      else if (/^Pull-down attic stair/.test(lab)) keys = ["stair"];
+      else if (/^(Coyote|Avallon|Signature Hardware Ortega)/.test(lab)) keys = ["outkitchen"];
+      else if (/^(Wolf|Miele|Landmark|Sub-Zero|Bosch|Fisher|LG |JennAir|InSinkErator)/.test(lab)) keys = ["appliances"];
+      else if (/^(Blanco|Brizo|Kohler|Signature Hardware|California Faucets|Jacuzzi|ThermaSol|Steam shower|Alcove|Tub \/ shower|Linkasink)|sink\b/i.test(lab)) keys = ["plumbfix"];
+    }
     if (grp === "site" && o.material.map && o.material.map === M.stone.map) keys = ["retaining"];
     if (grp === "landscape" && (o.material === M.stone || o.material === M.counter)) keys = ["pool"];
     if (grp === "fixtures" && o.material === M.cab) keys = ["cabinets"];

@@ -8,6 +8,32 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { Buf, box, boxFaces, slab, P, V3, inPoly, polyArea, placed, yawOf } from "./geom.js?v=26";
 import { products, deviceMaterial } from "./devices.js?v=26";
 import * as PR from "./products.js?v=26";
+import * as TX from "./textures.js?v=26";
+
+// products.js output collected by (material, label) and merged into one mesh each at the end
+function prodSink(C) {
+  const { M } = C, PM = prodMats(M), SM = selMats(M), groups = new Map();
+  const base = { por: M.porcelain, chrome: M.chrome, steel: M.steel, dark: M.hw, white: PM.white, bowl: PM.bowl, bowlSteel: PM.bowlSteel, glass: PM.glass, copper: PM.copper, clear: M.glass };
+  const matOf = (k, zone) => (k === "panel" ? SM.cab[(ZONE_FIN[zone] || {}).cab || "oak"] : base[k] || SM[k]);
+  return {
+    matOf,
+    put(o, x, y, z, yaw, zone, label) {
+      for (const k in o) {
+        if (!o[k] || !o[k].length) continue; const m = matOf(k, zone); if (!m || !m.isMaterial) continue;
+        const key = m.uuid + "|" + (label || ""); let g = groups.get(key); if (!g) groups.set(key, (g = { m, label, list: [] }));
+        for (const q of o[k]) g.list.push(placed(q, x, y, z, yaw));
+      }
+    },
+    flush(grp) {
+      for (const { m, label, list } of groups.values()) {
+        const g = mergeGeometries(list, false); if (!g) continue;
+        const me = new THREE.Mesh(g, m); me.castShadow = !m.transparent && !m.emissiveMap; me.receiveShadow = true; if (m.transparent) me.renderOrder = 5;
+        grp.add(label ? C.pick(me, label) : me);
+      }
+      groups.clear();
+    },
+  };
+}
 
 /* ───────── shared spatial queries ───────── */
 export function makeQueries(C) {
@@ -97,6 +123,107 @@ function prodMats(M) {
   return M._pr;
 }
 
+/* ───────── Final Selections (selections book 12/2026): finishes per room ───────── */
+// Cabinet finish (p13 / p6), countertop (p3–4), splash and edge per room. Zones come from the casework / fixture label,
+// else from the room the point is in.
+const ZONE_FIN = {
+  kitchen: { cab: "oak", ctr: "negresco", shaker: true, splash: "kitTile" },
+  island: { cab: "oak", ctr: "ijen", shaker: true, edge: 2.75 / 12 }, // 2-3/4" mitered edge
+  great: { cab: "oak", ctr: "negresco" },
+  pantry: { cab: "cheat", ctr: "montblanc" },
+  utility: { cab: "cheat", ctr: "beverly", splashH: 4 / 12 }, craft: { cab: "cheat", ctr: "beverly", splashH: 4 / 12 }, mud: { cab: "cheat", ctr: "beverly" },
+  game: { cab: "russet", ctr: "cloud" }, den: { cab: "russet", ctr: "negresco" }, study: { cab: "russet", ctr: "negresco" },
+  outdoor: { cab: "stoneExt", ctr: "blackpearl" },
+  pwdr1: { cab: "russet", ctr: "cosmic", splashH: 0.75 }, pwdr2: { cab: "balboa", ctr: "macaubus" },
+  primary: { cab: "oak", ctr: "rhino" }, wic: { cab: "balboa", ctr: "rhino" },
+  bath2: { cab: "russet", ctr: "infinity" }, bath3: { cab: "balboa", ctr: "montblanc" }, bath4: { cab: "balboa", ctr: "montblanc" },
+  bath5: { cab: "cheat", ctr: "beverly" }, bath6: { cab: "russet", ctr: "mustang", edge: 2.75 / 12 },
+};
+// plumbing finish per room (pp. 14–19): lav / shower trim finish key and toilet lever
+const ZONE_PLUMB = {
+  kitchen: "gold", pantry: "gold", utility: "gold", game: "black", outdoor: "steel",
+  primary: "fgold", bath2: "gold", bath3: "bgold", bath4: "bgold", bath5: "nickel", bath6: "gold", pwdr1: "black", pwdr2: "chrome",
+};
+const LEVER = { pwdr1: "black", pwdr2: "chrome", bath2: "bgold", bath3: "bgold", bath4: "bgold", bath5: "nickel", bath6: "bgold" };
+const GLASS_HW = { primary: "fgold", bath2: "bgold", bath3: "bgold", bath4: "bgold", bath5: "nickel", bath6: "bgold" }; // p12 shower door hardware
+function zoneOfText(s) {
+  s = s || "";
+  if (/outdoor|grill/i.test(s)) return "outdoor";
+  if (/island/i.test(s)) return "island";
+  if (/pantry|wet bar|FRZ|REF col|coffee|over 24/i.test(s)) return "pantry";
+  if (/game/i.test(s)) return "game";
+  if (/utility|washer|dog/i.test(s)) return "utility";
+  if (/craft/i.test(s)) return "craft";
+  if (/mud/i.test(s)) return "mud";
+  if (/powder 1|pwdr 1/i.test(s)) return "pwdr1";
+  if (/powder 2|pwdr 2/i.test(s)) return "pwdr2";
+  const m = /bath\s*(\d)/i.exec(s); if (m) return "bath" + m[1];
+  if (/primary w\.?i\.?c/i.test(s)) return "wic";
+  if (/primary|tub deck|steam|UM tub/i.test(s)) return "primary";
+  if (/great/i.test(s)) return "great";
+  if (/study/i.test(s)) return "study";
+  if (/\bden\b/i.test(s)) return "den";
+  if (/kitchen|ref|dishwasher|48" range/i.test(s)) return "kitchen";
+  return null;
+}
+function zoneAt(C, x, y, lvl, label) {
+  const z = zoneOfText(label); if (z) return z;
+  const r = C.roomAt(x, y, lvl); return (r && zoneOfText(r.name)) || "kitchen";
+}
+// materials for the selections: finishes (metal), cabinet paints / stains, slabs, tile, refractory
+function selMats(M) {
+  if (M._sel) return M._sel;
+  const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0, ...o });
+  const pbr = (s, o = {}, ns = 1) => std({ map: s.map, normalMap: s.normalMap, normalScale: new THREE.Vector2(ns, ns), roughnessMap: s.roughnessMap, aoMap: s.aoMap, aoMapIntensity: 0.8, roughness: 1, ...o });
+  const metal = (c, r) => std({ color: c, roughness: r, metalness: 1 });
+  const back = (c, r) => std({ color: c, roughness: r, side: THREE.BackSide });
+  const tint = (m, c) => { const q = m.clone(); q.color = new THREE.Color(c); return q; };
+  const S = {
+    gold: metal(0xd2b07a, 0.3), // Brizo Luxe Gold: champagne brass
+    fgold: metal(0xdcb468, 0.2), // California Faucets French Gold: warmer, brighter, polished
+    bgold: metal(0xc79e62, 0.4), // Signature Hardware Brushed Gold / satin brass
+    nickel: metal(0xbdb7ad, 0.34), pnickel: metal(0xd3cdc2, 0.1),
+    black: std({ color: 0x1c1c1c, roughness: 0.62, metalness: 0.25 }),
+    red: std({ color: 0x9a1418, roughness: 0.28, metalness: 0.2 }), // Wolf red knobs
+    gsteel: std({ color: 0x6f7275, roughness: 0.32, metalness: 0.85 }),
+    lit: std({ color: 0x0c0d0f, emissive: 0xbfd6ff, emissiveIntensity: 0.55, roughness: 0.2 }),
+    tint: std({ color: 0x1a1d20, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.28, depthWrite: false }), // cooler door glass: low-E, lightly tinted
+    cinder: back(0x5a5753, 0.62), coal: back(0x262626, 0.6), concrete: back(0x2c2c2b, 0.85), // SILGRANIT Cinder / Coal Black, Linkasink black concrete
+    wine: std({ map: TX.coolerTex("wine"), emissive: 0xffffff, emissiveMap: TX.coolerTex("wine"), emissiveIntensity: 0.35, roughness: 0.6 }),
+    bev: std({ map: TX.coolerTex("bev"), emissive: 0xffffff, emissiveMap: TX.coolerTex("bev"), emissiveIntensity: 0.2, roughness: 0.6 }),
+  };
+  // cabinets (p13): rift white oak natural (kitchen, great room, primary bath), Russet on clear alder (game, den, study,
+  // powder 1, baths 2 & 6), Benjamin Moore Cheating Heart 1618 paint (pantry, utility, mud, craft, bath 5), Balboa Mist
+  // OC-27 paint (baths 3 & 4, powder 2, primary WIC)
+  S.cab = { oak: M.cab, russet: tint(M.door, 0xc0927c), cheat: std({ color: 0x4b4946, roughness: 0.42 }), balboa: std({ color: 0xd8d3ca, roughness: 0.42 }), stoneExt: M.stone };
+  // slabs (p3–4)
+  const slab = (o, rough = 1) => pbr(TX.slabStoneSet(o), {}, rough);
+  S.ctr = {
+    negresco: slab({ seed: 81, base: "#2b2b2d", vein: "#a4a39f", vein2: "#6d6c69", veinK: 0.75, fineK: 0.5, s1: 40, s2: 70, cloudK: 0.1, flecks: 0.04, fleckCol: "#5c5b58", rough: 0.34, res: 1024 }), // Negresco: black with white veining (honed)
+    ijen: slab({ seed: 83, base: "#74838e", cloud2: "#93a1aa", vein: "#dde2e4", vein2: "#3f4c58", veinK: 0.8, fineK: 0.6, s1: 22, s2: 50, cloudK: 0.14, warp: 1.5, rough: 0.14, res: 1024 }), // Ijen Blue quartzite
+    montblanc: slab({ seed: 85, base: "#e7e5e1", vein: "#9b9c9d", vein2: "#c2c2c0", veinK: 0.55, fineK: 0.5, d1: [1, 4], s1: 34, cloudK: 0.06, rough: 0.16, res: 512 }),
+    beverly: slab({ seed: 87, base: "#8d9aa4", cloud2: "#a9b3b9", vein: "#dfe3e4", vein2: "#5c6a75", veinK: 0.6, fineK: 0.4, cloudK: 0.1, rough: 0.18, res: 512 }),
+    cloud: slab({ seed: 89, base: "#e9e8e5", cloud2: "#d3d3d1", vein: "#b9b9b7", veinK: 0.35, fineK: 0.3, cloudK: 0.1, rough: 0.16, res: 512 }),
+    blackpearl: slab({ seed: 91, base: "#1f2022", vein: "#3a3b3e", veinK: 0.2, fineK: 0.2, flecks: 0.1, fleckCol: "#8a8f96", rough: 0.55, leather: 0.06, res: 512 }), // leathered
+    cosmic: slab({ seed: 93, base: "#ecebe7", vein: "#7d7972", vein2: "#a8a39a", veinK: 0.8, fineK: 0.5, s1: 22, rough: 0.4, leather: 0.04, res: 512 }),
+    macaubus: slab({ seed: 95, base: "#e8e8e4", vein: "#8f948f", vein2: "#b7bab4", veinK: 0.7, fineK: 0.6, d1: [1, 3], s1: 30, rough: 0.16, res: 512 }),
+    rhino: slab({ seed: 97, base: "#eeede9", vein: "#7f8184", vein2: "#a9aaac", veinK: 1, fineK: 0.6, s1: 20, s2: 44, warp: 1.7, rough: 0.14, res: 1024 }), // Bianco Rhino marble
+    infinity: slab({ seed: 99, base: "#efeeeb", vein: "#bdbcb8", veinK: 0.45, fineK: 0.35, rough: 0.15, res: 512 }),
+    mustang: slab({ seed: 101, base: "#ecebe7", vein: "#8a8580", vein2: "#b9b4ac", veinK: 0.7, fineK: 0.5, s1: 24, rough: 0.15, res: 512 }),
+    limestone: slab({ seed: 103, base: "#e4dccb", vein: "#d2c8b4", veinK: 0.25, fineK: 0.2, cloudK: 0.08, flecks: 0.03, fleckCol: "#cbbfa8", rough: 0.75, res: 512 }), // smooth-cut white limestone
+  };
+  S.kitTile = pbr(TX.wallTileSet({ w: 12, h: 3, ft: 4, base: "#ebe8e2", grout: "#f1efea", bond: 0.5, vein: "#a8a49c", veinK: 0.5, gloss: 0.38, seed: 7 }), {}, 0.9); // Calacatta Renaissance honed 3x12, Arctic White grout
+  S.hood = TX.macro(std({ color: 0x2f2d2b, roughness: 0.85 }), { scale: 2.2, amt: 0.08, scale2: 0.6, amt2: 0.05 }); // Roman Clay "Fade to Black"
+  S.shower = {
+    primary: [pbr(TX.wallTileSet({ w: 24, h: 12, ft: 4, base: "#a3a4a3", grout: "#9c9d9c", bond: 0.5, gw: 0.0625, tone: 0.04, gloss: 0.5, seed: 11 }), {}, 0.8), pbr(TX.roundsSet({ base: "#8b9093", grout: "#9fa2a3" }), {}, 1)],
+    bath2: [pbr(TX.wallTileSet({ w: 3, h: 12, ft: 3, base: "#ece9e1", grout: "#f2f1ec", bond: 0.5, tone: 0.07, gloss: 0.12, zellige: 1, seed: 13 }), {}, 1), pbr(TX.wallTileSet({ w: 2, h: 2, ft: 1, base: "#dad8d2", grout: "#eeedea", bond: 0, gloss: 0.4, seed: 15, res: 512 }), {}, 1)],
+    bath6: [pbr(TX.wallTileSet({ w: 3, h: 8, ft: 2, base: "#e3dccb", grout: "#b8b2a6", bond: 0.5, tone: 0.05, gloss: 0.12, zellige: 0.5, seed: 17 }), {}, 1), pbr(TX.wallTileSet({ w: 2, h: 2, ft: 1, base: "#eeece8", grout: "#f4f3f0", bond: 0, vein: "#c2a878", veinK: 0.5, gloss: 0.3, seed: 19, res: 512 }), {}, 1)],
+  };
+  S.herring = pbr(TX.herringboneSet({ base: "#b48a64", mortar: "#5a4a3d", soot: 0.35 }), {}, 1); // Biltmore herringbone refractory
+  S.herringW = pbr(TX.herringboneSet({ base: "#e9e5dc", mortar: "#b9b3a8", seed: 14, tone: 0.06 }), {}, 1); // white herringbone panels (patio)
+  M._sel = S; return S;
+}
+
 // append any three geometry (scene coordinates) to a Buf, uv from plan x / height
 function bufGeo(buf, g) {
   const q = g.index ? g.toNonIndexed() : g, ps = q.attributes.position, ns = q.attributes.normal;
@@ -156,11 +283,27 @@ function hostUnderCabinetLights(C, Qy) {
 
 export function buildCasework(C, Qy) {
   const { model, M, G, Q, addMesh } = C;
-  const cab = new Buf(), fr = new Buf(), van = new Buf(), vanF = new Buf(), ctr = new Buf(), pull = new Buf(), dryB = new Buf(), stn = new Buf(), shelfB = new Buf(), splash = new Buf(), hw = new Buf();
+  const SM = selMats(M), PS = prodSink(C);
+  // buffers per finish zone (cabinet finish, slab and splash differ room by room: selections pp. 3–4, 13)
+  const pools = new Map();
+  const poolOf = (z) => { if (!pools.has(z)) pools.set(z, { cab: new Buf(), fr: new Buf(), van: new Buf(), vanF: new Buf(), ctr: new Buf(), splash: new Buf(), shelf: new Buf() }); return pools.get(z); };
+  let zone = "kitchen", ZF = ZONE_FIN.kitchen, cab, fr, van, vanF, ctr, splash, shelfB;
+  const setZone = (z) => { zone = z; ZF = ZONE_FIN[z] || ZONE_FIN.kitchen; ({ cab, fr, van, vanF, ctr, splash, shelf: shelfB } = poolOf(z)); };
+  setZone("kitchen");
+  const pull = new Buf(), dryB = new Buf(), stn = new Buf(), hw = new Buf(), lime = new Buf(), neg = new Buf();
   const appS = new Buf(), appG = new Buf();
   const frames = new Map(), mirB = new Buf(), mirF = new Buf(), mirE = new Buf(), porB = new Buf(), basB = new Buf();
-  const sinkParts = { bowl: [], bowlSteel: [], chrome: [], dark: [] }; // undermount bowls hung under the counter cut-outs
   const ctrAdd = (g) => { const q = g.index ? g.toNonIndexed() : g, ps = q.attributes.position, ns = q.attributes.normal; for (let i = 0; i < ps.count; i++) { ctr.p.push(ps.getX(i), ps.getY(i), ps.getZ(i)); ctr.n.push(ns.getX(i), ns.getY(i), ns.getZ(i)); ctr.uv.push(ps.getX(i), ps.getZ(i)); } };
+  // the selected sink for each bowl (selections pp. 14–19): cut-out (inside of the bowl), depth, corner radius, material
+  const sinkSpec = (q, zn) => {
+    if (q.t === "lav") return zn === "pwdr1" ? { w: 1.5, d: 1.02, dep: 0.45, r: 0.03, key: "concrete", drain: "black", name: "Linkasink AC01UM 21\" rectangular concrete undermount · black, grid drain (selections p15)" }
+      : { w: 1.52, d: 1.02, dep: 0.52, r: 0.1, key: "bowl", drain: ZONE_PLUMB[zn] || "chrome", name: "Signature Hardware Myers 21\" rectangular porcelain undermount · white (selections pp. 15–19)" };
+    if (q.t === "ksink") return { w: 2.5, d: 1.33, dep: 0.78, r: 0.07, key: "cinder", drain: "gsteel", name: "Blanco Precis 441478 32\" SILGRANIT undermount single bowl · Cinder (selections p14)" };
+    if (q.t === "usink") return { w: 1.83, d: 1.5, dep: 1.0, r: 0.07, key: "cinder", drain: "gsteel", name: "Blanco Liven 401923 25\" SILGRANIT laundry sink · Cinder (selections p14)" };
+    if (zn === "game") return { w: 1.0, d: 1.33, dep: 0.62, r: 0.06, key: "coal", drain: "black", name: "Blanco Precis 442932 13-3/4\" SILGRANIT bar sink · Coal Black (selections p15)" };
+    if (zn === "outdoor") return { w: 1.83, d: 1.33, dep: 0.83, r: 0.04, key: "bowlSteel", drain: "chrome", name: "Signature Hardware Ortega 24\" stainless undermount (selections p14)" };
+    return { w: 1.79, d: 1.33, dep: 0.75, r: 0.07, key: "cinder", drain: "gsteel", name: "Blanco Precis 522412 23-1/2\" SILGRANIT undermount · Cinder (selections p14)" };
+  };
   // a counter slab with real openings for its undermount sinks (sheet 8): extruded top with eased edges, the bowl below
   const counter = (c, cx, cy, a, f, Lc, Dc, z0, th, b) => {
     const sinks = model.plumbing.fixtures.filter((q) => q.lvl === c.lvl && /^(lav|ksink|sink|usink)$/.test(q.t) && Math.abs((q.x - cx) * a[0] + (q.y - cy) * a[1]) < Lc / 2 && Math.abs((q.x - cx) * f[0] + (q.y - cy) * f[1]) < Dc / 2 + 0.3);
@@ -168,14 +311,14 @@ export function buildCasework(C, Qy) {
     const det = a[0] * f[1] - a[1] * f[0], fz = det < 0 ? [-f[0], -f[1]] : f, sg = det < 0 ? -1 : 1;
     const shp = PR.rrShape(Lc, Dc, 0.02);
     for (const q of sinks) {
-      const lav = q.t === "lav", big = q.t === "ksink", w = lav ? 1.45 : big ? 2.6 : 1.4, d = lav ? 1.0 : big ? 1.5 : 1.2, r = lav ? 0.3 : 0.08;
+      const zq = zoneAt(C, q.x, q.y, q.lvl, q.label), sp = sinkSpec(q, zq), { w, d, r } = sp;
       const s0 = Math.max(-Lc / 2 + w / 2 + 0.15, Math.min(Lc / 2 - w / 2 - 0.15, (q.x - cx) * a[0] + (q.y - cy) * a[1]));
       const t0 = Math.max(-Dc / 2 + d / 2 + 0.2, Math.min(Dc / 2 - d / 2 - 0.25, (q.x - cx) * f[0] + (q.y - cy) * f[1]));
       shp.holes.push(PR.rrShape(w, d, r, s0, t0 * sg, true));
-      const o = PR.undermountBowl(w + 0.08, d + 0.08, lav ? 0.55 : 0.78, r + 0.04, !lav), yaw = Math.atan2(f[0], f[1]);
+      const o = PR.sinkBowl(w + 0.06, d + 0.06, sp.dep, r + 0.03, sp.key, sp.drain, 0), yaw = Math.atan2(f[0], f[1]);
       const hx = cx + a[0] * s0 + f[0] * t0, hy = cy + a[1] * s0 + f[1] * t0;
-      for (const k of Object.keys(sinkParts)) for (const g of o[k]) sinkParts[k].push(placed(g, hx, hy, z0, yaw));
-      q._cut = { x: hx, y: hy, z: z0 + th, w, d }; // the fixture builder sets the faucet behind this opening
+      PS.put(o, hx, hy, z0, yaw, zq, sp.name);
+      q._cut = { x: hx, y: hy, z: z0 + th, w, d, zone: zq }; // the fixture builder sets the faucet behind this opening
     }
     const g = PR.ext(shp, th, 0.012, 8);
     g.applyMatrix4(new THREE.Matrix4().set(a[0], 0, fz[0], cx, 0, 1, 0, z0, a[1], 0, fz[1], cy, 0, 0, 0, 1));
@@ -192,7 +335,23 @@ export function buildCasework(C, Qy) {
       if (h && h.distance < F.D / 2 - 0.02 && F.D / 2 - h.distance < 0.6) { const cut = F.D / 2 - h.distance; F.D -= cut; F.x += F.f[0] * cut / 2; F.y += F.f[1] * cut / 2; }
     }
     const { x, y, a, f, L, D } = F, b = c.lvl === 1 ? 0 : C.ffl2At(x, y);
+    setZone(zoneAt(C, x, y, c.lvl, c.label));
     const lb = (buf, s, t, ls, lt, z0, z1) => box(buf, x + a[0] * s + f[0] * t, y + a[1] * s + f[1] * t, a, ls, lt, z0, z1);
+    const yawF = Math.atan2(f[0], f[1]), faceAt = (s, t = D / 2) => [x + a[0] * s + f[0] * t, y + a[1] * s + f[1] * t];
+    // one door / drawer front: a slab, or (kitchen, p13 "Skinny Shaker") 1" stiles and rails round a field set back 1/4"
+    const front = (bufF, s, t, wv, z0, z1) => {
+      const px = (ds, dt) => [x + a[0] * (s + ds) + f[0] * (t + dt), y + a[1] * (s + ds) + f[1] * (t + dt)];
+      if (!ZF.shaker || wv < 0.4 || z1 - z0 < 0.4) { box(bufF, ...px(0, 0), a, wv, FT, z0, z1); return; }
+      const sw = 0.085, rec = 0.03, bv = 0.025, sg = t >= 0 ? 1 : -1;
+      box(bufF, ...px(0, -sg * rec / 2), a, wv - 2 * sw + 0.004, FT - rec, z0 + sw - 0.002, z1 - sw + 0.002);
+      for (const e of [-1, 1]) box(bufF, ...px(e * (wv / 2 - sw / 2), 0), a, sw, FT, z0, z1);
+      for (const zz of [z0, z1 - sw]) box(bufF, ...px(0, 0), a, wv - 2 * sw, FT, zz, zz + sw);
+      // 45° inside profile from the frame down to the field: catches light on the bottom rail, shades under the top one
+      const tf = sg * FT / 2, tr = sg * (FT / 2 - rec), hw = wv / 2 - sw, za = z0 + sw, zb = z1 - sw, fn = [f[0] * sg, f[1] * sg];
+      const Q3 = (ds, dt, z) => { const q = px(ds, dt); return P(q[0], q[1], z); }, U = (ds, z) => [s + ds, z];
+      for (const e of [-1, 1]) bufF.quad(Q3(e * hw, tf, za), Q3(e * hw, tf, zb), Q3(e * (hw - bv), tr, zb - bv), Q3(e * (hw - bv), tr, za + bv), U(e * hw, za), U(e * hw, zb), U(e * (hw - bv), zb - bv), U(e * (hw - bv), za + bv), V3(fn[0] - a[0] * e, 0, fn[1] - a[1] * e).normalize());
+      for (const [zf, zr, up] of [[za, za + bv, 1], [zb, zb - bv, -1]]) bufF.quad(Q3(-hw, tf, zf), Q3(hw, tf, zf), Q3(hw - bv, tr, zr), Q3(-hw + bv, tr, zr), U(-hw, zf), U(hw, zf), U(hw - bv, zr), U(-hw + bv, zr), V3(fn[0], up, fn[1]).normalize());
+    };
     // matte black round bar pulls on two posts (products.js), standing off the front face at t
     const pullG = (s, t, z, len, vert) => { const sg = t >= 0 ? 1 : -1, fd = [f[0] * sg, f[1] * sg], px = x + a[0] * s + f[0] * t, py = y + a[1] * s + f[1] * t;
       for (const g of PR.barPull(len).dark) { const q = placed(g, px, py, z, Math.atan2(fd[0], fd[1]), 0, vert ? Math.PI / 2 : 0), ps = q.attributes.position, ns = q.attributes.normal; for (let i = 0; i < ps.count; i++) { pull.p.push(ps.getX(i), ps.getY(i), ps.getZ(i)); pull.n.push(ns.getX(i), ns.getY(i), ns.getZ(i)); pull.uv.push(0, 0); } } };
@@ -209,7 +368,7 @@ export function buildCasework(C, Qy) {
       for (let k = 0; k < nb; k++) {
         const sc = sa + (k + 0.5) * bw, wv = bw - 2 * R, kd = kind(k, nb);
         const piece = (za, zb, isDrawer, latch) => {
-          const tt = tF; box(bufF, x + a[0] * sc + f[0] * tt, y + a[1] * sc + f[1] * tt, a, wv, FT, za + R, zb - R);
+          front(bufF, sc, tF, wv, za + R, zb - R);
           const tp = side * (D / 2);
           if (isDrawer) pullH(sc, tp * side > 0 ? D / 2 : -D / 2, zb - Math.min(0.22, (zb - za) / 2), Math.min(0.55, wv * 0.45));
           else pullV(sc + latch * (wv / 2 - 0.16), side > 0 ? D / 2 : -D / 2, upper ? za + 0.4 : zb - 0.42, 0.55);
@@ -226,7 +385,8 @@ export function buildCasework(C, Qy) {
       const lab = c.label || "", want = [];
       if (/FRZ/i.test(lab)) want.push(["frz", 2]);
       if (/24" REF/i.test(lab)) want.push(["ref24", 2]);
-      if (/U\.?C\.? ref/i.test(lab)) want.push(["ucr", 2]);
+      if (/U\.?C\.? ref/i.test(lab)) want.push(["ucr", zone === "pantry" ? 1.25 : 2]); // pantry: Landmark 15" wine cooler (p20)
+      if (zone === "game") want.push(["bev", 2]); // Landmark L3124 24" beverage cooler (p20)
       if (/DW drawer/i.test(lab)) want.push(["dwd", 2]);
       else if (/\bDW\b/.test(lab)) want.push(["dw", 2]);
       if (/\bice\b/i.test(lab)) want.push(["ice", 1.25]);
@@ -235,6 +395,10 @@ export function buildCasework(C, Qy) {
       const sOf = (q) => (q.x - x) * a[0] + (q.y - y) * a[1];
       const sinks = fx.filter((q) => /sink/.test(q.t)).map(sOf);
       const free = (s0, w) => s0 - w / 2 >= -L / 2 - 1e-6 && s0 + w / 2 <= L / 2 + 1e-6 && !apps.some((p) => Math.abs(p.s - s0) < (p.w + w) / 2 - 1e-6) && !sinks.some((ss) => Math.abs(ss - s0) < w / 2 + 0.9);
+      if (zone === "outdoor") { // Coyote grill over a 36" access door, 31" access door under the sink, 3-drawer cabinet (p20)
+        const gr = fx.find((q) => q.t === "grill"); if (gr) { gr._inRun = true; apps.push({ k: "grill", w: 3.0, s: Math.min(Math.max(sOf(gr), -L / 2 + 1.6), L / 2 - 1.6) }); want.push(["odraw", 1.5]); }
+        const sk = fx.find((q) => /sink/.test(q.t)); if (sk) { apps.push({ k: "odoor", w: 2.58, s: sOf(sk) }); sinks.length = 0; }
+      }
       for (const [k, w] of want) {
         const hit = fx.find((q) => q.t === (k === "dwd" ? "dw" : k));
         let s0 = hit ? Math.min(Math.max(sOf(hit), -L / 2 + w / 2), L / 2 - w / 2) : null;
@@ -255,8 +419,17 @@ export function buildCasework(C, Qy) {
     const appliance = (p, zf0, zf1) => {
       const tF = D / 2 - FT / 2, wv = p.w - 2 * R, at = (ds, dt) => [x + a[0] * (p.s + ds) + f[0] * (tF + dt), y + a[1] * (p.s + ds) + f[1] * (tF + dt)];
       const zt = zf1, zb = zf0;
-      if (p.k === "trash") { box(fr, ...at(0, 0), a, wv, FT, zb + R, zt - R); pullH(p.s, D / 2, zt - 0.22, 0.5); return; }
-      if (p.k === "ucr" || p.k === "frz" || p.k === "ref24") { // stainless frame, dark glass door (ref) or solid (freezer), bar handle
+      if (p.k === "trash") { front(fr, p.s, tF, wv, zb + R, zt - R); pullH(p.s, D / 2, zt - 0.22, 0.5); return; }
+      const fp = faceAt(p.s), hgt = zt - b;
+      if (p.k === "ucr" && zone === "outdoor") { PS.put(PR.avallon(Math.min(2.83, hgt)), fp[0], fp[1], b, yawF, zone, "Avallon AFR242SSODRH 24\" outdoor refrigerator · stainless, right hinge (selections p20)"); return; }
+      if (p.k === "ucr" || p.k === "bev") { PS.put(PR.glassCooler(p.w - 0.02, hgt, p.k === "bev" ? "bev" : "wine", p.k === "bev" ? -1 : 1), fp[0], fp[1], b, yawF, zone, p.k === "bev" ? "Landmark L3124UI1BPRGRH 24\" beverage cooler · panel ready, glass door, LED (selections p20)" : "Landmark L3015UI1WPR-LH 15\" wine cooler · panel ready, glass door, LED (selections p20)"); return; }
+      if (p.k === "grill") {
+        PS.put(PR.coyoteGrill(), fp[0], fp[1], zt + 0.16, yawF, zone, "Coyote C3SL36LP 36\" SL built-in grill · LP, 90,000 BTU (selections p20)");
+        PS.put(PR.coyoteDoors(3.0, zt - 0.5 - zb), fp[0], fp[1], zb, yawF, zone, "Coyote C3-DA2436 36\" double access door · beveled trim (selections p20)"); return;
+      }
+      if (p.k === "odoor") { PS.put(PR.coyoteDoors(p.w, zt - 0.1 - zb), fp[0], fp[1], zb, yawF, zone, "Coyote C3-DA2431 31\" double access door · beveled trim (selections p20)"); return; }
+      if (p.k === "odraw") { PS.put(PR.coyoteDrawers(p.w, zt - 0.1 - zb), fp[0], fp[1], zb, yawF, zone, "Coyote C3-3DC 18\" three-drawer cabinet · beveled trim (selections p20)"); return; }
+      if (p.k === "frz" || p.k === "ref24") { // stainless frame, dark glass door (ref) or solid (freezer), bar handle
         box(appS, ...at(0, 0), a, wv, FT, zb + R, zt - R);
         if (p.k !== "frz") box(appG, ...at(0, 0.035), a, wv - 0.25, 0.01, zb + 0.25, zt - 0.3);
         box(appS, ...at(0, 0.1), a, wv - 0.3, 0.04, zt - 0.2, zt - 0.14); for (const e of [-1, 1]) box(appS, ...at(e * (wv / 2 - 0.2), 0.06), a, 0.04, 0.08, zt - 0.2, zt - 0.14);
@@ -265,10 +438,13 @@ export function buildCasework(C, Qy) {
       }
       if (p.k === "dw" || p.k === "dwd") { // fully integrated panel(s) in the oak, pocket handle line at top
         const zs = p.k === "dwd" ? [zb, (zb + zt) / 2, zt] : [zb, zt];
-        for (let i = 0; i + 1 < zs.length; i++) { box(fr, ...at(0, 0), a, wv, FT, zs[i] + R, zs[i + 1] - R); pullH(p.s, D / 2, zs[i + 1] - 0.2, 0.9); }
+        for (let i = 0; i + 1 < zs.length; i++) { front(fr, p.s, tF, wv, zs[i] + R, zs[i + 1] - R); pullH(p.s, D / 2, zs[i + 1] - 0.2, 0.9); }
         return;
       }
-      if (p.k === "ice") { box(appS, ...at(0, 0), a, wv, FT, zb + R, zt - R); box(appG, ...at(0, 0.035), a, wv - 0.2, 0.01, zb + 0.08, zb + 0.4); box(appS, ...at(0, 0.1), a, wv - 0.3, 0.04, zt - 0.2, zt - 0.14); }
+      if (p.k === "ice") { // panel-ready ice maker (pantry nugget ice / game room JennAir JUIFX15HX, p20): room panel, black louvred kick
+        front(fr, p.s, tF, wv, zb + R, zt - R); pullH(p.s, D / 2, zt - 0.22, Math.min(0.5, wv * 0.45));
+        box(appG, ...at(0, -0.02), a, wv, 0.02, zb - 0.3, zb - 0.02); for (let k = 0; k < 4; k++) box(appG, ...at(0, 0.0), a, wv - 0.12, 0.02, zb - 0.26 + k * 0.06, zb - 0.24 + k * 0.06);
+      }
     };
     const overUpper = (model.casework || []).find((q) => q.t === "upper" && q.lvl === c.lvl && q.r[0] < c.r[2] && q.r[2] > c.r[0] && q.r[1] < c.r[3] && q.r[3] > c.r[1]);
     const underTop = (model.casework || []).some((q) => q.t === "top" && q.lvl === c.lvl && q.r[0] < c.r[2] - 0.05 && q.r[2] > c.r[0] + 0.05 && q.r[1] < c.r[3] - 0.05 && q.r[3] > c.r[1] + 0.05);
@@ -287,7 +463,7 @@ export function buildCasework(C, Qy) {
           for (const e of [-1, 1]) lb(bufC, 0, tC + e * (dC / 2 - 0.03), L - 0.12, 0.06, zo, zt);
         }
       }
-      fronts(bufF, b + 0.33, zt, kind, false, 1, appSegs());
+      if (zone !== "outdoor") fronts(bufF, b + 0.33, zt, kind, false, 1, appSegs());
       for (const p of apps) appliance(p, b + 0.33, zt);
       if (two) fronts(bufF, b + 0.33, zt, kind, false, -1);
     };
@@ -296,6 +472,7 @@ export function buildCasework(C, Qy) {
       if (!F.against) return;
       const bx = x - f[0] * (D / 2), by = y - f[1] * (D / 2); // stop under a window sill behind the run
       for (const o of model.openings) if (o.lvl === c.lvl && o.kind === "window" && o.sill != null && Math.abs(o.u[0] * a[0] + o.u[1] * a[1]) > 0.9 && Math.abs((o.c[0] - bx) * a[0] + (o.c[1] - by) * a[1]) < (o.w + L) / 2 && Math.abs((o.c[0] - bx) * f[0] + (o.c[1] - by) * f[1]) < 1.0) z1 = Math.min(z1, b + o.sill - 0.02);
+      if (ZF.splashH) z1 = Math.min(z1, z0 + ZF.splashH);
       if (z1 <= z0 + 0.05) return; lb(splash, 0, -D / 2 + 0.03, L + 0.08, 0.06, z0, z1); Q.backsplashSF = (Q.backsplashSF || 0) + L * (z1 - z0); };
     const sinkRun = /sink|DW|wash|vanity/i.test(c.label || "");
     if (c.t === "base" || c.t === "island") {
@@ -307,14 +484,14 @@ export function buildCasework(C, Qy) {
     } else if (c.t === "vanity") {
       const zt = b + 2.8;
       baseRun(van, vanF, zt, (k, nb) => (L < 3.2 ? "door+drawer" : nb > 2 && k === Math.floor(nb / 2) && /knee/i.test(c.label || "") ? "drawers" : k % 2 ? "drawers" : "door+drawer"));
-      top(zt, 0.15, 0.04); backsplash(zt + 0.15, zt + 0.5);
+      top(zt, ZF.edge || 0.15, 0.04); backsplash(zt + (ZF.edge || 0.15), zt + (ZF.edge || 0.15) + 0.35);
       const bx0 = x - f[0] * (D / 2), by0 = y - f[1] * (D / 2); // a window right behind the run counts as its back wall
       const winBack = model.openings.some((o) => o.lvl === c.lvl && (o.kind === "window" || o.kind === "storefront") && Math.abs(o.u[0] * a[0] + o.u[1] * a[1]) > 0.9 && Math.abs((o.c[0] - bx0) * a[0] + (o.c[1] - by0) * a[1]) < (o.w + L) / 2 && Math.abs((o.c[0] - bx0) * f[0] + (o.c[1] - by0) * f[1]) < 1.0);
       if (F.against || winBack || Qy.wallClear(x - f[0] * (D / 2 + 0.25), y - f[1] * (D / 2 + 0.25), c.lvl, false) < 0.4) {
         const lavs = model.plumbing.fixtures.filter((q) => q.t === "lav" && q.lvl === c.lvl && q.x > c.r[0] - 0.3 && q.x < c.r[2] + 0.3 && q.y > c.r[1] - 0.3 && q.y < c.r[3] + 0.3);
         const spots = lavs.length ? lavs.map((q) => [(q.x - x) * a[0] + (q.y - y) * a[1], Math.min(2.6, L / lavs.length - 0.4)]) : [[0, Math.min(L - 0.4, 4)]];
         for (const [s0, mw] of spots) {
-          const mx = x + a[0] * s0 - f[0] * (D / 2), my = y + a[1] * s0 - f[1] * (D / 2), z0 = zt + 0.75;
+          const mx = x + a[0] * s0 - f[0] * (D / 2), my = y + a[1] * s0 - f[1] * (D / 2), z0 = zt + (zone === "pwdr1" ? 1.15 : 0.75); // powder 1: the wall-mount faucet (spout + wheel handles) sits on the wall under the mirror
           let z1 = Math.min(zt + 4.1, b + 7.6);
           for (const E of model.electrical || []) if (E.lvl === c.lvl && E.devices) for (const d of E.devices) // a sconce over the lav: the mirror stops below it
             if (d.t === "sconce" && Math.abs((d.x - mx) * a[0] + (d.y - my) * a[1]) < mw / 2 + 0.6 && Math.abs((d.x - mx) * f[0] + (d.y - my) * f[1]) < 1.0) z1 = Math.min(z1, b + (d.aff ?? 6.5) - 0.42);
@@ -345,7 +522,7 @@ export function buildCasework(C, Qy) {
       lb(cab, 0, -FT / 2, L, D - FT, z0, z1);
       fronts(fr, z0, z1, () => (z1 - z0 > 4.2 ? "stack" : "door"), true);
       Q.cabinetsLF += L;
-    } else if (c.t === "tall" || c.t === "closet") {
+    } else if ((c.t === "tall" && !/coffee/i.test(c.label || "")) || c.t === "closet") {
       const z1 = b + (c.z1 ?? 8.0);
       if (c.t === "closet") { // open closet system: panels, shelves, double hang rods
         const nb = Math.max(1, Math.round(L / 2.5)), bw = L / nb;
@@ -363,15 +540,26 @@ export function buildCasework(C, Qy) {
         fronts(fr, b + 0.33, z1, () => (z1 - b > 6 ? "stack" : "door"));
       }
       Q.cabinetsLF += L;
+    } else if (c.t === "tall" && /coffee/i.test(c.label || "")) {
+      // B.I. coffee & micro drawer tower (sheets 3/8): Wolf MD24TE/S microwave drawer at counter height, Miele CVA7845
+      // coffee system at eye level (selections p20), drawers below, door above, fillers each side of the 24" units
+      const z1 = b + (c.z1 ?? 8.0), tF = D / 2 - FT / 2, zM = b + 1.95, zK = b + 4.15, fw = (L - 2.0) / 2;
+      lb(cab, 0, -0.125, L - 0.02, D - 0.25, b, b + 0.33); lb(cab, 0, -FT / 2, L, D - FT, b + 0.33, z1);
+      const fp = faceAt(0);
+      for (const [z0, z2, kd] of [[b + 0.33, b + 1.14, "d"], [b + 1.14, zM, "d"], [zM + 1.27, zK - 0.02, "d"], [zK + 1.5, z1, "door"]]) { front(fr, 0, tF, L - 2 * R, z0 + R, z2 - R); if (kd === "d") pullH(0, D / 2, z2 - 0.22, 0.9); else pullV(L / 2 - 0.2, D / 2, z0 + 0.4, 0.55); }
+      for (const e of [-1, 1]) for (const [z0, z2] of [[zM, zM + 1.27], [zK - 0.02, zK + 1.5]]) front(fr, e * (L / 2 - fw / 2), tF, fw - 2 * R, z0 + R, z2 - R);
+      PS.put(PR.wolfMicro(), fp[0], fp[1], zM + 0.01, yawF, zone, "Wolf MD24TE/S 24\" microwave drawer · stainless (selections p20)");
+      PS.put(PR.mieleCoffee(), fp[0], fp[1], zK, yawF, zone, "Miele CVA7845 built-in coffee system · Clean Touch Steel (selections p20)");
+      Q.cabinetsLF += L;
     } else if (c.t === "col") { // panel-ready refrigeration column: one full-height oak panel, long bar pull at the latch side
       const z1 = b + (c.z1 ?? 7.0), lt = c.latch || 1;
       lb(cab, 0, -0.125, L - 0.02, D - 0.25, b, b + 0.33);
       lb(cab, 0, -FT / 2, L, D - FT, b + 0.33, z1);
-      lb(fr, 0, D / 2 - FT / 2, L - 2 * R, FT, b + 0.33 + R, z1 - R);
+      front(fr, 0, D / 2 - FT / 2, L - 2 * R, b + 0.33 + R, z1 - R);
       pullV(lt * (L / 2 - 0.22), D / 2, b + 0.33 + (z1 - b - 0.33) * 0.55, 3.2);
       lb(appG, 0, D / 2 - 0.1, L - 0.3, 0.02, b + 0.08, b + 0.3); // toe-kick grille
     } else if (c.t === "top") {
-      counter(c, x, y, a, f, L, D, b + 2.92, 0.16, b); Q.counterSF += L * D;
+      counter(c, x, y, a, f, L, D, b + 2.92, ZF.edge || 0.16, b); Q.counterSF += L * D;
     } else if (c.t === "leg") lb(cab, 0, 0, L, D, b, b + 2.92);
     else if (c.t === "hood") { // plaster hood: a straight band, then tapering back to the wall (sheet 8)
       const z0 = b + (c.z0 ?? 4.5), z1 = b + (c.z1 ?? 8.0), zb = z0 + 0.55, Dt = D * 0.45;
@@ -381,7 +569,13 @@ export function buildCasework(C, Qy) {
       dryB.quad(pt(-hl, tf, z0), pt(hl, tf, z0), pt(hl, tf, zb), pt(-hl, tf, zb), [0, z0], [L, z0], [L, zb], [0, zb], F3);
       const sl = V3(f[0], (tf - tt) / (z1 - zb), f[1]).normalize();
       dryB.quad(pt(-hl, tf, zb), pt(hl, tf, zb), pt(hl, tt, z1), pt(-hl, tt, z1), [0, zb], [L, zb], [L, z1], [0, z1], sl);
-      dryB.quad(pt(-hl, tb, z0), pt(hl, tb, z0), pt(hl, tf, z0), pt(-hl, tf, z0), [0, 0], [L, 0], [L, D], [0, D], V3(0, -1, 0));
+      { // underside: a plaster frame round the 46" liner opening (Wolf PL461912, selections p20)
+        const lw = Math.min(3.83, L - 0.3) / 2, l0 = tb + 0.05, l1 = Math.min(tf - 0.12, l0 + 1.58), dn = V3(0, -1, 0);
+        for (const [s0, s1, t0, t1] of [[-hl, hl, l1, tf], [-hl, hl, tb, l0], [-hl, -lw, l0, l1], [lw, hl, l0, l1]]) dryB.quad(pt(s0, t0, z0), pt(s1, t0, z0), pt(s1, t1, z0), pt(s0, t1, z0), [s0, t0], [s1, t0], [s1, t1], [s0, t1], dn);
+        const lc = faceAt(0, l0); PS.put(PR.hoodLiner(lw * 2, l1 - l0), lc[0], lc[1], z0 + 0.06, yawF, zone, "Wolf PL461912 46\" hood liner · stainless, baffle filters, 814423 1200 CFM blower (selections p20)");
+        for (const [s0, s1, t0, t1] of [[-lw, lw, l0, l0], [-lw, lw, l1, l1]]) dryB.quad(pt(s0, t0, z0), pt(s1, t1, z0), pt(s1, t1, z0 + 0.06), pt(s0, t0, z0 + 0.06), [s0, 0], [s1, 0], [s1, 0.06], [s0, 0.06], V3(f[0] * (t0 === l0 ? 1 : -1), 0, f[1] * (t0 === l0 ? 1 : -1)));
+        for (const e of [-1, 1]) dryB.quad(pt(e * lw, l0, z0), pt(e * lw, l1, z0), pt(e * lw, l1, z0 + 0.06), pt(e * lw, l0, z0 + 0.06), [l0, 0], [l1, 0], [l1, 0.06], [l0, 0.06], V3(-a[0] * e, 0, -a[1] * e));
+      }
       dryB.quad(pt(-hl, tb, z1), pt(hl, tb, z1), pt(hl, tt, z1), pt(-hl, tt, z1), [0, 0], [L, 0], [L, D], [0, D], V3(0, 1, 0));
       for (const e of [-1, 1]) {
         const s = e * hl, nn = Ar.clone().multiplyScalar(e);
@@ -390,20 +584,22 @@ export function buildCasework(C, Qy) {
       }
       // stone/quartzite backsplash behind the range, counter height to the hood
       lb(stn, 0, -D / 2 + 0.04, L + 0.6, 0.08, b + 3.08, b + Math.max(c.z1 ?? 8, 10)); // stone veneer behind the range up through the hood (sheet 8)
-      // liner + baffle filters under the hood
-      lb(hw, 0, 0.1, L - 0.3, D - 0.5, z0 + 0.02, z0 + 0.06);
     } else if (c.t === "desk") { lb(cab, -L / 2 + 0.75, 0, 1.5, D, b, b + 2.4); lb(cab, L / 2 - 0.75, 0, 1.5, D, b, b + 2.4); fronts(fr, b + 0.05, b + 2.38, () => "drawers"); slab(ctr, x, y, a, L, D, b + 2.4, b + 2.52, 0.015); Q.cabinetsLF += L; }
     else if (c.t === "deck" || c.t === "hearth") {
       if (c.t === "deck") {
         const dz = b + (c.z1 ?? 1.5), [x0, y0, x1, y1] = c.r, tub = model.plumbing.fixtures.find((q) => q.t === "tub" && q.lvl === c.lvl && q.x > x0 && q.x < x1 && q.y > y0 && q.y < y1);
         if (!tub) box(ctr, x, y, a, L, D, b, dz);
         else {
-          const ax = x1 - x0 >= y1 - y0, tl = Math.min(5.6, L - 1.2), tw = Math.min(2.7, D - 1.0);
+          const ax = x1 - x0 >= y1 - y0, tl = Math.min(5.5, L - 1.2), tw = Math.min(3.0, D - 1.0); // Jacuzzi Elara JW00959 66" x 36" drop-in (p15)
           const hw2 = (ax ? tl : tw) / 2, hh2 = (ax ? tw : tl) / 2;
           const hx = Math.min(Math.max(tub.x, x0 + hw2 + 0.4), x1 - hw2 - 0.4), hy = Math.min(Math.max(tub.y, y0 + hh2 + 0.4), y1 - hh2 - 0.4);
           const hx0 = hx - hw2, hx1 = hx + hw2, hy0 = hy - hh2, hy1 = hy + hh2;
           const rect = (buf, ax0, ay0, ax1, ay1, z0, z1) => { if (ax1 - ax0 > 0.01 && ay1 - ay0 > 0.01) box(buf, (ax0 + ax1) / 2, (ay0 + ay1) / 2, [1, 0], ax1 - ax0, ay1 - ay0, z0, z1); };
           rect(ctr, x0, y0, hx0, y1, b, dz); rect(ctr, hx1, y0, x1, y1, b, dz); rect(ctr, hx0, y0, hx1, hy0, b, dz); rect(ctr, hx0, hy1, hx1, y1, b, dz);
+          { // drop-in acrylic rim on the deck: rounded-rectangle lip round the basin
+            const rim = PR.rrShape(hx1 - hx0 + 0.16, hy1 - hy0 + 0.16, 0.3); rim.holes.push(PR.rrShape(hx1 - hx0 - 0.1, hy1 - hy0 - 0.1, 0.42, 0, 0, true));
+            const g = PR.ext(rim, 0.035, 0.012, 6); g.translate((hx0 + hx1) / 2, dz, (hy0 + hy1) / 2); bufGeo(porB, g);
+          }
           // the tub shell below the deck: four sloped-feeling walls (inset at the bottom) and a floor
           const dep = 1.45, ins = 0.25, zb = dz - dep;
           const pt = (px, py, pz) => P(px, py, pz);
@@ -416,7 +612,13 @@ export function buildCasework(C, Qy) {
           basB.quad(pt(...inner[0], zb), pt(...inner[1], zb), pt(...inner[2], zb), pt(...inner[3], zb), inner[0], inner[1], inner[2], inner[3], V3(0, 1, 0));
         }
       }
-      else { box(stn, x, y, a, L, D, b, b + (c.z1 ?? 1.5) - 0.17); slab(ctr, x + f[0] * 0.04, y + f[1] * 0.04, a, L + 0.1, D + 0.08, b + (c.z1 ?? 1.5) - 0.17, b + (c.z1 ?? 1.5), 0.02); }
+      else {
+        const hz = b + (c.z1 ?? 1.5), pat = /patio/i.test(c.label || ""), den = zone === "den";
+        const rb = pat ? stn : den ? neg : lime, tb2 = pat ? ctr : den ? neg : lime; // p3: GR limestone, den Negresco honed, patio stone
+        if (den) { box(rb, x - f[0] * 0.1, y - f[1] * 0.1, a, L - 0.1, D - 0.2, b, b + 0.25); box(rb, x, y, a, L, D, b + 0.25, hz - 0.17); } // toe kick so it floats
+        else box(rb, x, y, a, L, D, b, hz - 0.17);
+        slab(tb2, x + f[0] * 0.04, y + f[1] * 0.04, a, L + 0.1, D + 0.08, hz - 0.17, hz, 0.02);
+      }
     } else if (c.t === "shelf") for (const z of c.z || [5]) lb(cab, 0, 0, L, D, b + z, b + z + 0.15);
     else if (c.t === "shelves") { // open shelving: side panels + boards every 14"
       for (const e of [-1, 1]) lb(shelfB, e * (L / 2 - 0.06), 0, 0.12, D, b + c.z0, b + c.z1);
@@ -433,15 +635,23 @@ export function buildCasework(C, Qy) {
       Q.cabinetsLF += Math.max(w, d);
     }
   }
-  addMesh(G.fixtures, dryB.geo(), M.plaster, "Range hood · plaster, hand-troweled (sheet 8 kitchen elevation)");
-  addMesh(G.fixtures, stn.geo(), M.stone, "Raised stone hearth (sheet 8 great room)");
-  addMesh(G.fixtures, shelfB.geo(), M.cab, "Open shelving / closet system · built-in (sheet 8)");
-  addMesh(G.fixtures, cab.geo(), M.cab, "Custom cabinetry · rift white oak (sheet 8 interior elevations)");
-  addMesh(G.fixtures, fr.geo(), M.cab, "Cabinet doors & drawer fronts · rift white oak slab, ⅛\" reveals");
-  addMesh(G.fixtures, van.geo(), M.vanity, "Vanity cabinet (sheet 8 bath elevations)");
-  addMesh(G.fixtures, vanF.geo(), M.vanity, "Vanity doors & drawers");
-  addMesh(G.fixtures, ctr.geo(), M.counter, "Countertop · quartzite, 2 cm eased edge");
-  addMesh(G.fixtures, splash.geo(), M.counter, "Backsplash · quartzite slab (sheet 8)");
+  addMesh(G.fixtures, dryB.geo(), SM.hood, "Range hood · Portola Roman Clay \"Fade to Black\" on sheetrock, soft edges (selections p10, sheet 8)");
+  addMesh(G.fixtures, stn.geo(), M.stone, "Patio hearth / range wall · stone to match exterior (sheet 8, selections p3)");
+  addMesh(G.fixtures, lime.geo(), SM.ctr.limestone, "Great room hearth · smooth-cut white limestone, 16\" sitting hearth (selections p3)");
+  addMesh(G.fixtures, neg.geo(), SM.ctr.negresco, "Den hearth · Negresco honed granite riser + top, toe kick so it floats (selections p3)");
+  const CABN = { oak: "rift sawn white oak, MET-0036 Natural Effect", russet: "clear alder, MET-113 Russet stain", cheat: "paint grade, BM 1618 Cheating Heart", balboa: "paint grade, BM OC-27 Balboa Mist", stoneExt: "stone to match exterior" };
+  const CTRN = { negresco: "Negresco granite", ijen: "Ijen Blue quartzite, 2-3/4\" mitered edge", montblanc: "Mont Blanc quartzite", beverly: "Beverly Blue quartzite", cloud: "Quartzite Cloud", blackpearl: "Black Pearl leathered granite", cosmic: "White Cosmic leathered quartzite", macaubus: "White Macaubus quartzite", rhino: "Bianco Rhino marble", infinity: "Infinity White quartzite", mustang: "White Mustang quartzite, 2-3/4\" mitered edge" };
+  for (const [z, P0] of pools) {
+    const F0 = ZONE_FIN[z] || ZONE_FIN.kitchen, cm = SM.cab[F0.cab] || M.cab, vm = z === "primary" ? M.vanity : cm, km = SM.ctr[F0.ctr] || M.counter, room = z.replace(/^bath/, "Bath ").replace(/^pwdr/, "Powder ");
+    const cn = `${CABN[F0.cab]}${F0.shaker ? ", skinny shaker" : ""}`;
+    addMesh(G.fixtures, P0.shelf.geo(), cm, `Open shelving / closet system · ${CABN[F0.cab]} (${room})`);
+    addMesh(G.fixtures, P0.cab.geo(), cm, `Cabinetry · Michael Edwards, ${cn} (${room}, selections p13)`);
+    addMesh(G.fixtures, P0.fr.geo(), cm, `Cabinet doors & drawer fronts · ${cn} (${room}, selections p13)`);
+    addMesh(G.fixtures, P0.van.geo(), vm, `Vanity · ${CABN[F0.cab]} (${room}, selections p13)`);
+    addMesh(G.fixtures, P0.vanF.geo(), vm, `Vanity doors & drawers · ${CABN[F0.cab]} (${room})`);
+    addMesh(G.fixtures, P0.ctr.geo(), km, `Countertop · ${CTRN[F0.ctr] || "stone"} (${room}, selections pp. 3–4)`);
+    addMesh(G.fixtures, P0.splash.geo(), F0.splash ? SM[F0.splash] : km, F0.splash === "kitTile" ? "Backsplash · Calacatta Renaissance honed marble 3x12 (TL21336), Arctic White grout (selections p10)" : `Backsplash · ${CTRN[F0.ctr] || "stone"} (${room})`);
+  }
   addMesh(G.fixtures, pull.geo(), M.hw, "Cabinet hardware · bar pulls", { cast: false });
   addMesh(G.fixtures, hw.geo(), M.hw, "Closet rods · hood liner · hooks", { cast: false });
   addMesh(G.fixtures, appS.geo(), M.steel, "Appliance · stainless (24\" freezer / refrigerator, U.C. ref, ice maker per sheet 3 tags)");
@@ -449,12 +659,8 @@ export function buildCasework(C, Qy) {
   addMesh(G.fixtures, mirF.geo(), M.hw, "Vanity mirror · thin black metal frame", { cast: false });
   addMesh(G.fixtures, mirB.geo(), M.mirror, "Vanity mirror (sheet 8 bath elevations)", { cast: false });
   addMesh(G.fixtures, mirE.geo(), M.steel, "Hung mirror · rods, polished edge", { cast: false });
-  const PM = prodMats(M), mgL = (list, mat, label) => { if (!list.length) return; const g = mergeGeometries(list, false); if (g) { const m = new THREE.Mesh(g, mat); m.receiveShadow = false; G.fixtures.add(C.pick(m, label)); } };
-  mgL(sinkParts.bowl, PM.bowl, "Undermount lav · vitreous china");
-  mgL(sinkParts.bowlSteel, PM.bowlSteel, "Undermount sink · 16 ga stainless");
-  mgL(sinkParts.chrome, M.chrome, "Sink drain · grid strainer");
-  mgL(sinkParts.dark, M.hw, "Sink drain · grid strainer");
-  addMesh(G.fixtures, porB.geo(), M.porcelain, "Soaking tub · undermount in stone deck");
+  PS.flush(G.fixtures);
+  addMesh(G.fixtures, porB.geo(), M.porcelain, "Jacuzzi Elara JW00959 66\" x 36\" acrylic drop-in soaking tub · white, in the Bianco Rhino deck (selections p15)");
   addMesh(G.fixtures, basB.geo(), M.basin, null, { cast: false });
   return frames;
 }
@@ -462,64 +668,95 @@ export function buildCasework(C, Qy) {
 /* ───────── plumbing fixtures, appliances, fireplaces ───────── */
 const cyl = (r0, r1, h, seg = 16) => new THREE.CylinderGeometry(r0, r1, h, seg);
 export function buildFixtures(C, Qy, frames) {
-  const { model, M, G, Q, pick, addMesh } = C;
-  const F = model.plumbing.fixtures;
-  const por = [], chrome = [], steelG = [], dark = [], glassP = new Buf(), panTile = new Buf();
-  const flatPor = new Buf(), basin = new Buf(), stl = new Buf(), van = new Buf(), ctr = new Buf(), wallTile = new Buf(), chromeB = new Buf();
-  // orientation frame at a point: front direction (away from the nearest wall)
-  const faceDir = (x, y, lvl) => { const nf = Qy.nearestFace(x, y, lvl, 3.5, -0.5); return nf ? nf : null; };
+  const { model, M, G, Q, addMesh } = C;
+  const F = model.plumbing.fixtures, SM = selMats(M), PS = prodSink(C);
+  const glassP = new Buf(), flatPor = new Buf(), basin = new Buf(), stl = new Buf();
+  const pools = new Map(), poolOf = (z) => { let p = pools.get(z); if (!p) pools.set(z, (p = { van: new Buf(), ctr: new Buf(), wall: new Buf(), pan: new Buf() })); return p; };
+  const finB = new Map(), fb = (fin) => { let p = finB.get(fin); if (!p) finB.set(fin, (p = new Buf())); return p; };
+  const faceDir = (x, y, lvl) => Qy.nearestFace(x, y, lvl, 3.5, -0.5);
   // local → plan helper with yaw: local x = right, local z = front
   const L2P = (x, y, fdir) => { const r = [fdir[1], -fdir[0]]; return (lx, lz) => [x + r[0] * lx + fdir[0] * lz, y + r[1] * lx + fdir[1] * lz]; };
   const yawFront = (fdir) => Math.atan2(fdir[0], fdir[1]); // local +z → fdir
-  const whiteL = [], glassL = [], copperL = [], bowlL = [];
-  const lists = { por, chrome, steel: steelG, dark, white: whiteL, glass: glassL, copper: copperL, bowl: bowlL };
-  // set a products.js product (local frame: +z out of the wall) at a plan point, its front toward fdir
-  const put = (o, x, y, z, fdir) => { const yaw = yawFront(fdir); for (const k in o) if (lists[k]) for (const g of o[k]) lists[k].push(placed(g, x, y, z, yaw)); };
-  const faucet = (x, y, z, fdir, reach = 0.65, h = 1.05) => put(PR.faucet(reach, h, reach > 0.7), x, y, z, fdir); // gooseneck with aerator and side lever
-  const sinkTop = (x, y, z, fdir, w, d, steel) => { // undermount sink seen from above: rim, bowl floor, drain
-    const yaw = yawFront(fdir), u = [fdir[1], -fdir[0]];
+  const put = (o, x, y, z, fdir, zone, label) => PS.put(o, x, y, z, yawFront(fdir), zone, label);
+  const sinkTop = (x, y, z, fdir, w, d, steel) => { // undermount sink seen from above where no casework cut exists
+    const u = [fdir[1], -fdir[0]];
     box(steel ? stl : flatPor, x, y, u, w, d, z, z + 0.006);
     box(basin, x, y, u, w - 0.14, d - 0.14, z + 0.006, z + 0.01);
-    chrome.push(placed(cyl(0.07, 0.07, 0.01), x, y, z + 0.011, yaw));
+  };
+  const usedRing = new Set();
+  const FINN = { gold: "Luxe Gold", fgold: "French Gold", bgold: "brushed gold", nickel: "brushed nickel", pnickel: "polished nickel", black: "matte black", chrome: "chrome", steel: "stainless" };
+  // bath accessories (p22): matte black tissue holder on the side wall beside a toilet, towel ring beside a vanity
+  const sideMount = (cx, cy, lvl, along, z0, z1, max) => {
+    for (const sg of [1, -1]) {
+      const mf = Qy.mountFace(cx + along[0] * sg * 0.9, cy + along[1] * sg * 0.9, lvl, z0, z1, max, 0.25);
+      if (mf && Math.abs(mf.n[0] * along[0] + mf.n[1] * along[1]) > 0.9) return mf;
+    }
+    return null;
+  };
+  // lavatory fitting by zone (pp. 14–19)
+  const LAV = {
+    primary: ["fgold", { spout: "angle", handle: "lever", fin: "fgold" }, "California Faucets San Elijo 3802 widespread · French Gold (selections p15)"],
+    bath2: ["gold", { spout: "square", handle: "knob", fin: "gold" }, "Brizo Allaria 65387LF widespread, clear knob handles · Luxe Gold (selections p16)"],
+    bath3: ["bgold", { spout: "arc", handle: "lever", fin: "bgold" }, "Signature Hardware Lexia widespread · brushed gold (selections p17)"],
+    bath4: ["bgold", { spout: "arc", handle: "lever", fin: "bgold" }, "Signature Hardware Lexia widespread · brushed gold (selections p17)"],
+    bath5: ["nickel", { spout: "angle", handle: "lever", fin: "nickel" }, "Signature Hardware Sefina widespread · brushed nickel (selections p18)"],
+    bath6: ["gold", { spout: "arc", handle: "block", fin: "gold", accent: "black" }, "Brizo Invari 65378LF widespread · Luxe Gold, matte black handles (selections p19)"],
   };
   for (const f of F) {
     const b = C.baseAt(f.lvl, f.x, f.y);
     const nf = faceDir(f.x, f.y, f.lvl);
     const fdir = nf ? nf.n : [0, 1];
-    if (f.t === "wc") { // one-piece elongated toilet, tank against the wall
-      const yaw = yawFront(fdir), back = nf ? [nf.x, nf.y] : [f.x - fdir[0] * 1.1, f.y - fdir[1] * 1.1];
-      const at = (lz) => [back[0] + fdir[0] * lz, back[1] + fdir[1] * lz];
-      void yaw; void at; put(PR.toilet(), back[0], back[1], b, fdir); // skirted one-piece, seat + lid, dual-flush, angle stop
+    const zone = zoneAt(C, f.x, f.y, f.lvl, f.label), pz = ZONE_PLUMB[zone] || "chrome";
+    if (f.t === "wc") {
+      const back = nf ? [nf.x, nf.y] : [f.x - fdir[0] * 1.1, f.y - fdir[1] * 1.1];
+      if (zone === "primary") put(PR.veil(), back[0], back[1], b, fdir, zone, "Kohler Veil K-5401 intelligent one-piece toilet · white, integrated bidet seat (selections p15)");
+      else put(PR.carraway(LEVER[zone] || "chrome"), back[0], back[1], b, fdir, zone, `Signature Hardware Carraway two-piece skirted elongated toilet · tank lever ${FINN[LEVER[zone] || "chrome"]} (selections pp. 16–19)`);
+      const u = [fdir[1], -fdir[0]], mf = sideMount(back[0] + fdir[0] * 1.2, back[1] + fdir[1] * 1.2, f.lvl, u, 2.0, 2.4, 1.6);
+      if (mf) put(PR.tissueHolder("black"), mf.x, mf.y, b + 2.2, mf.n, zone, "Toilet tissue holder · matte black (selections p22)");
     } else if (f.t === "lav") {
       const vc = Qy.cwAt(f.x, f.y, f.lvl, ["vanity"], 0.3), fr0 = vc && frames.get(vc);
+      const L0 = LAV[zone];
+      const lavFit = (fx, fy, tz, fd) => {
+        if (zone === "pwdr1" && fr0) { // Kohler Components wall-mount on the wall the vanity backs onto
+          const bk = (fr0.x - fd[0] * fr0.D / 2 - fx) * fd[0] + (fr0.y - fd[1] * fr0.D / 2 - fy) * fd[1] + 0.06; // on the 9" splash face, under the mirror
+          put(PR.kohlerWall("black"), fx + fd[0] * bk, fy + fd[1] * bk, tz + 0.4, fd, zone, "Kohler Components K-77967 wall-mount widespread · matte black (selections p14)"); return;
+        }
+        if (zone === "pwdr2") { put(PR.hibiscus("chrome"), fx, fy, tz, fd, zone, "Signature Hardware Hibiscus single-hole · chrome (selections p14)"); return; }
+        if (L0) put(PR.lavWide(L0[1]), fx, fy, tz, fd, zone, L0[2]);
+        else put(PR.lavWide({ fin: pz }), fx, fy, tz, fd, zone, `Widespread lavatory faucet · ${FINN[pz] || pz}`);
+      };
       if (fr0) {
         const tz = b + 2.95, fd = fr0.f, k = f._cut;
         if (!k) sinkTop(f.x, f.y, tz, fd, 1.65, 1.2, false);
         const fx = k ? k.x - fd[0] * (k.d / 2 + 0.2) : f.x - fd[0] * (fr0.D / 2 - 0.35), fy = k ? k.y - fd[1] * (k.d / 2 + 0.2) : f.y - fd[1] * (fr0.D / 2 - 0.35);
-        faucet(fx, fy, tz, fd, 0.45, 0.75);
+        lavFit(fx, fy, k ? k.z : tz, fd);
+        const mf = sideMount(fr0.x, fr0.y, f.lvl, fr0.a, 3.8, 4.4, fr0.L / 2 + 0.9);
+        const rk = mf && `${mf.x.toFixed(1)},${mf.y.toFixed(1)}`;
+        if (mf && !usedRing.has(rk)) usedRing.add(rk), put(PR.towelRing("black"), mf.x, mf.y, b + 4.1, mf.n, zone, "Priya towel ring · matte black (selections p22)");
       } else { // stand-alone vanity where the plan shows a lav without a casework run
-        const u = [fdir[1], -fdir[0]], back = nf ? [nf.x, nf.y] : [f.x, f.y], cx = back[0] + fdir[0] * 0.9, cy = back[1] + fdir[1] * 0.9;
-        box(van, cx, cy, u, 2.6, 1.8, b + 0.3, b + 2.8); slab(ctr, cx, cy, u, 2.7, 1.9, b + 2.8, b + 2.95, 0.02);
-        sinkTop(cx, cy, b + 2.95, fdir, 1.5, 1.1, false); faucet(cx - fdir[0] * 0.7, cy - fdir[1] * 0.7, b + 2.95, fdir, 0.45, 0.75);
+        const u = [fdir[1], -fdir[0]], back = nf ? [nf.x, nf.y] : [f.x, f.y], cx = back[0] + fdir[0] * 0.9, cy = back[1] + fdir[1] * 0.9, P0 = poolOf(zone);
+        box(P0.van, cx, cy, u, 2.6, 1.8, b + 0.3, b + 2.8); slab(P0.ctr, cx, cy, u, 2.7, 1.9, b + 2.8, b + 2.95, 0.02);
+        sinkTop(cx, cy, b + 2.95, fdir, 1.5, 1.1, false); lavFit(cx - fdir[0] * 0.7, cy - fdir[1] * 0.7, b + 2.95, fdir);
       }
     } else if (f.t === "tub") {
       const deck = Qy.cwAt(f.x, f.y, f.lvl, ["deck"], 0.2);
-      if (deck) { // undermount tub in the stone deck
-        const dz = b + (deck.z1 ?? 1.75), dw = deck.r[2] - deck.r[0], dd = deck.r[3] - deck.r[1], u = dw > dd ? [1, 0] : [0, 1];
-        void u;
-        const ex = dw > dd ? 0 : -1; faucet(f.x + (dw > dd ? 0 : (deck.r[0] + 0.35 - f.x)), f.y + (dw > dd ? (deck.r[1] + 0.35 - f.y) : 0), dz, dw > dd ? [0, 1] : [1, 0], 0.5, 0.6); void ex;
+      if (deck) { // Elara drop-in in the stone deck: San Elijo deck tub filler with hand shower on the deck edge
+        const dz = b + (deck.z1 ?? 1.75), dw = deck.r[2] - deck.r[0], dd = deck.r[3] - deck.r[1];
+        const px = f.x + (dw > dd ? 0 : deck.r[0] + 0.35 - f.x), py = f.y + (dw > dd ? deck.r[1] + 0.35 - f.y : 0);
+        put(PR.tubFiller("fgold"), px, py, dz, dw > dd ? [0, 1] : [1, 0], zone, "California Faucets San Elijo 3808 deck roman tub filler with hand shower · French Gold (selections p15)");
       } else { // alcove tub/shower
         const u = [fdir[1], -fdir[0]], back = nf ? [nf.x, nf.y] : [f.x, f.y], cx = back[0] + fdir[0] * 1.3, cy = back[1] + fdir[1] * 1.3;
-        const nn2 = [-u[1], u[0]], at2 = (s1, t1) => [cx + u[0] * s1 + nn2[0] * t1, cy + u[1] * s1 + nn2[1] * t1];
-        void at2; put(PR.alcoveTub(5.0, 2.5, 1.75), back[0] + fdir[0] * 0.05, back[1] + fdir[1] * 0.05, b, fdir); // integral-apron soaking tub
-        { const sp = L2P(back[0], back[1], fdir)(-1.95, 0); put(PR.showerSet(6.6, 3.6, 2.1), sp[0], sp[1], b, fdir); } // rain head, valve trim, spout at the drain end
-        // glass panel on the open side
+        put(PR.alcoveTub(5.0, 2.5, 1.75), back[0] + fdir[0] * 0.05, back[1] + fdir[1] * 0.05, b, fdir, zone, "Alcove soaking tub · integral apron, white (selections pp. 17–18)");
+        const tf = zone === "bath5" ? "nickel" : zone === "bath3" || zone === "bath4" ? "bgold" : pz;
+        { const sp = L2P(back[0], back[1], fdir)(-1.95, 0); put(PR.showerTrim({ fin: tf, head: "round6", headY: 6.6, valveY: 3.6, spoutY: 2.1, plate: zone === "bath5" ? "rsq" : "round" }), sp[0], sp[1], b, fdir, zone, `Tub / shower trim · head, valve trim, tub spout, ${FINN[tf] || tf} (selections pp. 17–18)`); }
         const gp = [cx + fdir[0] * 1.3 + u[0] * 0.9, cy + fdir[1] * 1.3 + u[1] * 0.9];
         box(glassP, gp[0], gp[1], u, 2.6, 0.03, b + 1.8, b + 7.0);
+        box(fb(GLASS_HW[zone] || "chrome"), gp[0] - u[0] * 1.3, gp[1] - u[1] * 1.3, u, 0.06, 0.08, b + 2.2, b + 2.45);
+        box(fb(GLASS_HW[zone] || "chrome"), gp[0] - u[0] * 1.3, gp[1] - u[1] * 1.3, u, 0.06, 0.08, b + 6.2, b + 6.45);
       }
     } else if (f.t === "shower" || f.t === "steam") { // tiled pan, frameless glass on the open sides, head + valve
-      const S = 3.6, h = S / 2, sides = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-      box(panTile, f.x, f.y, [1, 0], S, S, b + 0.01, b + 0.04);
+      const S = 3.6, h = S / 2, sides = [[1, 0], [-1, 0], [0, 1], [0, -1]], TP = SM.shower[zone] ? poolOf(zone) : poolOf("_std"), hb = fb(GLASS_HW[zone] || "chrome");
+      box(TP.pan, f.x, f.y, [1, 0], S, S, b + 0.01, b + 0.04);
       let headWall = null, headFace = null, doorDone = false;
       for (const s of sides) {
         const ex = f.x + s[0] * h, ey = f.y + s[1] * h, along = [Math.abs(s[1]), Math.abs(s[0])];
@@ -528,81 +765,106 @@ export function buildFixtures(C, Qy, frames) {
           const nf2 = Qy.nearestFace(ex, ey, f.lvl, 0.6, -2);
           if (!headWall) { headWall = s; headFace = nf2; }
           const wx2 = nf2 ? nf2.x : ex, wy2 = nf2 ? nf2.y : ey;
-          box(wallTile, wx2 - s[0] * 0.02, wy2 - s[1] * 0.02, along, S, 0.03, b + 0.04, b + 8.0);
+          box(TP.wall, wx2 - s[0] * 0.02, wy2 - s[1] * 0.02, along, S, 0.03, b + 0.04, b + 8.0);
           continue;
         }
-        if (!doorDone) { // fixed panel + 24" door opening (hinged glass door shown open on its hinges)
+        if (!doorDone) { // fixed panel + 24" door
           doorDone = true;
           const pw = S - 2.0, off = (S - pw) / 2;
           box(glassP, ex + along[0] * off, ey + along[1] * off, along, pw, 0.03, b + 0.04, b + 7.0);
-          for (const z of [b + 1.0, b + 6.0]) box(chromeB, ex + along[0] * (off - pw / 2), ey + along[1] * (off - pw / 2), along, 0.08, 0.06, z, z + 0.25);
-          box(glassP, ex + along[0] * (off - pw / 2 - 1.0), ey + along[1] * (off - pw / 2 - 1.0), along, 1.96, 0.03, b + 0.06, b + 7.0); // the 24" door leaf (closed)
-          box(chromeB, ex - along[0] * (S / 2 - 0.25), ey - along[1] * (S / 2 - 0.25), along, 0.05, 0.3, b + 3.2, b + 4.2); // door pull near the latch side
+          for (const z of [b + 1.0, b + 6.0]) box(hb, ex + along[0] * (off - pw / 2), ey + along[1] * (off - pw / 2), along, 0.08, 0.06, z, z + 0.25);
+          box(glassP, ex + along[0] * (off - pw / 2 - 1.0), ey + along[1] * (off - pw / 2 - 1.0), along, 1.96, 0.03, b + 0.06, b + 7.0);
+          box(hb, ex - along[0] * (S / 2 - 0.25), ey - along[1] * (S / 2 - 0.25), along, 0.05, 0.3, b + 3.2, b + 4.2); // door pull
           Q.showerGlassSF = (Q.showerGlassSF || 0) + S * 7; continue;
         }
         box(glassP, ex, ey, along, S, 0.03, b + 0.04, b + 7.0);
         Q.showerGlassSF = (Q.showerGlassSF || 0) + S * 7;
       }
-      if (f.t === "steam") { slab(ctr, f.x + h - 0.65, f.y, [0, 1], S - 0.1, 1.25, b + 1.42, b + 1.58, 0.02); box(panTile, f.x + h - 0.7, f.y, [0, 1], S - 0.1, 1.1, b + 0.04, b + 1.42); Q.showerSeats = (Q.showerSeats || 0) + 1; }
-      { const ld = headWall || [0, -1], dx = f.x + ld[0] * (h - 0.3), dy = f.y + ld[1] * (h - 0.3); box(chromeB, dx, dy, [Math.abs(ld[1]), Math.abs(ld[0])], S - 0.6, 0.18, b + 0.04, b + 0.05); } // linear drain
-      // head arm and valve come off the tiled wall face as built (tile 0.05 proud of the board), not the nominal pan edge
-      const hwl = headWall || [0, -1], yaw = yawFront([-hwl[0], -hwl[1]]), wx = headFace ? headFace.x - hwl[0] * 0.05 : f.x + hwl[0] * (h - 0.05), wy = headFace ? headFace.y - hwl[1] * 0.05 : f.y + hwl[1] * (h - 0.05);
-      void yaw; put(PR.showerSet(6.9, 3.8), wx, wy, b, [-hwl[0], -hwl[1]]); // rain head on arm + flange, valve trim with lever
+      if (f.t === "steam") { const P0 = poolOf(zone); slab(P0.ctr, f.x + h - 0.65, f.y, [0, 1], S - 0.1, 1.25, b + 1.42, b + 1.58, 0.02); box(TP.pan, f.x + h - 0.7, f.y, [0, 1], S - 0.1, 1.1, b + 0.04, b + 1.42); Q.showerSeats = (Q.showerSeats || 0) + 1; }
+      { const ld = headWall || [0, -1], dx = f.x + ld[0] * (h - 0.3), dy = f.y + ld[1] * (h - 0.3); box(hb, dx, dy, [Math.abs(ld[1]), Math.abs(ld[0])], S - 0.6, 0.18, b + 0.04, b + 0.05); } // linear drain
+      const hwl = headWall || [0, -1], wx = headFace ? headFace.x - hwl[0] * 0.05 : f.x + hwl[0] * (h - 0.05), wy = headFace ? headFace.y - hwl[1] * 0.05 : f.y + hwl[1] * (h - 0.05), fw = [-hwl[0], -hwl[1]];
+      if (f.t === "steam" || zone === "primary") {
+        put(PR.showerTrim({ fin: "fgold", head: "rain", headY: 7.0, valveY: 3.8, plate: "round", lever: "lever" }), wx, wy, b, fw, zone, "California Faucets San Elijo shower: StyleFlo rain head, thermostatic trim · French Gold (selections p15)");
+        const kp = L2P(wx, wy, fw)(-0.8, 0);
+        put(PR.steamKit("fgold"), kp[0], kp[1], b, fw, zone, "Steam shower · California Faucets hand shower (French Gold), ThermaSol SignaTouch control + SteamVection head (polished nickel) (selections p15)");
+      } else if (zone === "bath2") put(PR.showerTrim({ fin: "gold", head: "essential", headY: 6.9, valveY: 3.8, lever: "thermo" }), wx, wy, b, fw, zone, "Brizo Essential shower head, TempAssure thermostatic trim · Luxe Gold (selections p16)");
+      else if (zone === "bath6") put(PR.showerTrim({ fin: "gold", head: "invari", headY: 6.9, valveY: 3.8, lever: "thermo" }), wx, wy, b, fw, zone, "Brizo Invari shower head, TempAssure thermostatic trim · Luxe Gold (selections p19)");
+      else put(PR.showerTrim({ fin: pz, headY: 6.9, valveY: 3.8 }), wx, wy, b, fw, zone, `Shower head + valve trim · ${FINN[pz] || pz}`);
     } else if (f.t === "ksink" || f.t === "sink" || f.t === "usink") {
       const cw = Qy.cwAt(f.x, f.y, f.lvl, ["base", "island", "top"], 0.4), fr0 = cw && frames.get(cw);
       const fd = fr0 ? fr0.f : fdir, tz = b + 3.08, big = f.t === "ksink";
-      const D = fr0 ? fr0.D : 2;
-      const k = f._cut;
+      const D = fr0 ? fr0.D : 2, k = f._cut;
       if (!k) sinkTop(f.x, f.y, tz, fd, big ? 2.6 : 1.5, big ? 1.5 : 1.25, true);
-      if (k) faucet(k.x - fd[0] * (k.d / 2 + 0.22), k.y - fd[1] * (k.d / 2 + 0.22), k.z, fd, big ? 0.8 : 0.5, big ? 1.35 : 0.9);
-      else faucet(f.x - fd[0] * Math.min(D / 2 - 0.2, (big ? 0.75 : 0.62) + 0.12), f.y - fd[1] * Math.min(D / 2 - 0.2, (big ? 0.75 : 0.62) + 0.12), tz, fd, big ? 0.8 : 0.5, big ? 1.35 : 0.9);
-    } else if (f.t === "range") { // 48" pro range: grates, burner caps, knobs, two ovens with glass and standoff handles
-      const back = nf ? [nf.x, nf.y] : [f.x, f.y]; put(PR.range48(), back[0], back[1], b, fdir);
-    } else if (f.t === "ref") { // 48" built-in: stainless, french doors over a freezer drawer, top grille, tube handles
-      const back = nf ? [nf.x, nf.y] : [f.x, f.y]; put(PR.ref48(), back[0], back[1], b, fdir);
+      const off = k ? k.d / 2 + 0.22 : Math.min(D / 2 - 0.2, (big ? 0.75 : 0.62) + 0.12);
+      const fx = (k ? k.x : f.x) - fd[0] * off, fy = (k ? k.y : f.y) - fd[1] * off, fz = k ? k.z : tz;
+      if (zone === "game") put(PR.litze("black", "gold"), fx, fy, fz, fd, zone, "Brizo Litze 61043LF bar faucet · matte black, knurled Luxe Gold lever (selections p20)");
+      else if (zone === "outdoor") put(PR.ridgeway(), fx, fy, fz, fd, zone, "Signature Hardware Ridgeway pull-down · stainless (selections p20)");
+      else if (zone === "utility" || zone === "craft" || zone === "mud") put(PR.kintsuWide("gold"), fx, fy, fz, fd, zone, "Brizo Kintsu 62506LF widespread pull-down · Luxe Gold (selections p20)");
+      else {
+        put(PR.odin("gold"), fx, fy, fz, fd, zone, zone === "pantry" ? "Brizo Odin 63075LF pull-down · Luxe Gold (pantry, selections p20)" : "Brizo Odin 63075LF pull-down, HLK175 lever · Luxe Gold (selections p20)");
+        if (big) put(PR.soapAndAir("gold"), fx, fy, fz, fd, zone, "Brizo RP79275 soap dispenser + InSinkErator air switch · Luxe Gold (selections p20)");
+      }
+    } else if (f.t === "range") { // Wolf DF48450DG + Kintsu pot filler on the wall above
+      const back = nf ? [nf.x, nf.y] : [f.x, f.y];
+      put(PR.range48(), back[0], back[1], b, fdir, zone, "Wolf DF48450DG 48\" dual fuel range · 4 burners + double griddle, two ovens, red knobs (selections p20)");
+      // on the face of the stone veneer, which starts at the hood run's back edge (0.08 thick)
+      const hc = Qy.cwAt(f.x, f.y, f.lvl, ["hood"], 0.6), ax0 = Math.abs(fdir[0]) > 0.5;
+      const hb = hc ? (ax0 ? (fdir[0] > 0 ? hc.r[0] : hc.r[2]) : (fdir[1] > 0 ? hc.r[1] : hc.r[3])) : null;
+      const po = (hb == null ? 0 : Math.abs(hb - (ax0 ? back[0] : back[1]))) + 0.09;
+      put(PR.potFiller("gold"), back[0] + fdir[0] * po, back[1] + fdir[1] * po, b + 3.95, fdir, zone, "Brizo Kintsu 62807LF wall-mount pot filler · Luxe Gold (selections p20)");
+    } else if (f.t === "ref") { // Sub-Zero CL4850UFD/O, panel ready in the kitchen rift oak
+      const back = nf ? [nf.x, nf.y] : [f.x, f.y];
+      const up = (model.casework || []).find((c) => c.lvl === f.lvl && /over 48" ref/i.test(c.label || "") && f.x > c.r[0] - 0.5 && f.x < c.r[2] + 0.5 && f.y > c.r[1] - 4 && f.y < c.r[3] + 4)
+        || (model.casework || []).find((c) => c.lvl === f.lvl && /over 48" ref/i.test(c.label || "") && f.y > c.r[1] - 0.5 && f.y < c.r[3] + 0.5 && f.x > c.r[0] - 4 && f.x < c.r[2] + 4);
+      let W = 4.0, cx = back[0], cy = back[1];
+      if (up) {
+        const u = [fdir[1], -fdir[0]], Lu = Math.abs(u[0]) > 0.5 ? up.r[2] - up.r[0] : up.r[3] - up.r[1], mc = [(up.r[0] + up.r[2]) / 2, (up.r[1] + up.r[3]) / 2];
+        W = Math.min(4.4, Math.max(3.9, Lu - 0.02));
+        const d = (mc[0] - back[0]) * u[0] + (mc[1] - back[1]) * u[1]; cx = back[0] + u[0] * d; cy = back[1] + u[1] * d;
+      }
+      put(PR.ref48(7.0, W), cx, cy, b, fdir, "kitchen", "Sub-Zero CL4850UFD/O 48\" panel-ready French door refrigerator · rift oak skinny-shaker panels, black bar pulls (selections p20)");
     } else if (f.t === "wd" && !f.stack && (() => { const cw = Qy.cwAt(f.x, f.y, f.lvl, ["base"], 0.3), fr0 = cw && frames.get(cw); return fr0 && fr0.wd && fr0.wd.length; })()) {
-      // front-load pair in the open bays under the counter, doors facing the run's front (into the room)
-      const fr0 = frames.get(Qy.cwAt(f.x, f.y, f.lvl, ["base"], 0.3)), fd = fr0.f, yaw = yawFront(fd), Dd = 2.25, tf = fr0.D / 2 - 0.3;
+      const fr0 = frames.get(Qy.cwAt(f.x, f.y, f.lvl, ["base"], 0.3)), fd = fr0.f, Dd = 2.25, tf = fr0.D / 2 - 0.3;
       for (const p of fr0.wd) {
-        const at = (dt) => [fr0.x + fr0.a[0] * p.s + fd[0] * dt, fr0.y + fr0.a[1] * p.s + fd[1] * dt];
-        void yaw; const q = at(tf - Dd); put(PR.laundry(fr0.wd.indexOf(p) ? "dryer" : "washer", p.w - 0.08, 2.8, Dd), q[0], q[1], b, fd);
+        const q = [fr0.x + fr0.a[0] * p.s + fd[0] * (tf - Dd), fr0.y + fr0.a[1] * p.s + fd[1] * (tf - Dd)];
+        put(PR.laundry(fr0.wd.indexOf(p) ? "dryer" : "washer", p.w - 0.08, 2.8, Dd), q[0], q[1], b, fd, zone, "Front-load washer / dryer pair");
       }
     } else if (f.t === "wd") {
-      const yaw = yawFront(fdir), u = [fdir[1], -fdir[0]], back = nf ? [nf.x, nf.y] : [f.x, f.y];
-      const units = f.stack ? [[0, 0], [0, 3.2]] : [[-1.4, 0], [1.4, 0]];
-      for (const [lx, lz] of units) {
-        const cx = back[0] + fdir[0] * 1.25 + u[0] * lx, cy = back[1] + fdir[1] * 1.25 + u[1] * lx;
-        void yaw; put(PR.laundry(lz || lx > 0 ? "dryer" : "washer"), cx - fdir[0] * 1.15, cy - fdir[1] * 1.15, b + lz, fdir);
-      }
-    } else if (f.t === "wh") { // tankless heater: hung on the nearest wall face (not left in the air at the plan tag)
+      const u = [fdir[1], -fdir[0]], back = nf ? [nf.x, nf.y] : [f.x, f.y];
+      if (f.stack) { // back to the wall that leaves the most room in front (the alcove's open side), not just the nearest
+        let best = null;
+        for (const n of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          let bk = null; for (let s = 0; s <= 3; s += 0.05) if (Qy.inWall(f.x - n[0] * s, f.y - n[1] * s, f.lvl)) { bk = [f.x - n[0] * (s - 0.05), f.y - n[1] * (s - 0.05)]; break; }
+          if (!bk) continue;
+          let cl = 0; for (let s = 0.1; s <= 6; s += 0.1) { if (Qy.inWall(bk[0] + n[0] * s, bk[1] + n[1] * s, f.lvl)) break; cl = s; }
+          if (!best || cl > best.cl + 0.05) best = { cl, bk, n };
+        }
+        const bk = best ? best.bk : back, fn = best ? best.n : fdir;
+        put(PR.washTower(), bk[0] + fn[0] * 0.03, bk[1] + fn[1] * 0.03, b, fn, zone, "LG WKEX200HWA WashTower · white, 27\" single-unit washer/dryer, Center Control (selections p21)");
+      } else for (const lx of [-1.4, 1.4]) { const cx = back[0] + fdir[0] * 0.1 + u[0] * lx, cy = back[1] + fdir[1] * 0.1 + u[1] * lx; put(PR.laundry(lx > 0 ? "dryer" : "washer"), cx, cy, b, fdir, zone, "Front-load washer / dryer pair"); }
+    } else if (f.t === "wh") { // tankless heater: hung on the nearest wall face
       const nw = Qy.mountFace(f.x, f.y, f.lvl, 4.0, 6.2, 12);
-      if (nw) put(PR.tankless(), nw.x, nw.y, b + 4.0, nw.n);
-      else put(PR.tankless(), f.x, f.y, b + 4.0, fdir);
+      if (nw) put(PR.tankless(), nw.x, nw.y, b + 4.0, nw.n, zone, "Tankless water heater · copper piping, ball valves");
+      else put(PR.tankless(), f.x, f.y, b + 4.0, fdir, zone, "Tankless water heater · copper piping, ball valves");
     }
     else if (f.t === "ws") box(flatPor, f.x, f.y, [1, 0], 1.2, 1.2, b, b + 4.0);
-    else if (f.t === "grill") box(stl, f.x, f.y, [1, 0], 1.8, 3.2, b + 2.9, b + 3.6);
+    else if (f.t === "grill") { if (!f._inRun) box(stl, f.x, f.y, [1, 0], 1.8, 3.2, b + 2.9, b + 3.6); }
     else if (f.t === "pool") { /* pool equipment: built on its pad with the site equipment (house.js) */ }
     else if (f.t === "fp") fireplace(C, Qy, f, b);
     Q.plumbingFixtures += ["hb", "fp", "grill", "range"].includes(f.t) ? 0 : 1;
   }
-  const mg = (list, mat, label, grp = G.fixtures) => { if (!list.length) return; const g = mergeGeometries(list, false); if (!g) return; const m = new THREE.Mesh(g, mat); m.castShadow = true; m.receiveShadow = true; grp.add(pick(m, label)); };
-  mg(por, M.porcelain, "Plumbing fixture · vitreous china (toilets) / appliances");
-  mg(chrome, M.chrome, "Plumbing fittings · faucets, shower trim, appliance handles");
-  mg(steelG, M.steel, "Appliance · stainless (48\" range, 48\" ref)");
-  mg(dark, M.hw, "Appliance glass / grates / gaskets");
-  const PM = prodMats(M);
-  mg(whiteL, PM.white, "Appliance · white enamel / toilet seat");
-  mg(glassL, PM.glass, "Appliance door glass");
-  mg(copperL, PM.copper, "Water heater piping · copper, ball valves");
-  mg(bowlL, PM.bowl, "Tub basin");
+  PS.flush(G.fixtures);
   addMesh(G.fixtures, flatPor.geo(), M.porcelain, "Plumbing fixture · vitreous china / cast tub");
   addMesh(G.fixtures, basin.geo(), M.basin, null, { cast: false });
   addMesh(G.fixtures, stl.geo(), M.steel, "Sink / appliance · stainless");
-  addMesh(G.fixtures, van.geo(), M.vanity, "Vanity cabinet");
-  addMesh(G.fixtures, ctr.geo(), M.counter, "Vanity top · quartzite");
-  addMesh(G.fixtures, panTile.geo(), M.tileFloor, "Shower pan · tile", { cast: false });
-  addMesh(G.fixtures, wallTile.geo(), M.tileFloor, "Shower walls · porcelain tile to 8'-0\"", { cast: false });
-  addMesh(G.fixtures, chromeB.geo(), M.chrome, "Shower door hinges / pull · linear drain", { cast: false });
+  for (const [z, P0] of pools) {
+    const F0 = ZONE_FIN[z] || {}, cm = z === "primary" ? M.vanity : SM.cab[F0.cab] || M.vanity, km = SM.ctr[F0.ctr] || M.counter, sh = SM.shower[z];
+    addMesh(G.fixtures, P0.van.geo(), cm, "Vanity cabinet");
+    addMesh(G.fixtures, P0.ctr.geo(), km, "Vanity top / shower seat · stone (selections pp. 3–4)");
+    addMesh(G.fixtures, P0.pan.geo(), sh ? sh[1] : M.tileFloor, sh ? `Shower floor tile (${z}, selections p12)` : "Shower pan · tile", { cast: false });
+    addMesh(G.fixtures, P0.wall.geo(), sh ? sh[0] : M.tileFloor, sh ? `Shower wall tile to 8'-0" (${z}, selections p12)` : "Shower walls · porcelain tile to 8'-0\"", { cast: false });
+  }
+  for (const [fin, B] of finB) addMesh(G.fixtures, B.geo(), SM[fin] || M.chrome, `Shower door hinges / pull · linear drain · ${FINN[fin] || fin} (selections p12)`, { cast: false });
   const sg = addMesh(G.fixtures, glassP.geo(), M.showerGlass, "Frameless shower glass · ⅜\" tempered", { cast: false }); if (sg) sg.renderOrder = 5;
 }
 
@@ -657,16 +919,18 @@ function fireplaceWall(C, f, b) {
     }
   };
   const fire = (a, zc, gw, gh, d) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(gw, gh), M.fire);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(gw, gh), refr ? openFire(M) : M.fire);
     m.position.set(ax ? F0 - sg * d : a, zc, ax ? a : F0 - sg * d); m.rotation.y = Math.atan2(n[0], n[1]);
     G.fixtures.add(pick(m, f.label));
   };
   const hearth = (C.model.casework || []).find((c) => c.t === "hearth" && c.lvl === f.lvl && f.x > c.r[0] - 1 && f.x < c.r[2] + 1 && f.y > c.r[1] - 1 && f.y < c.r[3] + 1);
   const hz = b + (hearth ? hearth.z1 ?? 1.5 : 1.5);
-  const pl = new Buf(), st = new Buf(), stl = new Buf(), wd = new Buf(), dk = new Buf(), lin = new Buf();
-  const liner = (a0, a1, d1, z0, z1) => { // firebox: matte black lining, back, sides, top, floor
+  const pl = new Buf(), st = new Buf(), stl = new Buf(), wd = new Buf(), dk = new Buf(), lin = new Buf(), hbn = new Buf(), lime = new Buf();
+  const SM = selMats(M), refr = f.wall === "gr" ? SM.herring : f.wall === "patio" ? SM.herringW : null;
+  const liner = (a0, a1, d1, z0, z1) => { // firebox: matte black lining, back, sides, top, floor; refractory panels where selected (p3)
     bx(lin, a0, a1, d1 - 0.05, d1, z0, z1); bx(lin, a0, a0 + 0.04, 0, d1, z0, z1); bx(lin, a1 - 0.04, a1, 0, d1, z0, z1);
     bx(lin, a0, a1, 0, d1, z1 - 0.04, z1); bx(lin, a0, a1, 0, d1, z0, z0 + 0.03);
+    if (refr) { bx(hbn, a0 + 0.04, a1 - 0.04, d1 - 0.07, d1 - 0.05, z0 + 0.03, z1 - 0.04); bx(hbn, a0 + 0.04, a0 + 0.06, 0.05, d1 - 0.07, z0 + 0.03, z1 - 0.04); bx(hbn, a1 - 0.06, a1 - 0.04, 0.05, d1 - 0.07, z0 + 0.03, z1 - 0.04); }
   };
   if (f.wall === "gr") {
     // Great room (sheet 8): 9'-4" decorative plaster field to 14'-0", recessed TV niche (75" TV shown), stone surround
@@ -676,8 +940,15 @@ function fireplaceWall(C, f, b) {
     field(pl, a0, a1, 0, dB, b, top, [[A0 - nw, A0 + nw, nz0, nz1], [A0 - ow, A0 + ow, hz, oz1]]);
     bx(pl, A0 - nw, A0 + nw, 0.33, dB, nz0, nz1); // niche back, 4" deep
     liner(A0 - ow, A0 + ow, 0.32, hz, oz1); // kept in front of the cased opening trim in the wall behind
-    fire(A0, hz + 0.25 + (oz1 - hz - 0.5) / 2, W, oz1 - hz - 0.7, 0.26);
-    field(st, A0 - sw, A0 + sw, -0.1, 0, hz, sz1, [[A0 - ow, A0 + ow, hz, oz1]]); // stone surround, 1" proud
+    fire(A0, hz + 0.25 + (oz1 - hz - 0.5) / 2, W, oz1 - hz - 0.7, 0.22); // flame picture in front of the herringbone back
+    field(lime, A0 - sw, A0 + sw, -0.1, 0, hz, sz1, [[A0 - ow, A0 + ow, hz, oz1]]); // smooth-cut white limestone surround, 1" proud (p3)
+    { // Biltmore gas log set on the grate (ceramic logs, ember bed)
+      const logs = [], ar = ax ? Math.PI / 2 : 0, at = (a, d) => [ax ? F0 - sg * d : a, ax ? a : F0 - sg * d];
+      for (const [da, dd, zz, r, l, tw] of [[-0.55, 0.2, 0.12, 0.11, 2.2, 0.06], [0.5, 0.17, 0.11, 0.1, 1.9, -0.08], [0.0, 0.07, 0.3, 0.09, 1.7, 0.15], [-1.25, 0.12, 0.1, 0.08, 0.9, 0.5], [1.25, 0.12, 0.1, 0.08, 0.9, -0.5]]) {
+        const p = at(A0 + da, dd); logs.push(placed(cyl(r, r * 0.9, l, 9), p[0], p[1], hz + zz, ar + tw, 0, Math.PI / 2));
+      }
+      const m = new THREE.Mesh(mergeGeometries(logs, false), M.trunk); m.castShadow = true; G.fixtures.add(pick(m, "Biltmore 50\" gas log set · ceramic fibre logs (selections p3)"));
+    }
   } else if (f.wall === "den") {
     // Den (sheet 8): stone 6'-6" | 7'-0" plaster field with a 65" TV niche and the 60" DV firebox centred | stone 1'-6" |
     // 5'-0" plank hidden door. Sheet 3: field face 2" proud of the stone (x -28.8), stone face x -29.0.
@@ -685,7 +956,7 @@ function fireplaceWall(C, f, b) {
     field(pl, a0, a1, 0, dB, b, top, [[A0 - nw, A0 + nw, nz0, nz1], [A0 - nw, A0 + nw, oz0, oz1]]);
     bx(pl, A0 - nw, A0 + nw, 0.33, dB, nz0, nz1);
     liner(A0 - nw, A0 + nw, 0.4, oz0, oz1);
-    field(stl, A0 - nw, A0 + nw, -0.02, 0, oz0, oz1, [[A0 - W / 2, A0 + W / 2, oz0 + 0.15, oz1 - 0.12]]); // black frame
+    field(stl, A0 - nw, A0 + nw, -0.02, 0, oz0, oz1, [[A0 - W / 2, A0 + W / 2, oz0 + 0.15, oz1 - 0.12]]); // Echelon II 60" clean-face, black trim (p3)
     fire(A0, (oz0 + oz1) / 2 + 0.015, W, oz1 - oz0 - 0.27, 0.05);
     bx(st, a1, -0.78, 0.2, 0.59, b, top); // left stone 6'-6" (to the hall wall at y -0.78)
     bx(st, a0 - 1.45, a0, 0.2, 0.59, b, top); // right stone, a full 1'-6" bay to the plank wall
@@ -720,16 +991,24 @@ function fireplaceWall(C, f, b) {
   addMesh(G.fixtures, st.geo(), M.stone, `${f.label} · stone surround / veneer (sheet 8)`);
   addMesh(G.fixtures, stl.geo(), M.hw, `${f.label} · black steel frame`, { cast: false });
   addMesh(G.fixtures, lin.geo(), M.rubber, `${f.label} · firebox lining`, { cast: false });
+  if (refr) addMesh(G.fixtures, hbn.geo(), refr, f.wall === "gr" ? `${f.label} · Biltmore 50" firebox, herringbone refractory panels (selections p3)` : `${f.label} · white herringbone refractory panels (selections p3)`, { cast: false });
+  addMesh(G.fixtures, lime.geo(), SM.ctr.limestone, `${f.label} · smooth-cut white limestone surround (selections p3)`);
   addMesh(G.fixtures, wd.geo(), M.beam, `${f.label} · wood lintel (sheet 8)`);
 }
 
+// an open (glassless) firebox: the flame picture adds its light over the refractory instead of a dark glass pane
+function openFire(M) {
+  if (M._openFire) return M._openFire;
+  const m = M.fire.clone(); m.blending = THREE.AdditiveBlending; m.transparent = true; m.depthWrite = false; m.metalness = 0; m.roughness = 1; m.envMapIntensity = 0;
+  return (M._openFire = m);
+}
 // the open firewood niche beside the Patio 1 fireplace (sheet 3 'WD STOR'): no closet shelving or baseboard
 const WOOD_STOR = /w\.?\s*d\.?\s*stor/i;
 
 /* ───────── trim ───────── */
 export function buildBaseboards(C, Qy) {
   const { model, M, G, Q, addMesh } = C;
-  const bb = new Buf(), HB = 0.42, TB = 0.05, CW = 0.29;
+  const bb = new Buf(), HB = 0.6, TB = 0.06, CW = 0.29; // 1x8 base (7-1/4"), selections p11
   const doorish = new Set(["door", "door2", "pivot2", "pocket", "cased", "hidden", "open", "storefront"]);
   const blockTypes = ["base", "vanity", "tall", "closet", "bench", "desk", "hearth", "deck", "island", "leg", "col"];
   let lf = 0;
@@ -774,7 +1053,7 @@ export function buildBaseboards(C, Qy) {
       slab(bb, o.c[0] + n[0] * (T / 2 + TB / 2), o.c[1] + n[1] * (T / 2 + TB / 2), o.u, o.w, TB, fb + 0.03, fb + 0.03 + HB, 0.014); lf += o.w;
     }
   }
-  addMesh(G.drywall, bb.geo(), M.trim, "Baseboard · 5\" paint-grade MDF, eased top", { cast: false });
+  addMesh(G.drywall, bb.geo(), M.trim, "Baseboard · 1x8 paint grade (7-1/4\"), square top (selections p11)", { cast: false });
   Q.baseLF = Math.round(lf);
 }
 
@@ -822,6 +1101,17 @@ function leafGeo(lw, h, th) {
   const k = `leaf${lw.toFixed(2)}:${h}:${th}`; if (geoCache.has(k)) return geoCache.get(k);
   const g = boxFeet(lw - 0.02, h - 0.03, th); g.translate(lw / 2, h / 2 + 0.03, 0); geoCache.set(k, g); return g;
 }
+// 1-panel paint-grade leaf (selections p11): 4-3/4" stiles and top rail, 9-1/2" bottom rail, flat field set back 3/8"
+function leafGeo1P(lw, h, th) {
+  const k = `leaf1p${lw.toFixed(2)}:${h}:${th}`; if (geoCache.has(k)) return geoCache.get(k);
+  const W = lw - 0.02, Hh = h - 0.03, st = Math.min(0.4, W * 0.18), tr = 0.4, br = 0.79, rec = Math.min(0.03, th * 0.2), parts = [];
+  if (W < 1.2 || Hh < 3) return leafGeo(lw, h, th);
+  const add = (w, hh, d, x, y) => { const g = boxFeet(w, hh, d); g.translate(x, y, 0); parts.push(g); };
+  add(W - 2 * st, Hh - tr - br, th - 2 * rec, W / 2, br + (Hh - tr - br) / 2); // field
+  for (const x of [st / 2, W - st / 2]) add(st, Hh, th, x, Hh / 2); // stiles
+  add(W - 2 * st, br, th, W / 2, br / 2); add(W - 2 * st, tr, th, W / 2, Hh - tr / 2); // rails
+  const g = mergeGeometries(parts, false); g.translate(0.01, 0.03, 0); geoCache.set(k, g); return g;
+}
 // hinges on the hinge edge (knuckles on the swing face), levers both sides at 36"
 function hwGeo(lw, th, zs, slide = false) {
   const k = `hw${lw.toFixed(2)}:${th}:${zs}:${slide}`; if (geoCache.has(k)) return geoCache.get(k);
@@ -830,12 +1120,10 @@ function hwGeo(lw, th, zs, slide = false) {
     for (const e of [-1, 1]) { const g = new THREE.BoxGeometry(0.1, 0.42, 0.01); g.translate(lw / 2 - 0.25, 3.3, e * (th / 2 + 0.004)); parts.push(g); }
   } else {
     for (const z of [0.75, 3.9, 7.1]) { const g = new THREE.BoxGeometry(0.06, 0.29, 0.06); g.translate(0.0, z, zs * (th / 2 + 0.01)); parts.push(g); const p = new THREE.CylinderGeometry(0.03, 0.03, 0.33, 6); p.translate(0, z, zs * (th / 2 + 0.03)); parts.push(p); }
-    for (const e of [-1, 1]) {
-      const rose = new THREE.CylinderGeometry(0.1, 0.105, 0.03, 16, 1, true); rose.rotateX(e * Math.PI / 2); rose.translate(lw - 0.23, 3.0, e * (th / 2 + 0.015)); parts.push(rose); // tapered edge stands in for the rolled rim
-      const face = new THREE.CircleGeometry(0.1, 16); if (e < 0) face.rotateY(Math.PI); face.translate(lw - 0.23, 3.0, e * (th / 2 + 0.03)); parts.push(face);
-      const neck = new THREE.CylinderGeometry(0.035, 0.035, 0.17, 8, 1, true); neck.rotateX(Math.PI / 2); neck.translate(lw - 0.23, 3.0, e * (th / 2 + 0.1)); parts.push(neck);
-      const lever = PR.rbox(0.42, 0.05, 0.06, 0.028, 0.014); lever.translate(lw - 0.23 - 0.19, 3.0 - 0.025, e * (th / 2 + 0.17)); parts.push(lever); // eased rectangular lever
-      const tip = PR.rbox(0.06, 0.09, 0.06, 0.028, 0.014); tip.translate(lw - 0.23 - 0.37, 3.0 - 0.09, e * (th / 2 + 0.17)); parts.push(tip); // returned tip
+    for (const e of [-1, 1]) { // Kwikset Halifax (selections p11): 2-3/4" square rose, square neck, flat rectangular lever
+      const rose = new THREE.BoxGeometry(0.23, 0.23, 0.03); rose.translate(lw - 0.23, 3.0, e * (th / 2 + 0.015)); parts.push(rose);
+      const neck = new THREE.BoxGeometry(0.06, 0.06, 0.17); neck.translate(lw - 0.23, 3.0, e * (th / 2 + 0.11)); parts.push(neck);
+      const lever = new THREE.BoxGeometry(0.4, 0.06, 0.035); lever.translate(lw - 0.23 - 0.17, 3.0, e * (th / 2 + 0.18)); parts.push(lever);
     }
   }
   const g = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)), false); geoCache.set(k, g); return g;
@@ -857,9 +1145,9 @@ export function swingLeaf(C, { i, o, hinge, dirU, lw, base, T, swing, mat, glass
     const gl = new THREE.Mesh(new THREE.PlaneGeometry(lw - 0.4, h - 0.55), C.M.glass); gl.position.set(lw / 2, 0.35 + (h - 0.55) / 2, 0); gl.renderOrder = 5;
     fr.add(gl); pv.add(fr);
   } else {
-    const leaf = new THREE.Mesh(leafGeo(lw, h, th), mat); leaf.castShadow = true; leaf.receiveShadow = true; pv.add(C.pick(leaf, info));
+    const leaf = new THREE.Mesh(mat === C.M.doorPaint ? leafGeo1P(lw, h, th) : leafGeo(lw, h, th), mat); leaf.castShadow = true; leaf.receiveShadow = true; pv.add(C.pick(leaf, info));
   }
-  const hwm = new THREE.Mesh(hwGeo(lw, th, zs), C.M.hw); pv.add(C.pick(hwm, "Door hardware · ball-bearing hinges, lever set"));
+  const hwm = new THREE.Mesh(hwGeo(lw, th, zs), C.M.hw); pv.add(C.pick(hwm, "Door hardware · Kwikset Halifax square-rose lever, matte black; matte black hinges (selections p11)"));
   const entry = { i, lvl: o.lvl, c: o.c, w: o.w, pivot: pv, maxAngle, type: "swing", t: 0, set(t) { this.t = t; pv.rotation.y = th0 + t * maxAngle; } };
   entry.set(0);
   group.add(pv);
@@ -868,7 +1156,7 @@ export function swingLeaf(C, { i, o, hinge, dirU, lw, base, T, swing, mat, glass
 export function slideLeaf(C, { i, o, base, mat, info, group, h = 8 }) {
   const th = 0.12, pv = new THREE.Group(), u = o.u;
   pv.rotation.y = yawOf(u);
-  const leaf = new THREE.Mesh(leafGeo(o.w, h, th), mat); leaf.position.x = -o.w / 2; leaf.castShadow = true; pv.add(C.pick(leaf, info));
+  const leaf = new THREE.Mesh(mat === C.M.doorPaint ? leafGeo1P(o.w, h, th) : leafGeo(o.w, h, th), mat); leaf.position.x = -o.w / 2; leaf.castShadow = true; pv.add(C.pick(leaf, info));
   const hwm = new THREE.Mesh(hwGeo(o.w, th, 1, true), C.M.hw); hwm.position.x = -o.w / 2; pv.add(hwm);
   const entry = { i, lvl: o.lvl, c: o.c, w: o.w, pivot: pv, maxAngle: 0, slide: o.w * 0.92, type: "slide", t: 0,
     set(t) { this.t = t; const d = t * this.slide; pv.position.set(o.c[0] - u[0] * d, base, o.c[1] - u[1] * d); } };
