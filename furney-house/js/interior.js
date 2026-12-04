@@ -5,10 +5,10 @@
 // No furniture (owner's rule).
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { Buf, box, boxFaces, slab, P, V3, inPoly, polyArea, placed, yawOf } from "./geom.js?v=26";
-import { products, deviceMaterial } from "./devices.js?v=26";
-import * as PR from "./products.js?v=26";
-import * as TX from "./textures.js?v=26";
+import { Buf, box, boxFaces, slab, P, V3, inPoly, polyArea, placed, yawOf } from "./geom.js?v=27";
+import { products, deviceMaterial } from "./devices.js?v=27";
+import * as PR from "./products.js?v=27";
+import * as TX from "./textures.js?v=27";
 
 // products.js output collected by (material, label) and merged into one mesh each at the end
 function prodSink(C) {
