@@ -412,3 +412,33 @@ body.droning #c{cursor:default}
 /* walk-through: the tap card sits at the top, away from the move stick and the walk bar */
 .walking #info{top:calc(12px + env(safe-area-inset-top,0px));bottom:auto;left:12px;right:auto;max-height:46%}
 @media (max-width:980px){.walking #info{left:10px;right:10px;max-width:none;max-height:42%}}
+/* walk navigation: minimap (bottom-right, mirrors the stick), big map + rooms menu (clear of the walk bar and the stick), hint */
+.walk-map{display:none;position:absolute;right:20px;bottom:calc(24px + env(safe-area-inset-bottom));width:150px;height:150px;z-index:30}
+.walking .walk-map:not([hidden]){display:block}
+.walking.walk-mapx .walk-map{display:none}
+.walk-map .wm-btn{display:block;width:100%;height:100%;padding:0;border-radius:16px;border:1px solid var(--line2);background:rgba(8,11,20,.82);overflow:hidden;box-shadow:0 4px 18px rgba(0,0,0,.35);-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.walk-map .wm-btn:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.walk-map canvas{display:block;width:100%;height:100%}
+@media (max-width:980px){.walk-map{bottom:calc(var(--walkhud,104px) + 22px);right:max(16px,var(--sar,0px));width:124px;height:124px}}
+.walk-panel{position:absolute;z-index:32;display:flex;flex-direction:column;gap:8px;padding:10px 12px;overflow:hidden;-webkit-user-select:none;user-select:none}
+.walk-panel .wp-h{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-right:38px;position:relative;min-height:32px}
+.walk-panel .wp-h b{margin:0}
+.walk-panel .x{position:absolute;top:0;right:0;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;padding:0;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);color:#fff;font-size:15px;line-height:1}
+.walk-panel .x::after{content:"";position:absolute;inset:-7px}
+#walkMapX canvas{flex:1;min-height:0;width:100%;border-radius:10px;background:rgba(5,7,13,.6);cursor:crosshair;touch-action:none}
+.wr-q{width:100%;background:var(--bg2);border:1px solid var(--line2);border-radius:10px;padding:8px 10px;color:var(--text);font-size:14px;-webkit-user-select:text;user-select:text}
+.wr-q:focus{outline:none;border-color:rgba(25,195,230,.6)}
+.wr-list{overflow-y:auto;overscroll-behavior:contain;min-height:0;flex:1;display:flex;flex-direction:column;gap:10px;scrollbar-width:thin;scrollbar-color:rgba(150,168,214,.25) transparent;-webkit-overflow-scrolling:touch}
+.wr-g{display:flex;flex-direction:column;gap:2px}
+.wr-h{margin:2px 0}
+.wr-row{display:flex;align-items:center;gap:6px}
+.wr-row .wr-go{flex:1;min-width:0;text-align:left;background:transparent;border:0;border-radius:8px;padding:7px 8px;color:var(--text);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wr-row .wr-go:hover,.wr-row .wr-go:focus-visible{background:rgba(25,195,230,.12);outline:none}
+.wr-row .wr-go:disabled,.wr-row .wr-jump:disabled{opacity:.4}
+.wr-row .wr-jump{flex:none}
+.walk-hint{position:absolute;left:50%;transform:translateX(-50%);z-index:31;display:flex;align-items:center;gap:8px;max-width:calc(100% - 24px);padding:7px 13px;border-radius:999px;background:rgba(8,11,20,.88);border:1px solid rgba(25,195,230,.45);color:var(--text);font-size:12.5px;pointer-events:none;box-shadow:0 6px 20px rgba(0,0,0,.4);animation:whin .35s ease-out}
+.walk-hint .wh-arrow{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:rgba(25,195,230,.2);color:var(--cyan);font-weight:700;transition:transform .2s}
+@keyframes whin{from{opacity:0;transform:translate(-50%,-6px)}to{opacity:1;transform:translate(-50%,0)}}
+@media (pointer:coarse){.wr-row .wr-go{min-height:44px}.walk-panel .x{width:40px;height:40px}.wr-q{min-height:44px;font-size:16px}}
+.walk-hud .row-btns{flex-wrap:wrap;justify-content:center;gap:6px}
+@media (max-width:980px){.hud.tc.walk-hud{width:calc(100% - 20px)}}
