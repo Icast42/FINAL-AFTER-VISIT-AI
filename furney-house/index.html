@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05070D">
+<meta name="robots" content="noindex, nofollow">
+<title>Furney Residence · Digital Twin</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 16 16 5l12 11v11H4z' fill='%2319C3E6'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/app.css?v=15">
+<link rel="stylesheet" href="css/workspace.css?v=2">
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three/three.module.js",
+  "three/addons/": "./vendor/three/addons/"
+} }
+</script>
+</head>
+<body>
+<div class="app" id="app">
+  <header class="top">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"></span>
+      <div class="ttl"><b>Furney Residence</b><span>Digital twin · New Braunfels, TX</span></div>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="grow"></div>
+    <button type="button" class="chip" id="intelBtn" disabled title="Construction workspace: estimate, optimization, recommendations, conflicts, procurement, budget, schedule, installer packages, change orders, documents">Workspace</button>
+    <button type="button" class="chip" id="skyBtn" aria-pressed="false" title="Daylight or studio background">Studio</button>
+    <button type="button" class="chip only-m" id="estBtnM">Estimate</button>
+  </header>
+
+  <aside class="panel left" id="left" aria-label="Model controls">
+    <section class="sec">
+      <div class="sec-h"><span class="eyebrow">Build sequence</span><span class="row-btns"><button type="button" class="chip sm" id="playBtn" aria-pressed="false">▶ Play build</button><span class="pill" id="stageNo">9 / 9</span></span></div>
+      <h2 id="stageName">Complete</h2>
+      <p class="muted small" id="stageDesc"></p>
+      <input type="range" id="stage" min="0" max="9" step="1" value="9" aria-label="Construction stage">
+      <div class="ticks" id="ticks"></div>
+      <div class="cf" id="cashflow" aria-label="Construction schedule and cumulative cost"></div>
+    </section>
+
+    <section class="sec" id="xpSec">
+      <div class="sec-h"><span class="eyebrow">Experience</span><span class="muted small">same model in every mode</span></div>
+      <div class="seg" id="modeSeg" role="group" aria-label="Render mode">
+        <button type="button" data-mode="design">Design</button>
+        <button type="button" data-mode="photo" aria-pressed="true">Photoreal</button>
+        <button type="button" data-mode="cinematic">Cinematic</button>
+      </div>
+      <div class="seg" id="todSeg" role="group" aria-label="Time of day">
+        <button type="button" data-tod="morning">Morning</button>
+        <button type="button" data-tod="afternoon">Afternoon</button>
+        <button type="button" data-tod="sunset">Sunset</button>
+        <button type="button" data-tod="night">Night</button>
+      </div>
+      <div class="seg" id="wxSeg" role="group" aria-label="Weather">
+        <button type="button" data-wx="clear" aria-pressed="true">Clear</button>
+        <button type="button" data-wx="overcast">Overcast</button>
+        <button type="button" data-wx="rain">Rain</button>
+      </div>
+      <div class="chips">
+        <button type="button" class="chip" id="lightsBtn" aria-pressed="false" disabled title="Interior lights on/off">Interior lights</button>
+        <label class="field sm inline"><span>Color temp</span><select id="kelvin"><option value="2700">2700 K</option><option value="3000" selected>3000 K</option><option value="3500">3500 K</option><option value="4000">4000 K</option></select></label>
+        <button type="button" class="chip" id="droneBtn" aria-pressed="false" disabled title="Fly a virtual drone around the property">Drone</button>
+        <button type="button" class="chip" id="matBtn" disabled title="Preview finishes, colors and photos of real materials">Material studio</button>
+      </div>
+      <div class="sec-h" style="margin-top:8px"><span class="eyebrow">Moments · live in it before it is built</span></div>
+      <div class="chips" id="moments"></div>
+    </section>
+
+    <section class="sec">
+      <div class="sec-h"><span class="eyebrow">See inside · systems</span><button type="button" class="link" id="allSys">All</button></div>
+      <div class="chips" id="sysChips"></div>
+      <label class="row-l"><span>X-ray finishes</span><output id="xrayOut">0%</output></label>
+      <input type="range" id="xray" min="0" max="100" step="1" value="0" aria-label="X-ray finishes">
+    </section>
+
+    <section class="sec">
+      <div class="sec-h"><span class="eyebrow">Cut / level</span></div>
+      <div class="seg" id="cutSeg">
+        <button type="button" data-cut="off" aria-pressed="true">Whole</button>
+        <button type="button" data-cut="21.6">Level 2</button>
+        <button type="button" data-cut="9.0">Level 1</button>
+        <button type="button" data-cut="0.6">Slab</button>
+      </div>
+      <label class="row-l"><span>Cut height</span><output id="cutOut">off</output></label>
+      <input type="range" id="cut" min="0" max="40" step="0.5" value="40" aria-label="Cut height">
+    </section>
+
+    <section class="sec" id="toolsSec">
+      <div class="sec-h"><span class="eyebrow">Tools</span></div>
+      <div class="chips">
+        <button type="button" class="chip" id="measureBtn" aria-pressed="false" disabled title="Click two points to measure">📏 Measure</button>
+        <button type="button" class="chip" id="liftBtn" aria-pressed="false">Lift roof</button>
+        <button type="button" class="chip" id="shotBtn">Snapshot PNG</button>
+        <button type="button" class="chip" id="shareBtn">Copy view link</button>
+      </div>
+      <div id="sunTools" hidden>
+        <label class="row-l"><span>Sun study · <b id="sunMonthOut">Jun</b></span><output id="sunOut">—</output></label>
+        <input type="range" id="sunMonth" min="1" max="12" step="1" value="6" aria-label="Month">
+        <input type="range" id="sunHour" min="5" max="23" step="0.25" value="10" aria-label="Time of day">
+      </div>
+    </section>
+
+    <section class="sec">
+      <div class="sec-h"><span class="eyebrow">Views</span></div>
+      <div class="views" id="views"></div>
+    </section>
+
+    <section class="sec" id="legendSec">
+      <div class="sec-h"><span class="eyebrow">Legend · counts from the model</span></div>
+      <div id="legend" class="legend"></div>
+    </section>
+
+    <section class="sec">
+      <div class="sec-h"><span class="eyebrow">Rooms</span><span class="muted small">tap to fly</span></div>
+      <div id="rooms" class="rooms"></div>
+    </section>
+    <p class="foot muted">Geometry extracted from MSA plan set 2GL-5-9250 (issue 01.14.26). Plumbing &amp; HVAC are designed rough-ins (the set has no MEP sheets). Concept tool, not for construction.</p>
+  </aside>
+
+  <main class="stage" id="stageView">
+    <canvas id="c" aria-label="3D model of the Furney residence"></canvas>
+    <div class="labels" id="labels"></div>
+    <div class="loading" id="loading"><div class="spin"></div><span>Building 9,250 SF from the plan set…</span></div>
+    <div class="hud tl" id="badge"></div>
+    <div class="hud tr card room-card" id="roomCard" hidden></div>
+    <div class="measure-layer" id="measureLayer"></div>
+    <div class="hud bl card" id="info" hidden></div>
+    <div class="hud bc">
+      <div class="xr-bar sm" id="flBar" role="toolbar" aria-label="Floor">
+        <span class="xr-l">Floor</span>
+        <button type="button" data-fl="all" aria-pressed="true">Both</button>
+        <button type="button" data-fl="1" aria-pressed="false">1st</button>
+        <button type="button" data-fl="2" aria-pressed="false">2nd</button>
+      </div>
+      <div class="xr-bar" id="xrBar" role="toolbar" aria-label="X-ray">
+        <span class="xr-l">X-ray</span>
+        <button type="button" data-xr="off" aria-pressed="true">Off</button>
+        <button type="button" data-xr="all" aria-pressed="false">All</button>
+        <button type="button" data-xr="plumbing" aria-pressed="false"><i style="background:#2f7bff"></i>Plumbing</button>
+        <button type="button" data-xr="electrical" aria-pressed="false"><i style="background:#ff5a3c"></i>Electrical</button>
+        <button type="button" data-xr="framing" aria-pressed="false"><i style="background:#d9b98a"></i>Studs</button>
+        <button type="button" data-xr="hvac" aria-pressed="false"><i style="background:#b8c2cc"></i>HVAC</button>
+      </div>
+    </div>
+    <div class="hud tc card walk-hud" id="walkHud" hidden>
+      <span class="small walk-tip">Click the floor to walk there · drag to look · W A S D or the stick to move · Shift = faster · Esc exits</span>
+      <span class="row-btns"><button type="button" class="chip sm" id="walkRooms" aria-haspopup="dialog" aria-expanded="false" aria-controls="walkRoomsP" aria-label="Rooms: go to a room">Rooms</button><button type="button" class="chip sm" data-wl="1" aria-pressed="true">1st floor</button><button type="button" class="chip sm" data-wl="2" aria-pressed="false">2nd floor</button><button type="button" class="chip sm" id="walkLight" aria-pressed="false">Room lights</button><button type="button" class="chip sm" id="walkUnstuck" aria-label="Unstuck: move to the nearest open floor">Unstuck</button><button type="button" class="chip sm" id="walkExit">Exit walk</button></span><span class="small muted" id="walkWhere"></span>
+    </div>
+    <div class="walk-stick" id="walkStick" aria-label="Move: drag the stick" role="application"><div class="ws-ring"></div><div class="ws-knob" id="walkKnob"></div></div>
+    <div class="walk-map" id="walkMap" hidden><button type="button" class="wm-btn" id="walkMapBtn" aria-label="Floor plan map: tap to enlarge"><canvas id="walkMapC" aria-hidden="true"></canvas></button></div>
+    <div class="hud card walk-panel" id="walkMapX" role="dialog" aria-label="Floor plan map" hidden>
+      <div class="wp-h"><span class="row-btns" role="group" aria-label="Map level"><button type="button" class="chip sm" data-ml="1" aria-pressed="true">1st floor</button><button type="button" class="chip sm" data-ml="2" aria-pressed="false">2nd floor</button></span><button type="button" class="x" id="walkMapXClose" aria-label="Close map">✕</button></div>
+      <canvas id="walkMapXC" role="img" aria-label="Floor plan: tap a spot to walk there"></canvas>
+      <div class="small muted" id="walkMapXT"></div>
+    </div>
+    <div class="hud card walk-panel" id="walkRoomsP" role="dialog" aria-label="Go to a room" hidden>
+      <div class="wp-h"><b>Go to a room</b><button type="button" class="x" id="walkRoomsX" aria-label="Close rooms">✕</button></div>
+      <input type="search" id="walkRoomQ" class="wr-q" placeholder="Search rooms" aria-label="Search rooms" autocomplete="off" enterkeyhint="go">
+      <div class="small muted wr-note">Tap a name to walk there · Jump goes straight in</div>
+      <div class="wr-list" id="walkRoomList"></div><div class="small muted" id="walkRoomEmpty" hidden>No room matches</div>
+    </div>
+    <div class="walk-hint" id="walkHint" role="status" aria-live="polite" hidden><span class="wh-arrow" id="walkHintArrow" aria-hidden="true">↑</span><span id="walkHintText"></span></div>
+    <div class="hud tc card drone-hud" id="droneHud" hidden>
+      <span class="row-btns" id="flights"></span>
+      <label class="row-l"><span>Altitude</span><output id="altOut">120'</output></label>
+      <input type="range" id="droneAlt" min="12" max="420" step="1" value="120" aria-label="Drone altitude">
+      <span class="row-btns"><button type="button" class="chip sm" id="droneRec" title="Fly the selected path and save it as a video">Record 360° flight</button><button type="button" class="chip sm" id="droneStop">Stop</button><button type="button" class="chip sm" id="droneExit">Close</button></span>
+    </div>
+    <div class="cine-bar top" aria-hidden="true"></div><div class="cine-bar bot" aria-hidden="true"></div>
+    <button type="button" class="chip cine-exit" id="cineExit">Exit cinematic</button>
+    <div class="tour-fade" id="tourFade" aria-hidden="true"></div>
+    <div class="hud card tour-pick" id="tourPick" role="dialog" aria-label="Experience the Home" hidden>
+      <div class="wp-h"><b>Experience the Home</b><button type="button" class="x" id="tourPickX" aria-label="Close">✕</button></div>
+      <p class="small muted">A guided walk built from the plans: every room in order, its size and features, the views, and the river from the air.</p>
+      <button type="button" class="tp-mode" data-tmode="full"><b>Full tour</b><span class="small muted" data-tmin="full">every room, both floors, patios and pool</span></button>
+      <button type="button" class="tp-mode" data-tmode="highlight"><b>Highlights</b><span class="small muted" data-tmin="highlight">foyer, great room, kitchen, primary suite, pool, overlook</span></button>
+      <div class="tp-room"><label class="field sm"><span>Room tour</span><select id="tourRoom" aria-label="Room to tour"></select></label><button type="button" class="chip sm" data-tmode="room">Go</button></div>
+      <label class="small tp-voice" id="tourVoiceL"><input type="checkbox" id="tourVoiceP"> Read the captions aloud</label>
+    </div>
+    <div class="hud card tour-bar" id="tourBar" role="toolbar" aria-label="Tour controls" hidden>
+      <div class="tb-row">
+        <span class="row-btns tb-play"><button type="button" class="chip sm" id="tourPrev" aria-label="Previous stop">⏮</button><button type="button" class="chip sm" id="tourPlay" aria-label="Pause tour">❚❚</button><button type="button" class="chip sm" id="tourNext" aria-label="Next stop">⏭</button></span>
+        <span class="tb-seg" role="group" aria-label="Speed"><button type="button" data-tspd="0.5">½×</button><button type="button" data-tspd="1" aria-pressed="true">1×</button><button type="button" data-tspd="2">2×</button></span>
+        <span class="tb-seg" role="group" aria-label="Time of day"><button type="button" data-ttod="day">Day</button><button type="button" data-ttod="sunset">Sunset</button><button type="button" data-ttod="night">Night</button></span>
+        <button type="button" class="chip sm" id="tourVoice" aria-pressed="false" aria-label="Read captions aloud">🔊</button>
+        <button type="button" class="chip sm" id="tourExit">Exit tour</button>
+      </div>
+      <div class="tb-prog"><span class="mono small" id="tourStep"></span><span class="small" id="tourName"></span><button type="button" class="chip sm tb-resume" id="tourResume" hidden>▶ Resume tour</button></div>
+      <div class="tb-bar"><i id="tourProg"></i></div>
+    </div>
+    <div class="tour-cap" id="tourCap" role="status" aria-live="polite" hidden><b id="tourCapT"></b><span id="tourCapS"></span></div>
+    <div class="hud br">
+      <button type="button" class="chip tour-btn" id="tourBtn" disabled title="An automated guided tour of every room, built from the plans">Experience the Home</button>
+      <button type="button" class="chip" id="walkBtn" aria-pressed="false" disabled title="Walk through at eye level">Walk</button>
+      <button type="button" class="chip" id="labelsBtn" aria-pressed="false">Labels</button>
+      <button type="button" class="chip" id="spinBtn" aria-pressed="false">Orbit</button>
+    </div>
+  </main>
+
+  <aside class="panel right" id="right" aria-label="Estimate">
+    <section class="sec">
+      <div class="sec-h"><span class="eyebrow"><span class="gradtxt">Our estimate · built from the plans</span></span><button type="button" class="link only-m" id="estClose">Close</button></div>
+      <div class="big" id="estTotal">—</div>
+      <div class="muted small" id="estRange"></div>
+      <div class="band" id="band"></div>
+      <div class="kv2" id="estKpis"></div>
+    </section>
+    <section class="sec">
+      <div class="sec-h"><span class="eyebrow">Assumptions</span></div>
+      <div class="seg" id="tierSeg">
+        <button type="button" data-tier="0">Low</button>
+        <button type="button" data-tier="1" aria-pressed="true">Best estimate</button>
+        <button type="button" data-tier="2">High</button>
+      </div>
+      <div class="opts">
+        <label class="field sm"><span>Builder fee %</span><input id="fee" type="number" min="0" max="40" step="0.5" value="0"></label>
+        <label class="field sm"><span>Contingency %</span><input id="cont" type="number" min="0" max="30" step="0.5" value="7"></label>
+        <label class="field sm"><span>Escalation %</span><input id="esc" type="number" min="0" max="30" step="0.5" value="0"></label>
+      </div>
+      <div class="checks">
+        <label><input type="checkbox" id="optSite" checked> Site, drive &amp; landscape</label>
+        <label><input type="checkbox" id="optPool" checked> Pool, spa &amp; outdoor kitchen</label>
+        <label><input type="checkbox" id="optSoft"> Architect &amp; interior design fees (if not already paid)</label>
+        <label><input type="checkbox" id="optGc" checked> General conditions (supervision, insurance, temporary facilities, cleanup)</label>
+        <div class="row-btns est-quick"><button type="button" class="chip sm" id="optWorkOnly" aria-pressed="false" title="Fee, contingency, escalation and general conditions set to zero">Cost of the work only</button><button type="button" class="chip sm" id="optFull" title="Adds a 15% builder fee">With 15% builder fee</button></div>
+        <p class="muted small">Line items are installed prices: material plus the trade labor to put it in.</p>
+      </div>
+    </section>
+    <section class="sec">
+      <div class="sec-h"><span class="eyebrow">Line items</span><span class="row-btns"><span class="muted small">tap a trade · 👁 shows it in 3D</span><button type="button" class="link" id="csvBtn">Export CSV</button></span></div>
+      <div id="divs" class="divs"></div>
+    </section>
+    <section class="sec">
+      <div class="sec-h"><span class="eyebrow">Sources &amp; caveats</span></div>
+      <ul class="src" id="srcs"></ul>
+    </section>
+  </aside>
+
+  <nav class="tabbar only-m" id="tabbar" aria-label="Panels">
+    <button type="button" data-tab="model" aria-pressed="true">Model</button>
+    <button type="button" data-tab="controls">Layers</button>
+    <button type="button" data-tab="estimate">Estimate</button>
+  </nav>
+</div>
+<script type="module" src="js/main.js?v=32"></script>
+<script type="module" src="js/layout.js?v=32"></script>
+</body>
+</html>

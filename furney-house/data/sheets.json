@@ -1,0 +1,216 @@
+{
+ "sets": [
+  {
+   "id": "msa",
+   "name": "MSA Architecture + Interiors \u00b7 construction set",
+   "job": "2GL-5-9250",
+   "issue": "01-14-26 ISSUE",
+   "file": "9e73cb6d-Final_9250__KW_FURNEY_ISSUE_01.14.pdf",
+   "pages": 12,
+   "revisions": [
+    {
+     "by": "LA",
+     "date": "9/15/25",
+     "what": "PRELIMINARY"
+    },
+    {
+     "by": "LA",
+     "date": "9/26/25",
+     "what": "DD'S"
+    },
+    {
+     "by": "LA",
+     "date": "10/06/25",
+     "what": "DD REV"
+    },
+    {
+     "by": "LA",
+     "date": "10/07/25",
+     "what": "DD REV"
+    },
+    {
+     "by": "LA",
+     "date": "10/20/25",
+     "what": "FLIP HOUSE"
+    },
+    {
+     "by": "LV",
+     "date": "11/17/25",
+     "what": "CD CHECK SET"
+    },
+    {
+     "by": "LA",
+     "date": "12-01-25",
+     "what": "CD REV"
+    },
+    {
+     "by": "MR",
+     "date": "12-17-25",
+     "what": "CD REV"
+    },
+    {
+     "by": "LA",
+     "date": "12-29-25",
+     "what": "site dim."
+    },
+    {
+     "by": "JK",
+     "date": "01-12-26",
+     "what": "CD REV."
+    },
+    {
+     "by": "LA",
+     "date": "01-14-26",
+     "what": "ISSUE"
+    }
+   ],
+   "sheets": [
+    {
+     "id": "A1",
+     "no": "1",
+     "title": "COVER SHEET",
+     "source": "drawing index, sheet 1"
+    },
+    {
+     "id": "A2",
+     "no": "2",
+     "title": "SITE PLAN",
+     "source": "drawing index, sheet 1"
+    },
+    {
+     "id": "A3",
+     "no": "3",
+     "title": "FIRST FLOOR PLAN",
+     "source": "drawing index, sheet 1"
+    },
+    {
+     "id": "A4",
+     "no": "4",
+     "title": "SECOND FLOOR & DETACHED GARAGE PLANS",
+     "source": "drawing index, sheet 1"
+    },
+    {
+     "id": "A5",
+     "no": "5",
+     "title": "EXTERIOR ELEVATIONS",
+     "source": "drawing index, sheet 1"
+    },
+    {
+     "id": "A6",
+     "no": "6",
+     "title": "EXTERIOR ELEVATIONS",
+     "source": "drawing index, sheet 1"
+    },
+    {
+     "id": "A7",
+     "no": "7",
+     "title": "ROOF PLAN & DETACHED GARAGE ELEVATIONS",
+     "source": "drawing index, sheet 1"
+    },
+    {
+     "id": "A8",
+     "no": "8",
+     "title": "INTERIOR ELEVATIONS",
+     "source": "drawing index, sheet 1"
+    },
+    {
+     "id": "A9",
+     "no": "9",
+     "title": "FIRST FLOOR ELECTRICAL PLAN",
+     "source": "drawing index, sheet 1"
+    },
+    {
+     "id": "A10",
+     "no": "10",
+     "title": "SECOND FLOOR ELECTRICAL PLAN, SECTIONS & DETAILS",
+     "source": "drawing index, sheet 1"
+    },
+    {
+     "id": "A11",
+     "no": "11",
+     "title": "TWO STORY RESIDENCE DETAIL SHEET",
+     "source": "title read from the sheet (no text layer)"
+    },
+    {
+     "id": "A12",
+     "no": "12",
+     "title": "2021 IECC ENERGY CODE REQUIREMENTS",
+     "source": "title read from the sheet (no text layer)"
+    }
+   ],
+   "note": "Cover note 22: civil, geotechnical, structural, mechanical, electrical and plumbing design by others."
+  },
+  {
+   "id": "strata",
+   "name": "Strata Landscape \u00b7 landscape set",
+   "job": "Furney Residence",
+   "issue": "2026-07-31",
+   "file": "968f936a-2026-07-31_-_Furney_Residence_landscape_plan.pdf",
+   "pages": 10,
+   "revisions": [],
+   "sheets": [
+    {
+     "id": "L0.0",
+     "no": "L0.0",
+     "title": "CONCEPTUAL SITE PLAN",
+     "source": "title block"
+    },
+    {
+     "id": "L1.0",
+     "no": "L1.0",
+     "title": "SITE PLAN LAYOUT",
+     "source": "title block"
+    },
+    {
+     "id": "L2.0",
+     "no": "L2.0",
+     "title": "CONCEPTUAL GRADING PLAN",
+     "source": "title block"
+    },
+    {
+     "id": "L2.1",
+     "no": "L2.1",
+     "title": "SLEEVING LAYOUT PLAN",
+     "source": "title block"
+    },
+    {
+     "id": "L3.0",
+     "no": "L3.0",
+     "title": "CONCEPTUAL RENDERING",
+     "source": "title block"
+    },
+    {
+     "id": "L4.0",
+     "no": "L4.0",
+     "title": "CONSTRUCTION DETAILS",
+     "source": "title block"
+    },
+    {
+     "id": "L5.0",
+     "no": "L5.0",
+     "title": "LANDSCAPE PLAN OVERVIEW",
+     "source": "title block"
+    },
+    {
+     "id": "L5.1",
+     "no": "L5.1",
+     "title": "FRONT YARD LANDSCAPE",
+     "source": "title block"
+    },
+    {
+     "id": "L5.2",
+     "no": "L5.2",
+     "title": "BACKYARD LANDSCAPE",
+     "source": "title block"
+    },
+    {
+     "id": "L6.0",
+     "no": "L6.0",
+     "title": "MATERIALS",
+     "source": "title block"
+    }
+   ],
+   "note": "Every sheet is stamped FOR REVIEW ONLY \u00b7 NOT FOR REGULATORY APPROVAL, PERMITTING OR CONSTRUCTION."
+  }
+ ]
+}

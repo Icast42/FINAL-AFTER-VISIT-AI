@@ -1,0 +1,41 @@
+{
+ "source": "USGS 3DEP 1 m lidar DEM, project TX_Hurricane_2018_D18_SUPPLEMENTAL_DRRA, tile USGS_1M_14_x58y330 (NAD83 / UTM 14N, NAVD88 metres)",
+ "registration": {
+  "method": "sheet 2 survey contours fitted to the lidar; rotation fixed by the survey bearings (sheet-top grid azimuth 253.50 deg = true 253.93 - 0.43 convergence)",
+  "planOriginUTM": [
+   582700.0,
+   3297398.0
+  ],
+  "planOriginLatLon": [
+   29.804214123390917,
+   -98.14423141681448
+  ],
+  "rms_ft": 6.89,
+  "datumOffset_ft": 0.59,
+  "horizUncertainty_m": "about 10-15 (shallow fit minimum; confirm with a surveyed lot-corner coordinate)"
+ },
+ "z": "int16, 0.1 ft units relative to FF 987.5, row-major rows = plan y from y0, cols = plan x from x0; *_water.u8 = 1 where the lidar is hydro-flattened water (river surface)",
+ "riverSurfaceRelFF_ft": -308.17,
+ "riverSurface_ft": 679.3,
+ "pin": [
+  29.8043685,
+  -98.1451738
+ ],
+ "parcel": "River Chase 3, Lot 232R",
+ "grids": {
+  "near": {
+   "x0": -1600.0,
+   "y0": -1600.0,
+   "step": 4,
+   "n": 801,
+   "scale": 0.1
+  },
+  "far": {
+   "x0": -8000.0,
+   "y0": -8000.0,
+   "step": 32,
+   "n": 501,
+   "scale": 0.1
+  }
+ }
+}

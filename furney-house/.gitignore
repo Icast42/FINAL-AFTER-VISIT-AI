@@ -1,0 +1,8 @@
+# intermediate outputs of tools/ (the shipped model is data/model.json)
+/*.pkl
+/cc*.json
+/model.json
+/sym*.json
+/pdf/
+*.pdf
+__pycache__/

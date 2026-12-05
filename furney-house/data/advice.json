@@ -1,0 +1,2522 @@
+{
+ "meta": {
+  "version": 1,
+  "compiled": "2026-12-05",
+  "project": "MSA plan set 2GL-5-9250 · Keith Wing Custom Builders · 9,250 SF conditioned / 12,870 SF under roof",
+  "sources": "MSA sheets 1–12 (01-14-26 issue), Strata landscape set L0.0–L6.0 (for review only), owner selections book (compiled 12/2/2026), project estimate quantities.",
+  "stageNote": "The selections book shows cabinet sign-off on 8/22/26 and mock-up approvals on 6/15/26, so some items whose window is \"before foundation\" or \"before framing\" may already be past. Set the current stage in the center to flag them.",
+  "disclaimer": "These are recommendations for discussion. They do not change the approved drawings or the model. Any accepted item must be issued as a revision by the architect (and engineers where noted) before it is built.",
+  "refsNote": "References were found with web search on 2026-12-05. Direct page fetches were blocked by the network in this environment, so each link is the URL and title returned by the search engine, not a page that was opened and read.",
+  "pricingNote": "Costs are ranges in 2026 dollars, direct cost (before GC markup, contingency). Positive = added cost, negative = savings. Null = not priced; get a quote."
+ },
+ "items": [
+  {
+   "id": "A01",
+   "group": "A",
+   "category": "Envelope & glazing",
+   "title": "Write the SHGC into the window order, tighter on the WSW-facing rear",
+   "existing": "Sheet 12 reproduces 2021 IECC Table R402.1.3: climate zone 2 fenestration U-0.40 max and SHGC 0.25 max. Selections specify Weather Shield Signature/Vue windows but list no glass coating, U-factor or SHGC. True north is 106° clockwise from sheet-top (sheet 2), so the pool-side rear wall of the Great Room, Breakfast and Primary Bedroom faces west-southwest.",
+   "proposed": "Put U ≤ 0.40 and SHGC ≤ 0.25 on the window and storefront submittal as written requirements (not just \"code compliant\"), and ask the supplier to price a lower SHGC glass on the WSW elevation where the covered patios do not shade it. Keep visible transmittance as high as the coating allows so the river view stays clear.",
+   "reasoning": "The SHGC limit is prescriptive and code-enforced; it is easy to miss when glazing is ordered by style. West and south-west glass takes the low afternoon sun that patio roofs do not block, which drives peak cooling load and glare in the main living rooms.",
+   "benefit": "Lower peak cooling load and glare; code compliance documented before the order is placed.",
+   "benefitTags": [
+    "energy",
+    "comfort",
+    "code"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: needs a window-supplier quote for the coating upgrade. Window and storefront lines carry 1,002.5 SF at $120–210 and 979.5 SF at $145–260 per SF; a coating change on part of that is a fraction of those lines, not quantified here.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Submittal review only; no framing change. Must be settled before the window order is released.",
+   "urgency": "before-framing",
+   "review": [
+    "Architect",
+    "Energy code compliance (IECC / REScheck or ERI)",
+    "Window supplier"
+   ],
+   "refs": [
+    {
+     "title": "Maximum fenestration U-factor requirements, 2009-2021 IECC",
+     "url": "https://basc.pnnl.gov/information/table-maximum-fenestration-u-factor-requirements-new-homes-listed-2009-2021-iecc-and",
+     "publisher": "PNNL Building America Solution Center"
+    },
+    {
+     "title": "Windows and Glazing",
+     "url": "https://www.wbdg.org/resources/windows-and-glazing",
+     "publisher": "WBDG / National Institute of Building Sciences"
+    },
+    {
+     "title": "Windows 101 Ep. 4: Hot Climates",
+     "url": "https://windows.lbl.gov/sites/default/files/2024-06/windows101-ep4_hotclimates_2022mar29.pdf",
+     "publisher": "Lawrence Berkeley National Laboratory"
+    },
+    {
+     "title": "Shading and Solar Control for Windows and Skylights",
+     "url": "https://basc.pnnl.gov/resource-guides/shading-and-solar-control-windows-and-skylights",
+     "publisher": "PNNL Building America Solution Center"
+    }
+   ],
+   "loc": {
+    "x": 21,
+    "y": 9,
+    "lvl": 1
+   },
+   "keys": [
+    "windows",
+    "storefront"
+   ],
+   "visual": {
+    "type": "box",
+    "r": [
+     -8.4,
+     -14.0,
+     52.0,
+     -2.5
+    ],
+    "z0": 0.2,
+    "z1": 10,
+    "color": "#ffb648",
+    "label": "WSW-facing rear rooms (Breakfast to Primary)"
+   }
+  },
+  {
+   "id": "A02",
+   "group": "A",
+   "category": "Acoustics",
+   "title": "Sound-isolate the Media Room and the second floor over the living spaces",
+   "existing": "Sheet 4 places the Media Room (lvl 2) with (A/V Stor) beside it and the Kid's Loft and Bedrooms #3–#5 over the first-floor living spaces. No acoustic assemblies are noted on sheets 4, 10 or 11; the estimate carries standard glass-fiber batts in walls only.",
+   "proposed": "Add sound batts in the Media Room walls and ceiling and in the second-floor joist bays over occupied rooms, plus a second drywall layer on the Media Room walls. Keep resilient channel or isolation clips as an option the architect specifies; solid-core door with seals at the Media Room.",
+   "reasoning": "A media room with a subwoofer over or next to bedrooms is a common callback. Insulating floor cavities and doubling drywall is cheap while framing is open and nearly impossible later.",
+   "benefit": "Quieter bedrooms and loft during movie and game use; better theater sound.",
+   "benefitTags": [
+    "comfort",
+    "resale"
+   ],
+   "cost": {
+    "low": 6700,
+    "high": 12200,
+    "basis": "Project estimate rates (estimate panel, tier \"typical\" range low–high): Media Room ≈1,000 SF wall/ceiling × (drywall $2.6–4.0 + batt $1.3–2.6) plus ≈2,140 SF second-floor bays × batt $1.3–2.6. Excludes isolation clips/channel and the door upgrade.",
+    "confidence": "low",
+    "priced": "2026-12"
+   },
+   "construction": "Batts before drywall; second layer of drywall at board stage. Channel/clips need ceiling-height check (Media Room height on sheet 4).",
+   "urgency": "before-drywall",
+   "review": [
+    "Architect"
+   ],
+   "refs": [
+    {
+     "title": "When to use resilient channel",
+     "url": "https://www.constructionspecifier.com/when-to-use-resilient-channel/2/",
+     "publisher": "The Construction Specifier"
+    },
+    {
+     "title": "Sound Control Field Guide",
+     "url": "https://www.jlconline.com/how-to/interiors/sound-control/sound-control-field-guide",
+     "publisher": "Journal of Light Construction"
+    }
+   ],
+   "loc": {
+    "x": -37,
+    "y": 5,
+    "lvl": 2
+   },
+   "keys": [
+    "drywall",
+    "batt"
+   ],
+   "visual": {
+    "type": "box",
+    "r": [
+     -44.91,
+     -4.45,
+     -29.9,
+     15.55
+    ],
+    "z0": 0.1,
+    "z1": 10.0,
+    "color": "#4dd",
+    "label": "Acoustic envelope · Media Room"
+   }
+  },
+  {
+   "id": "A03",
+   "group": "A",
+   "category": "Mechanical / code",
+   "title": "Make-up air for the 1,200 CFM range hood",
+   "existing": "Selections: Wolf 48\" dual-fuel range with a Wolf 814423 1,200 CFM hood blower; the Great Room has a Biltmore 50\" wood-burning fireplace. No make-up air damper or duct appears on sheets 9–11 (cover note 22: MEP engineering by others).",
+   "proposed": "Have the mechanical designer add a motorized make-up air damper interlocked with the hood (sized to the hood flow), ducted to the return side or a tempered inlet, with the interlock wired before drywall.",
+   "reasoning": "IRC M1503.6 requires make-up air for kitchen exhaust over 400 CFM. In a tight house a 1,200 CFM hood can depressurize the house and pull smoke back down the wood-burning fireplace.",
+   "benefit": "Hood actually performs; prevents fireplace back-drafting; code compliance.",
+   "benefitTags": [
+    "safety",
+    "code",
+    "comfort"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: needs mechanical sub quote. HVAC line carries 19 tons at $5,000–8,000/ton; a make-up air kit is a small add to that line.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Duct and damper in the kitchen/pantry ceiling; low-voltage interlock to the hood. Before drywall.",
+   "urgency": "before-drywall",
+   "review": [
+    "Mechanical engineer",
+    "Building official (IRC M1503.6)"
+   ],
+   "refs": [
+    {
+     "title": "The Basics of Makeup Air",
+     "url": "https://www.finehomebuilding.com/project-guides/kitchens/the-basics-of-makeup-air",
+     "publisher": "Fine Homebuilding"
+    },
+    {
+     "title": "Kitchen Exhaust and Makeup Air",
+     "url": "https://www.hvacrschool.com/kitchen-exhaust-and-makeup-air",
+     "publisher": "HVAC School"
+    }
+   ],
+   "loc": {
+    "x": -1,
+    "y": 9,
+    "lvl": 1
+   },
+   "keys": [
+    "hvac",
+    "appliances"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#ff6b6b",
+    "label": "Make-up air for 1,200 CFM hood",
+    "h": 6
+   }
+  },
+  {
+   "id": "A04",
+   "group": "A",
+   "category": "Envelope & glazing",
+   "title": "Rainscreen gap behind the vertical wood siding",
+   "existing": "Sheets 5–6 and 8 show \"VERTICAL WOOD PLANK WALL\" areas; selections call for CMG Crestmoor wood siding (≈2,905 SF in the estimate). No drainage gap or furring is detailed on sheet 11.",
+   "proposed": "Install the siding over vertical-and-horizontal furring (or a drainage mat) with a vented bottom and top screen, over the WRB. Coordinate trim depths at windows and the stone transition.",
+   "reasoning": "Wood siding over a flat WRB traps water and cups; a ventilated gap lets back faces dry and helps the finish last. Vertical boards need horizontal nailers anyway, which can double as the gap.",
+   "benefit": "Longer siding and finish life; fewer moisture problems at the wall.",
+   "benefitTags": [
+    "durability"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: needs siding sub quote; siding line is 2,905 SF at $14–26/SF.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Furring after WRB, before siding; adjust window extension jambs.",
+   "urgency": "before-finishes",
+   "review": [
+    "Architect",
+    "Siding manufacturer installation instructions"
+   ],
+   "refs": [
+    {
+     "title": "Understanding Rainscreens",
+     "url": "https://greenbuildingadvisor.com/article/understanding-rainscreens",
+     "publisher": "GreenBuildingAdvisor"
+    },
+    {
+     "title": "Q&A: Does wood siding need an air space behind it?",
+     "url": "https://www.jlconline.com/how-to/insulation/q-a-does-wood-siding-need-an-air-space-behind-it_o",
+     "publisher": "Journal of Light Construction"
+    }
+   ],
+   "loc": {
+    "x": -28,
+    "y": 23,
+    "lvl": 1
+   },
+   "keys": [
+    "siding"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#4dd",
+    "label": "Wood siding walls · rainscreen",
+    "h": 6
+   }
+  },
+  {
+   "id": "A05",
+   "group": "A",
+   "category": "Site & resilience",
+   "title": "Ember-resistant attic vents and a noncombustible 0–5 ft zone",
+   "existing": "Cover note 7 requires cross-ventilated (vented) attics. Strata L5.x plants beds directly against the house in places; Patio 1 has a wood T&G ceiling. The site is rural Hill Country with grass and cedar fuel.",
+   "proposed": "Specify ember-resistant (1/8\" mesh or listed) soffit and gable vents, and keep the first 5 ft from walls as gravel, stone or irrigated low plants with no mulch against the foundation. Ask Strata to adjust beds where they touch the walls.",
+   "reasoning": "Embers entering vents and igniting mulch at the wall are the leading ignition routes in wildland fires. The vent spec is cheap at order time; the 0–5 ft zone is a landscape specification change.",
+   "benefit": "Lower wildfire ignition risk; may help insurability.",
+   "benefitTags": [
+    "safety",
+    "durability"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: listed vents cost more than standard vents; no project-specific price.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Vents at soffit stage; landscape change before planting.",
+   "urgency": "before-finishes",
+   "review": [
+    "Landscape architect",
+    "Roofer / soffit sub"
+   ],
+   "refs": [
+    {
+     "title": "Firewise / wildfire risk reduction",
+     "url": "https://tfsweb.tamu.edu/firewise/",
+     "publisher": "Texas A&M Forest Service"
+    },
+    {
+     "title": "FEMA P-737 Technical Fact Sheet 8: Vents",
+     "url": "https://www.fema.gov/sites/default/files/documents/fema_p-737-vents-technical-fact-sheet-8.pdf",
+     "publisher": "FEMA"
+    },
+    {
+     "title": "Design for wildfire resistance",
+     "url": "https://basc.pnnl.gov/information/design-wildfire-resistance",
+     "publisher": "PNNL Building America Solution Center"
+    }
+   ],
+   "loc": {
+    "x": -50,
+    "y": -40,
+    "lvl": 1
+   },
+   "keys": [
+    "landscape",
+    "foam"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#ff6b6b",
+    "label": "0–5 ft noncombustible zone",
+    "h": 6
+   }
+  },
+  {
+   "id": "A06",
+   "group": "A",
+   "category": "Roof",
+   "title": "Double underlayment on the 3/12 and 4/12 tile planes",
+   "existing": "Sheet 7 shows 8/12 main planes with 4/12 and 3/12 planes; selections specify Eagle Bel Air flat concrete tile plus United Dark Bronze standing-seam metal awnings.",
+   "proposed": "Confirm which low planes get tile versus metal. Where concrete tile sits at 2.5/12–4/12, require the code double-underlayment (or the tile maker's low-slope system) and call it out on the roof submittal; switch any plane under 2.5/12 to metal.",
+   "reasoning": "IRC R905.3 sets 2.5/12 as the minimum for concrete tile and requires extra underlayment below 4/12. Low tile planes are where leaks start, and the fix is underlayment, which is only reachable before tile goes on.",
+   "benefit": "Fewer roof leaks over the life of the roof; warranty compliance.",
+   "benefitTags": [
+    "durability",
+    "code"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: needs roofer quote; tile is 95 sq at $1,100–1,800/sq.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Underlayment at dry-in.",
+   "urgency": "before-framing",
+   "review": [
+    "Roofer",
+    "Tile manufacturer",
+    "Building official (IRC R905.3)"
+   ],
+   "refs": [
+    {
+     "title": "Tile Roofs, Part 3",
+     "url": "https://nachi.org/tile-roofs-part3-142.htm",
+     "publisher": "InterNACHI"
+    },
+    {
+     "title": "Minimum roof pitch for tile roofs",
+     "url": "https://roofobservations.com/minimum-roof-pitch-for-tile-roofs/",
+     "publisher": "Roof Observations"
+    }
+   ],
+   "loc": {
+    "x": 21,
+    "y": 9,
+    "lvl": 1
+   },
+   "keys": [
+    "tile",
+    "metalroof"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#ffb648",
+    "label": "Low-slope roof planes",
+    "h": 26
+   }
+  },
+  {
+   "id": "A07",
+   "group": "A",
+   "category": "Roof",
+   "title": "Crickets behind every wide chimney, not just the patio chimney",
+   "existing": "Sheet 7 labels one CRICKET at the patio chimney. The roof also carries the main CHIMNEY and a FAUX CHIMNEY. The estimate carries gutters, flashing and crickets as one lump sum ($18,000–40,000).",
+   "proposed": "Have the framer and roofer confirm a cricket (saddle) on the up-slope side of each chimney wider than 30 in., including the faux chimney, and show them on the roof framing.",
+   "reasoning": "IRC R903.2.2 requires a cricket where a chimney wider than 30 in. meets the roof perpendicular to the slope. Without one, water and debris pond behind the chimney.",
+   "benefit": "Avoids chronic chimney leaks.",
+   "benefitTags": [
+    "durability",
+    "code"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: framing and flashing labor; likely inside the existing flashing/crickets lump sum.",
+    "confidence": "medium",
+    "priced": null
+   },
+   "construction": "Framed during roof framing.",
+   "urgency": "before-framing",
+   "review": [
+    "Framer",
+    "Roofer",
+    "Building official (IRC R903.2.2)"
+   ],
+   "refs": [
+    {
+     "title": "Chimney cricket requirements",
+     "url": "https://buildingcodetrainer.com/chimney-cricket/",
+     "publisher": "Building Code Trainer"
+    },
+    {
+     "title": "What is a roof cricket?",
+     "url": "https://www.gaf.com/en-us/blog/your-home/what-is-a-roof-cricket-a769ba66-fff4-468f-95b5-a06edb40af32",
+     "publisher": "GAF"
+    }
+   ],
+   "loc": {
+    "x": 21,
+    "y": 9,
+    "lvl": 1
+   },
+   "keys": [
+    "gutters",
+    "framing"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#ffb648",
+    "label": "Chimney crickets",
+    "h": 26
+   }
+  },
+  {
+   "id": "A08",
+   "group": "A",
+   "category": "Site & drainage",
+   "title": "A written downspout and surface-drainage plan",
+   "existing": "Cover note 21 says grading is by others. L4.0 details 4\" perforated drain to daylight; L2.0 is a conceptual grading plan. Downspout locations are not shown on sheet 7. The site falls about 27 ft toward the river (+x/+y). The estimate has a $6,000–18,000 drainage allowance.",
+   "proposed": "Have the civil or landscape designer show each downspout, solid (non-perforated) tightlines to daylight or the cistern, and 6 in. of fall in the first 10 ft around the house. Set sleeves under walks and drives before flatwork.",
+   "reasoning": "A big roof on a sloping lot sheds a lot of water against an uphill wall. Downspouts dumping at the foundation cause slab movement and stained stone.",
+   "benefit": "Protects the slab and stone; fewer wet areas in the yard.",
+   "benefitTags": [
+    "durability",
+    "cost"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: drainage allowance is $6,000–18,000; actual scope needs the civil plan.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Sleeves before flatwork; pipe after roofing.",
+   "urgency": "before-foundation",
+   "review": [
+    "Civil engineer",
+    "Landscape architect"
+   ],
+   "refs": [
+    {
+     "title": "Gutters and Downspouts",
+     "url": "https://basc.pnnl.gov/resource-guides/gutters-and-downspouts",
+     "publisher": "PNNL Building America Solution Center"
+    },
+    {
+     "title": "Final grade slopes away from foundation",
+     "url": "https://basc.pnnl.gov/resource-guides/final-grade-slopes-away-foundation",
+     "publisher": "PNNL Building America Solution Center"
+    }
+   ],
+   "loc": {
+    "x": 55,
+    "y": 60,
+    "lvl": 1
+   },
+   "keys": [
+    "landscape",
+    "gutters",
+    "flatwork"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#4dd",
+    "label": "Uphill wall · downspout tightlines",
+    "h": 6
+   }
+  },
+  {
+   "id": "A09",
+   "group": "A",
+   "category": "Water systems",
+   "title": "Define the cistern: size, catchment, treatment, pump power",
+   "existing": "Strata L2.0 labels a CISTERN west of the garage on high ground. Its size, the roof areas feeding it, overflow, treatment and pump are not shown on any MSA or Strata sheet. Well and septic are also not shown.",
+   "proposed": "Decide whether the cistern is irrigation-only or potable. Size it with the TWDB method, collect from the garage roof (closest), add first-flush, overflow to daylight, and put the pump on the generator. If any connection to the house exists, add an approved backflow device.",
+   "reasoning": "An undefined cistern often gets built as a tank with no feed or power. Piping and conduit from the roofs and to the pump are trenching tasks that must happen before final grading.",
+   "benefit": "Irrigation water that works on day one; lower well draw.",
+   "benefitTags": [
+    "convenience",
+    "durability"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: tank, pump and piping depend on the use and size; needs a rainwater installer quote.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Trenching and sleeves before flatwork and landscaping.",
+   "urgency": "before-rough-in",
+   "review": [
+    "Civil engineer",
+    "Plumber",
+    "Landscape architect"
+   ],
+   "refs": [
+    {
+     "title": "Texas Manual on Rainwater Harvesting, 3rd ed.",
+     "url": "https://www.twdb.texas.gov/publications/brochures/conservation/doc/RainwaterHarvestingManual_3rdedition.pdf",
+     "publisher": "Texas Water Development Board"
+    },
+    {
+     "title": "Rainwater Harvesting FAQ",
+     "url": "https://www.twdb.texas.gov/innovativewater/rainwater/faq.asp",
+     "publisher": "Texas Water Development Board"
+    }
+   ],
+   "loc": {
+    "x": -190,
+    "y": 94,
+    "lvl": 1
+   },
+   "keys": [
+    "utilities",
+    "landscape"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#4dd",
+    "label": "Cistern (L2.0, approx.)",
+    "h": 6
+   }
+  },
+  {
+   "id": "A10",
+   "group": "A",
+   "category": "Safety",
+   "title": "Name the design standard for the Safe Room",
+   "existing": "Sheet 3 labels a \"Safe Rm.\" off the primary suite. No wall, ceiling, door or anchorage design is shown, and cover note 22 places structural engineering with others.",
+   "proposed": "Decide whether the room is a FEMA P-320 / ICC 500 safe room or a secure closet. If a safe room, have the engineer design the walls, ceiling, door assembly and slab anchorage before the slab is poured.",
+   "reasoning": "A real safe room needs foundation and anchorage designed in from the slab; a \"safe room\" label without a standard gives false confidence.",
+   "benefit": "Life-safety shelter that matches what the name promises.",
+   "benefitTags": [
+    "safety"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: depends on the standard chosen; needs structural design.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Foundation anchorage at slab; walls during framing.",
+   "urgency": "before-foundation",
+   "review": [
+    "Structural engineer",
+    "Architect",
+    "Building official"
+   ],
+   "refs": [
+    {
+     "title": "Taking Shelter from the Storm (FEMA P-320)",
+     "url": "https://www.fema.gov/sites/default/files/documents/fema_taking-shelter-from-the-storm_p-320.pdf",
+     "publisher": "FEMA"
+    },
+    {
+     "title": "Safe Rooms",
+     "url": "https://fema.gov/safe-rooms",
+     "publisher": "FEMA"
+    },
+    {
+     "title": "Safe Rooms and Storm Shelters",
+     "url": "https://basc.pnnl.gov/resource-guides/safe-rooms-and-storm-shelters",
+     "publisher": "PNNL Building America Solution Center"
+    },
+    {
+     "title": "Foundation and Anchoring Criteria for Safe Rooms (12-24)",
+     "url": "https://fema.gov/sites/default/files/documents/fema_foundation-and-anchoring-criteria-for-safe-rooms_12-24.pdf",
+     "publisher": "FEMA"
+    }
+   ],
+   "loc": {
+    "x": 43,
+    "y": 11.5,
+    "lvl": 1
+   },
+   "keys": [
+    "steel",
+    "slab"
+   ],
+   "visual": {
+    "type": "box",
+    "r": [
+     39.8,
+     8.72,
+     46.72,
+     13.39
+    ],
+    "z0": 0.1,
+    "z1": 11.0,
+    "color": "#ff6b6b",
+    "label": "Safe Room · design standard"
+   }
+  },
+  {
+   "id": "A11",
+   "group": "A",
+   "category": "Water systems",
+   "title": "Keep softener brine out of the aerobic septic",
+   "existing": "The model places a water softener in the Utility area; the estimate carries an aerobic septic system ($22,000–45,000) and a softener in the plumbing line. Neither the septic nor the softener discharge is shown on the plans.",
+   "proposed": "Ask the septic designer whether the regeneration discharge may go to the ATU; if not, route it to a separate dry well or as the designer directs. Choose a demand-initiated, high-efficiency softener.",
+   "reasoning": "Texas aerobic units rely on bacteria; brine surges can upset treatment and the designer may restrict them. Routing a separate drain is easy during plumbing rough-in.",
+   "benefit": "Protects the septic system; avoids a re-plumb.",
+   "benefitTags": [
+    "durability",
+    "code"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: depends on septic designer's requirement.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Drain routing at plumbing rough-in.",
+   "urgency": "before-rough-in",
+   "review": [
+    "Septic designer / OSSF permit",
+    "Plumber"
+   ],
+   "refs": [
+    {
+     "title": "Water Softener Brine Disposal and Septic Systems (2019)",
+     "url": "https://wqa.org/wp-content/uploads/2023/05/2019_SoftenerBrineDisposalSepticSystems.pdf",
+     "publisher": "Water Quality Association"
+    },
+    {
+     "title": "Water softener discharges do harm septic systems, and the problem is easy to solve",
+     "url": "https://www.waterworld.com/home/article/16221840/water-softener-discharges-do-harm-septic-systems-and-the-problem-is-easy-to-solve",
+     "publisher": "WaterWorld"
+    },
+    {
+     "title": "Living with an Aerobic Treatment Unit and Spray Field (B-6234)",
+     "url": "https://ossf.tamu.edu/files/2023/01/B-6234-1.10-Living-with-an-Aerobic-Treatment-Unit-and-Spray-Field.pdf",
+     "publisher": "Texas A&M AgriLife Extension"
+    },
+    {
+     "title": "30 Tex. Admin. Code 285.34 (OSSF)",
+     "url": "https://www.law.cornell.edu/regulations/texas/30-Tex-Admin-Code-SS-285-34",
+     "publisher": "Cornell LII"
+    }
+   ],
+   "loc": {
+    "x": -38.1,
+    "y": 40.8,
+    "lvl": 1
+   },
+   "keys": [
+    "septic",
+    "plumbmisc"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#4dd",
+    "label": "Softener → septic routing",
+    "h": 6
+   }
+  },
+  {
+   "id": "A12",
+   "group": "A",
+   "category": "Mechanical / code",
+   "title": "Code-compliant attic access to the air handlers",
+   "existing": "The model places air handlers HP-1 to HP-3 above the second floor and HP-4 over the primary wing; the cover notes call for vented attics. Attic access openings and catwalks are not shown on sheets 4 or 7.",
+   "proposed": "Show an access opening and a floored passage to each air handler (at least 22 x 30 in. opening, 24 in. floored path, lit, with a receptacle), sized so the largest unit can be removed.",
+   "reasoning": "IRC M1305.1.3 sets these minimums. A unit trapped behind trusses makes every filter change and repair costly.",
+   "benefit": "Serviceable equipment; lower maintenance cost.",
+   "benefitTags": [
+    "durability",
+    "code",
+    "convenience"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: carpentry and electrical; small.",
+    "confidence": "medium",
+    "priced": null
+   },
+   "construction": "Truss layout and decking during framing.",
+   "urgency": "before-framing",
+   "review": [
+    "Mechanical sub",
+    "Building official (IRC M1305.1.3)"
+   ],
+   "refs": [
+    {
+     "title": "IRC 2021 Ch. 13: attic furnace access requirements",
+     "url": "https://www.jaspector.com/codes/irc-2021/ch13-general-mechanical/attic-furnace-access-requirements/",
+     "publisher": "JA Spector"
+    },
+    {
+     "title": "Tip Sheet 22: Residential attic equipment (2021)",
+     "url": "https://MyBuildingpermit.com/sites/default/files/TS_22%20Residential%20Attic%20Equipment_2021_Final.pdf",
+     "publisher": "MyBuildingPermit"
+    }
+   ],
+   "loc": {
+    "x": -19,
+    "y": 8,
+    "lvl": 2
+   },
+   "keys": [
+    "hvac",
+    "framing"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#ffb648",
+    "label": "Air handler access path",
+    "h": 10
+   }
+  },
+  {
+   "id": "A13",
+   "group": "A",
+   "category": "Water systems",
+   "title": "Locate the well and test the water before choosing treatment",
+   "existing": "The project uses a private well, but no sheet shows the well, pressure tank or treatment train. The selections and estimate include a water softener only.",
+   "proposed": "Get a lab test of the well (hardness, iron, sulfur, bacteria, nitrate) and size treatment to the result. Show the well, pressure tank and treatment space on the site plan, with a protected power feed.",
+   "reasoning": "Treatment chosen before testing is often wrong. The equipment needs a room or pad, a drain and power, all easier to plan now.",
+   "benefit": "Water quality matched to the actual well.",
+   "benefitTags": [
+    "comfort",
+    "durability"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: lab test and treatment depend on results.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Equipment space and power during rough-in.",
+   "urgency": "before-rough-in",
+   "review": [
+    "Well driller",
+    "Plumber"
+   ],
+   "refs": [
+    {
+     "title": "How often should I get my well water tested?",
+     "url": "https://twri.tamu.edu/news/2023/august/how-often-should-i-get-my-well-water-tested/",
+     "publisher": "Texas Water Resources Institute"
+    }
+   ],
+   "loc": {
+    "x": -38.1,
+    "y": 55,
+    "lvl": 1
+   },
+   "keys": [
+    "utilities",
+    "plumbmisc"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#4dd",
+    "label": "Water service (assumed)",
+    "h": 6
+   }
+  },
+  {
+   "id": "A14",
+   "group": "A",
+   "category": "Fuel",
+   "title": "Resolve propane vs. natural gas, then size and site the tank",
+   "existing": "Selections choose LP (propane) models: Wolf DF48450DG/S/P/LP range, Coyote C3SL36LP grill and an LP conversion kit for the Den Echelon II. The model shows a gas meter set at the west wall, but its location is labeled assumed; no tank is shown on the site plan.",
+   "proposed": "Confirm the fuel. If propane: sum the appliance loads (range, grill, Den fireplace, any gas water heater, fire pit) to size the tank, then site it per NFPA 58 and the Texas RRC rules, with a regulator location and trench path shown.",
+   "reasoning": "Tank size and distance from buildings and property lines are regulated, and an above-ground tank is visible from the motor court. Deciding late often puts it in the wrong place.",
+   "benefit": "Correct fuel and a tank that is not an afterthought.",
+   "benefitTags": [
+    "safety",
+    "code",
+    "convenience"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: tank purchase or lease and trenching need a supplier quote.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Trench before landscape; regulator at rough-in.",
+   "urgency": "before-rough-in",
+   "review": [
+    "Propane supplier (LP-gas licensee)",
+    "Plumber / gas fitter"
+   ],
+   "refs": [
+    {
+     "title": "LP gas: fire code information",
+     "url": "https://dps.mn.gov/divisions/sfm/fire-code/fire-code-information-topic/lp-gas",
+     "publisher": "Minnesota State Fire Marshal"
+    },
+    {
+     "title": "LP-gas builder checklist",
+     "url": "https://www.rrc.texas.gov/media/olsh5rna/builderchecklist.pdf",
+     "publisher": "Railroad Commission of Texas"
+    }
+   ],
+   "loc": {
+    "x": -45.5,
+    "y": 24.6,
+    "lvl": 1
+   },
+   "keys": [
+    "utilities",
+    "plumbmisc"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#ff6b6b",
+    "label": "Gas meter / LP regulator (assumed)",
+    "h": 6
+   }
+  },
+  {
+   "id": "B01",
+   "group": "B",
+   "category": "Site & earthwork",
+   "title": "Verify the ~12,400 CY of imported fill before it is bought",
+   "existing": "The estimate carries imported select fill measured on the model: about 12,388 CY fill + 889 CY cut to bring the pads to FFE 987.5' (about $490,000–970,000 at $38–75/CY on 12,921 billable CY). Cross-check on the building pads alone: 11,242 CY fill against the survey contours vs 11,961 CY against USGS 3DEP 1 m bare-earth lidar (+6%); cut 661 vs 2,623 CY. The two independent ground sources agree on fill to within about 6%, so the order of magnitude is real. Both still depend on the lidar registration (about ±10–15 m horizontally). Cover note 21 says grading is by others; L2.0 is conceptual only.",
+   "proposed": "Have the civil engineer and geotech produce a cut/fill balance and pad design. Use site cut where the geotech allows, and verify each truckload against a tracked quantity.",
+   "reasoning": "This is the largest uncertain line in the budget. The lidar shows roughly 2,000 CY more cut on the pads than the survey does; if the geotech accepts that material as fill, import drops accordingly. Every 1,000 CY avoided saves about $38,000–75,000 at the estimate rate.",
+   "benefit": "Possible large savings; quantity certainty.",
+   "benefitTags": [
+    "cost"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: saving depends on the engineered quantity. Each 1,000 CY = about $38,000–75,000 at the estimate rate.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Before pad construction.",
+   "urgency": "before-foundation",
+   "review": [
+    "Civil engineer",
+    "Geotechnical engineer"
+   ],
+   "refs": [
+    {
+     "title": "Final grade slopes away from foundation",
+     "url": "https://basc.pnnl.gov/resource-guides/final-grade-slopes-away-foundation",
+     "publisher": "PNNL Building America Solution Center"
+    }
+   ],
+   "loc": {
+    "x": 10,
+    "y": 10,
+    "lvl": 1
+   },
+   "keys": [
+    "site"
+   ],
+   "visual": {
+    "type": "box",
+    "r": [
+     -80,
+     -30,
+     72,
+     60
+    ],
+    "z0": -3,
+    "z1": 0,
+    "color": "#ffb648",
+    "label": "Building pad fill zone"
+   },
+   "class": "no-impact"
+  },
+  {
+   "id": "B02",
+   "group": "B",
+   "category": "Framing",
+   "title": "Frame interior non-bearing walls at 24 in. on center",
+   "existing": "Sheet 11 is a general detail sheet; framing spacing is not set out for interior partitions. Framing is carried at $20–32/SF under roof (12,870 SF).",
+   "proposed": "Let the framer use 24 in. o.c. for non-bearing interior partitions where drywall and tile backer allow (16 in. stays at tile walls, cabinets and bearing walls).",
+   "reasoning": "Fewer studs and less labor with no change to the finished look.",
+   "benefit": "Lumber and labor savings.",
+   "benefitTags": [
+    "cost"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: savings need a framer comparison; not quantified.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Framing phase only.",
+   "urgency": "before-framing",
+   "review": [
+    "Structural engineer (confirm bearing walls)",
+    "Framer"
+   ],
+   "refs": [
+    {
+     "title": "Advanced House Framing",
+     "url": "https://www.energy.gov/energysaver/advanced-house-framing",
+     "publisher": "U.S. Department of Energy"
+    },
+    {
+     "title": "Advanced Framing",
+     "url": "https://www.apawood.org/advanced-framing",
+     "publisher": "APA - The Engineered Wood Association"
+    },
+    {
+     "title": "Advanced framing: minimum wall studs",
+     "url": "https://basc.pnnl.gov/resource-guides/advanced-framing-minimum-wall-studs",
+     "publisher": "PNNL Building America Solution Center"
+    }
+   ],
+   "loc": {
+    "x": -20,
+    "y": 8,
+    "lvl": 1
+   },
+   "keys": [
+    "framing"
+   ],
+   "visual": {
+    "type": "marker"
+   },
+   "class": "minor-change"
+  },
+  {
+   "id": "B03",
+   "group": "B",
+   "category": "Framing",
+   "title": "Open-web floor trusses over the Kitchen raised-floor zone",
+   "existing": "The second floor over the Kitchen/Breakfast sits on a raised plane at 13.5 ft while the kitchen ceiling is 12 ft, leaving about 18 in. of floor depth. Pwdr 2 and Bath 5 sit above it; their drains and the HP-3 ducts must cross this zone.",
+   "proposed": "Specify open-web floor trusses (or a coordinated chase plan) in this zone so drains and ducts run through without drops or soffits.",
+   "reasoning": "Bathroom drains and supply ducts cannot pass through solid joists. Choosing the floor system now avoids soffits in a 12 ft kitchen ceiling.",
+   "benefit": "No surprise soffits; faster plumbing and HVAC rough-in.",
+   "benefitTags": [
+    "cost",
+    "comfort"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: truss vs joist difference needs a truss supplier quote.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Floor framing order.",
+   "urgency": "before-framing",
+   "review": [
+    "Structural engineer",
+    "Truss designer",
+    "Plumber",
+    "HVAC sub"
+   ],
+   "refs": [
+    {
+     "title": "Framing floors with open-web trusses",
+     "url": "https://www.jlconline.com/how-to/framing/framing-floors-with-open-web-trusses_o",
+     "publisher": "Journal of Light Construction"
+    },
+    {
+     "title": "I-joists vs open web",
+     "url": "https://www.bc.com/blog/pros-know-i-joists-vs-open-web/",
+     "publisher": "Boise Cascade"
+    }
+   ],
+   "loc": {
+    "x": -1,
+    "y": 9,
+    "lvl": 1
+   },
+   "keys": [
+    "framing",
+    "plumb",
+    "hvac"
+   ],
+   "visual": {
+    "type": "box",
+    "r": [
+     -9.06,
+     3.0,
+     8.5,
+     19.56
+    ],
+    "z0": 12,
+    "z1": 13.5,
+    "color": "#4dd",
+    "label": "18 in. floor zone over Kitchen"
+   },
+   "class": "minor-change"
+  },
+  {
+   "id": "B04",
+   "group": "B",
+   "category": "Mechanical",
+   "title": "Run Manual J/S/D before buying the HVAC equipment",
+   "existing": "The estimate prices 19 tons across four heat pumps (HP-1 to HP-4) at $5,000–8,000 per ton. No load calculation is on the sheets (cover note 22: MEP by others).",
+   "proposed": "Require Manual J load, Manual S equipment selection and Manual D duct design, using the actual window SHGC (A01) and insulation, before equipment is ordered.",
+   "reasoning": "Rule-of-thumb tonnage often oversizes. Each ton avoided saves about $5,000–8,000 at the estimate rate, and right-sized systems dehumidify better.",
+   "benefit": "Possible equipment savings; better humidity control.",
+   "benefitTags": [
+    "cost",
+    "comfort",
+    "energy"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: depends on the load result. Each ton avoided ≈ $5,000–8,000 at the estimate rate.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Design step; no field change.",
+   "urgency": "before-rough-in",
+   "review": [
+    "Mechanical engineer"
+   ],
+   "refs": [
+    {
+     "title": "Why to right-size heating and cooling equipment",
+     "url": "https://www1.eere.energy.gov/buildings/publications/pdfs/building_america/why_to_rightsize_guide.pdf",
+     "publisher": "U.S. DOE Building America"
+    },
+    {
+     "title": "Air Conditioning",
+     "url": "https://basc.pnnl.gov/resource-guides/air-conditioning",
+     "publisher": "PNNL Building America Solution Center"
+    }
+   ],
+   "loc": {
+    "x": -34.5,
+    "y": -5.7,
+    "lvl": 2
+   },
+   "keys": [
+    "hvac"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#4dd",
+    "label": "Air handler HP-1",
+    "h": 6
+   },
+   "class": "no-impact"
+  },
+  {
+   "id": "B05",
+   "group": "B",
+   "category": "Mechanical",
+   "title": "Bring the ducts inside conditioned space",
+   "existing": "Cover note 7 calls for vented attics; the estimate carries glass-fiber attic insulation over the ceiling (5,811 SF). Sheet 12 shows both vented blown-in and unvented foam attic diagrams. The air handlers sit in the attic.",
+   "proposed": "Price an unvented (foam-at-roof-deck) attic over the air-handler areas, or dropped chases, so ducts and units sit inside the thermal envelope.",
+   "reasoning": "In a hot climate, attic ducts lose a large share of cooling. Unvented attics are a Building America proven approach for this case.",
+   "benefit": "Lower cooling bills; quieter, longer-lived equipment.",
+   "benefitTags": [
+    "energy",
+    "comfort",
+    "durability"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: spray foam vs glass fiber difference needs an insulation sub quote.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Insulation phase; roof underlayment must be compatible with foam.",
+   "urgency": "before-drywall",
+   "review": [
+    "Architect",
+    "Mechanical engineer",
+    "Roofer (tile underlayment compatibility)",
+    "Energy code compliance"
+   ],
+   "refs": [
+    {
+     "title": "Unvented, conditioned attics: Building America top innovation",
+     "url": "https://www.energy.gov/eere/buildings/articles/unvented-conditioned-attics-building-america-top-innovation",
+     "publisher": "U.S. Department of Energy"
+    },
+    {
+     "title": "OSTI record 2447466",
+     "url": "https://www.osti.gov/biblio/2447466",
+     "publisher": "OSTI / U.S. DOE"
+    }
+   ],
+   "loc": {
+    "x": -4,
+    "y": 0,
+    "lvl": 2
+   },
+   "keys": [
+    "foam",
+    "hvac"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#4dd",
+    "label": "Attic air handler HP-3",
+    "h": 6
+   },
+   "class": "invest-to-save"
+  },
+  {
+   "id": "B06",
+   "group": "B",
+   "category": "Site & earthwork",
+   "title": "Engineer the landscape walls over 4 ft and compare terracing",
+   "existing": "Strata L-sheets show limestone boulder/block walls; the estimate carries 3,330 SF of face at $48–98/SF plus stone-faced foundation retaining walls (5,058 SF at $35–70). The Strata set is \"FOR REVIEW ONLY, NOT FOR CONSTRUCTION.\"",
+   "proposed": "Get an engineered design for any wall over 4 ft, and price terracing into two shorter walls where it works with the grades.",
+   "reasoning": "IRC R404.4 requires walls retaining more than 4 ft of unbalanced fill to be designed. Two short walls often cost less than one engineered tall wall and look more natural.",
+   "benefit": "Code compliance; possible savings.",
+   "benefitTags": [
+    "cost",
+    "code",
+    "safety"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: depends on heights from the engineered grading.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Before landscape walls are built.",
+   "urgency": "before-rough-in",
+   "review": [
+    "Structural / civil engineer",
+    "Landscape architect"
+   ],
+   "refs": [
+    {
+     "title": "Residential Code Manual R404.4: Design of retaining walls",
+     "url": "https://pw.lacounty.gov/bsd/lib/fp/Building/Residential%20Code%20Manuals/2017/RCM%20R404.4%20A1%20-%20Design%20of%20Retaining%20Walls.pdf",
+     "publisher": "Los Angeles County Public Works"
+    }
+   ],
+   "loc": {
+    "x": 59,
+    "y": 67,
+    "lvl": 1
+   },
+   "keys": [
+    "landscape",
+    "retaining"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#ffb648",
+    "label": "East retaining walls",
+    "h": 6
+   },
+   "class": "minor-change"
+  },
+  {
+   "id": "B07",
+   "group": "B",
+   "category": "Site & earthwork",
+   "title": "Use on-site rock in the landscape walls",
+   "existing": "The model takes about 879 CY of cut; the estimate prices landscape walls and boulders as all-new stone.",
+   "proposed": "Ask the earthwork sub to stockpile usable limestone from the cut for boulders and wall cores.",
+   "reasoning": "Rock dug out of the site has to go somewhere; reusing it can save hauling and purchase cost.",
+   "benefit": "Lower stone and haul cost; site-matched stone.",
+   "benefitTags": [
+    "cost"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: saving depends on rock quality and quantity.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Instructions to the earthwork crew before excavation.",
+   "urgency": "before-foundation",
+   "review": [
+    "Landscape architect"
+   ],
+   "refs": [],
+   "loc": {
+    "x": -96,
+    "y": -71,
+    "lvl": 1
+   },
+   "keys": [
+    "landscape",
+    "site"
+   ],
+   "visual": {
+    "type": "marker"
+   },
+   "class": "no-impact"
+  },
+  {
+   "id": "B08",
+   "group": "B",
+   "category": "Finishes",
+   "title": "Thin stone veneer for the interior stone walls",
+   "existing": "Seven \"STONE WALL\" callouts on the interior; the estimate carries 1,220 SF at $34–58 plus hearths.",
+   "proposed": "Price natural thin-cut veneer of the same stone for interior walls that are not structural.",
+   "reasoning": "Thin veneer weighs less, needs no ledge or footing and goes up faster, with the same face.",
+   "benefit": "Possible savings; less structure.",
+   "benefitTags": [
+    "cost"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: needs a mason comparison.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Finish phase; affects ledges if decided early.",
+   "urgency": "before-framing",
+   "review": [
+    "Architect",
+    "Mason"
+   ],
+   "refs": [],
+   "loc": {
+    "x": 21,
+    "y": 9,
+    "lvl": 1
+   },
+   "keys": [
+    "intstone"
+   ],
+   "visual": {
+    "type": "marker"
+   },
+   "class": "minor-change"
+  },
+  {
+   "id": "B09",
+   "group": "B",
+   "category": "Procurement",
+   "title": "Release long-lead orders on a schedule",
+   "existing": "The estimate carries 66 steel-look aluminum windows, storefront multi-slide walls (979.5 SF), full-view garage doors and a 48\" range package. Aluminum prices are flagged in the estimate.",
+   "proposed": "Lock window, storefront, garage door and appliance orders against the schedule with price-hold dates, and approve shop drawings quickly.",
+   "reasoning": "Late orders cause price escalation and schedule slip, which costs general conditions every week.",
+   "benefit": "Avoids escalation and delays.",
+   "benefitTags": [
+    "cost"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: avoids risk rather than reducing a line.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Procurement only.",
+   "urgency": "before-framing",
+   "review": [
+    "GC"
+   ],
+   "refs": [],
+   "loc": {
+    "x": 19.5,
+    "y": 33,
+    "lvl": 1
+   },
+   "keys": [
+    "windows",
+    "storefront",
+    "garagedoors",
+    "appliances"
+   ],
+   "visual": {
+    "type": "marker"
+   },
+   "class": "no-impact"
+  },
+  {
+   "id": "B10",
+   "group": "B",
+   "category": "Pool",
+   "title": "Variable-speed pool pump and timer",
+   "existing": "The estimate carries a gunite pool and raised spa ($120,000–250,000); pool equipment is near the west end of the rear yard in the model.",
+   "proposed": "Specify an ENERGY STAR variable-speed pump with programmable schedules.",
+   "reasoning": "Variable-speed pumps run most hours at low speed, using much less electricity.",
+   "benefit": "Lower operating cost; quieter.",
+   "benefitTags": [
+    "energy",
+    "cost"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: needs pool sub quote; often included by pool builders.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Pool equipment order.",
+   "urgency": "before-finishes",
+   "review": [
+    "Pool contractor"
+   ],
+   "refs": [
+    {
+     "title": "ENERGY STAR Pool Pumps",
+     "url": "https://www.energystar.gov/products/pool_pumps",
+     "publisher": "ENERGY STAR"
+    },
+    {
+     "title": "Variable-speed pool pumps",
+     "url": "https://basc.pnnl.gov/resource-guides/variable-speed-pool-pumps",
+     "publisher": "PNNL Building America Solution Center"
+    }
+   ],
+   "loc": {
+    "x": 24,
+    "y": -45,
+    "lvl": 1
+   },
+   "keys": [
+    "pool"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#4dd",
+    "label": "Pool equipment",
+    "h": 6
+   },
+   "class": "invest-to-save"
+  },
+  {
+   "id": "B11",
+   "group": "B",
+   "category": "Roof",
+   "title": "Pick roof products that earn the Texas impact-resistance discount",
+   "existing": "Selections: Eagle Bel Air concrete tile and United Dark Bronze standing-seam metal.",
+   "proposed": "Ask the roofer for UL 2218 Class 4 documentation on the tile and metal as installed, and give it to the insurer.",
+   "reasoning": "Texas insurers offer premium discounts for rated roofs; the paperwork is easiest at installation.",
+   "benefit": "Possible lower insurance premiums.",
+   "benefitTags": [
+    "cost",
+    "durability"
+   ],
+   "cost": {
+    "low": 0,
+    "high": 0,
+    "basis": "Documentation only, if the selected products already carry the rating.",
+    "confidence": "medium",
+    "priced": "2026-12"
+   },
+   "construction": "Submittal and closeout.",
+   "urgency": "before-finishes",
+   "review": [
+    "Roofer",
+    "Insurance agent"
+   ],
+   "refs": [
+    {
+     "title": "Roofing discounts",
+     "url": "https://tdi.texas.gov/company/roofing-discounts.html",
+     "publisher": "Texas Department of Insurance"
+    },
+    {
+     "title": "FORTIFIED: hail",
+     "url": "https://fortifiedhome.org/hail/",
+     "publisher": "IBHS FORTIFIED Home"
+    }
+   ],
+   "loc": {
+    "x": 21,
+    "y": 9,
+    "lvl": 1
+   },
+   "keys": [
+    "tile",
+    "metalroof"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#ffb648",
+    "label": "Roof rating",
+    "h": 26
+   },
+   "class": "no-impact"
+  },
+  {
+   "id": "B12",
+   "group": "B",
+   "category": "Electrical",
+   "title": "Sub-panel in the east wing",
+   "existing": "The generator transfer/disconnect is at the garage (far west, near x = −124). The primary suite, Study and Great Room are 150+ ft away.",
+   "proposed": "Feed an east-wing sub-panel instead of running every home run back to the main panel.",
+   "reasoning": "One feeder replaces many long branch circuits, cuts wire and labor, and improves voltage drop.",
+   "benefit": "Less copper and labor; easier future circuits.",
+   "benefitTags": [
+    "cost",
+    "convenience"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: needs electrician comparison.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Electrical rough-in.",
+   "urgency": "before-rough-in",
+   "review": [
+    "Electrician",
+    "Building official"
+   ],
+   "refs": [],
+   "loc": {
+    "x": 47,
+    "y": 18,
+    "lvl": 1
+   },
+   "keys": [
+    "elec"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#4dd",
+    "label": "East-wing sub-panel",
+    "h": 6
+   },
+   "class": "minor-change"
+  },
+  {
+   "id": "B13",
+   "group": "B",
+   "category": "Estimate reconciliation",
+   "title": "Credit the T&G removed from the Den and Primary Bath trays",
+   "existing": "Selections say to remove the wood T&G from the Den and Primary Bath tray ceilings and use tape lighting. The estimate carries 6,302 SF of exposed beams and wood ceilings at $14–26/SF and may still include them.",
+   "proposed": "Ask the GC to confirm whether these trays are still in the wood-ceiling quantity and to credit them if they are.",
+   "reasoning": "A design change already made should show up in the budget.",
+   "benefit": "Accurate budget.",
+   "benefitTags": [
+    "cost"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: tray areas are not dimensioned; credit = tray SF × $14–26.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "No field change.",
+   "urgency": "anytime",
+   "review": [
+    "GC"
+   ],
+   "refs": [],
+   "loc": {
+    "x": -19,
+    "y": -11,
+    "lvl": 1
+   },
+   "keys": [
+    "beams"
+   ],
+   "visual": {
+    "type": "box",
+    "r": [
+     -29.39,
+     -20.79,
+     -8.89,
+     -0.78
+    ],
+    "z0": 0.1,
+    "z1": 11.0,
+    "color": "#4dd",
+    "label": "Den tray ceiling"
+   },
+   "class": "no-impact"
+  },
+  {
+   "id": "B14",
+   "group": "B",
+   "category": "Estimate reconciliation",
+   "title": "Budget the tile on the covered patios",
+   "existing": "Selections note the client wants tile on porch and patio floors. Rear Cov'd Patio 1 (1,131 SF) and Patio 2 (825 SF) are on sheet 3. The estimate's tile-floor line covers 913 SF only (interior).",
+   "proposed": "Add the patio tile to the budget and confirm an exterior-rated, slip-resistant tile and a setting method for slab movement.",
+   "reasoning": "A known client preference not in the budget becomes a surprise change order.",
+   "benefit": "Realistic budget; no surprise change order.",
+   "benefitTags": [
+    "cost"
+   ],
+   "cost": {
+    "low": 54768,
+    "high": 107580,
+    "basis": "Project estimate rates (estimate panel, tier \"typical\" range low–high): 1,956 SF patio area × tile-floor rate $28–55/SF. No credit taken for any patio finish already in other lines.",
+    "confidence": "low",
+    "priced": "2026-12"
+   },
+   "construction": "Finish phase.",
+   "urgency": "before-finishes",
+   "review": [
+    "GC",
+    "Architect"
+   ],
+   "refs": [],
+   "loc": {
+    "x": -50,
+    "y": -40,
+    "lvl": 1
+   },
+   "keys": [
+    "tilefloor",
+    "flatwork"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#ffb648",
+    "label": "Covered patios · tile",
+    "h": 6
+   },
+   "class": "no-impact"
+  },
+  {
+   "id": "C01",
+   "group": "C",
+   "category": "Outdoor living",
+   "title": "Give Patio 2 the same screen and heater prep as Patio 1",
+   "existing": "Sheet 3 shows \"PREP FOR ROLL DOWN SCREEN\" on three sides of Rear Cov'd Patio 1 (1,131 SF) plus \"CEILING HEATERS\". Rear Cov'd Patio 2 (825 SF), off the Primary Bedroom and Great Room, shows neither.",
+   "proposed": "Add screen-housing blocking, a recessed pocket in the beam, power and control wiring to each opening of Patio 2, and a heater circuit — even if screens are bought later.",
+   "reasoning": "Pockets, blocking and wire are cheap in framing and very hard after the ceiling and stone are done. Screens make a Hill Country porch usable in mosquito season.",
+   "benefit": "A second usable outdoor room; future-ready.",
+   "benefitTags": [
+    "convenience",
+    "comfort",
+    "resale"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: prep (blocking, conduit, 240 V circuit) needs electrician and framer quote; screens themselves are an owner purchase.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Blocking at framing; wire at electrical rough-in.",
+   "urgency": "before-rough-in",
+   "review": [
+    "Architect",
+    "Electrician"
+   ],
+   "refs": [
+    {
+     "title": "Miller Ranch Porch House",
+     "url": "https://www.architectmagazine.com/practice/professional-development/miller-ranch-porch-house_o/",
+     "publisher": "Architect Magazine"
+    },
+    {
+     "title": "Lake Flato designs a Hill Country house all about the outdoors",
+     "url": "https://metropolismag.com/projects/lake-flato-designs-hill-country-house-all-about-outdoors/",
+     "publisher": "Metropolis"
+    },
+    {
+     "title": "Cost to install an electric patio heater",
+     "url": "https://www.homewyse.com/services/cost_to_install_electric_patio_heater.html",
+     "publisher": "Homewyse"
+    }
+   ],
+   "loc": {
+    "x": 20,
+    "y": -13,
+    "lvl": 1
+   },
+   "keys": [
+    "elec",
+    "framing"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#4dd",
+    "label": "Patio 2 · screen + heater prep",
+    "h": 6
+   }
+  },
+  {
+   "id": "C02",
+   "group": "C",
+   "category": "Outdoor living",
+   "title": "Locate and circuit the Patio 1 ceiling heaters",
+   "existing": "Sheet 3 notes \"CEILING HEATERS\" at Patio 1 but gives no symbol, count or circuit; the wood T&G ceiling is selected.",
+   "proposed": "Choose heater models, show their locations on the electrical plan (clearances to the wood ceiling per the listing), and run dedicated 240 V circuits with a timer or keypad.",
+   "reasoning": "Heaters need dedicated circuits and blocking above a wood ceiling; deciding after the ceiling is up means exposed conduit.",
+   "benefit": "Heaters that are planned, safe and controllable.",
+   "benefitTags": [
+    "comfort",
+    "safety"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: count not set. Basis: retail listings show 240 V units around $730–903 each, and Homewyse lists about $437–532 per heater install, excluding circuit.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Blocking and circuits before the T&G ceiling.",
+   "urgency": "before-rough-in",
+   "review": [
+    "Electrician",
+    "Heater manufacturer clearances"
+   ],
+   "refs": [
+    {
+     "title": "Cost to install an electric patio heater",
+     "url": "https://www.homewyse.com/services/cost_to_install_electric_patio_heater.html",
+     "publisher": "Homewyse"
+    }
+   ],
+   "loc": {
+    "x": -50,
+    "y": -40,
+    "lvl": 1
+   },
+   "keys": [
+    "elec",
+    "beams"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#ff6b6b",
+    "label": "Patio 1 ceiling heaters",
+    "h": 6
+   }
+  },
+  {
+   "id": "C03",
+   "group": "C",
+   "category": "Daylight & privacy",
+   "title": "Recessed pockets and power for motorized shades",
+   "existing": "No shade pockets, shade power or low-voltage at windows appear on sheets 9–10. The house has 66 windows and multi-slide walls facing WSW.",
+   "proposed": "Pick the rooms (Great Room, Primary Bedroom, Media Room, Study) and frame ceiling pockets with power/low-voltage at each head before drywall.",
+   "reasoning": "Pockets hide hardware and are impossible to add after drywall. Shades are the main glare control for the west glass (A01).",
+   "benefit": "Clean look; glare and heat control.",
+   "benefitTags": [
+    "comfort",
+    "energy",
+    "convenience"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: pocket framing and wire not priced. Shades themselves: HomeGuide shows about $300–1,000 per window installed (owner purchase).",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Pocket framing and wiring before drywall.",
+   "urgency": "before-drywall",
+   "review": [
+    "Architect",
+    "Low-voltage sub"
+   ],
+   "refs": [
+    {
+     "title": "Recessed system for Lutron drapery",
+     "url": "https://support.lutron.com/us/en/product/shades/article/product-selection-design/Recessed-System-for-Lutron-Drapery",
+     "publisher": "Lutron"
+    },
+    {
+     "title": "Key architectural considerations for motorized shades",
+     "url": "https://htacertified.org/blog/key-architectural-considerations-for-motorized-shades/",
+     "publisher": "Home Technology Association"
+    },
+    {
+     "title": "How much do motorized blinds cost?",
+     "url": "https://homeguide.com/costs/motorized-blinds-cost",
+     "publisher": "HomeGuide"
+    }
+   ],
+   "loc": {
+    "x": 21,
+    "y": 9,
+    "lvl": 1
+   },
+   "keys": [
+    "lowvolt",
+    "drywall"
+   ],
+   "visual": {
+    "type": "box",
+    "r": [
+     8.3,
+     -3.0,
+     52.0,
+     -1.5
+    ],
+    "z0": 8.5,
+    "z1": 10,
+    "color": "#4dd",
+    "label": "Shade pockets at rear glazing"
+   }
+  },
+  {
+   "id": "C04",
+   "group": "C",
+   "category": "Comfort",
+   "title": "Heated floor in the Primary Bath",
+   "existing": "The Primary Bath (about 314 SF in the model) has tile floors per the selections, a tub window and a steam shower on the east wall. No floor heat is shown.",
+   "proposed": "Install an electric floor-warming mat under the tile on a programmable thermostat.",
+   "reasoning": "Very low cost before tile, and a daily comfort on cold mornings.",
+   "benefit": "Warm floors; daily comfort.",
+   "benefitTags": [
+    "comfort",
+    "resale"
+   ],
+   "cost": {
+    "low": 2512,
+    "high": 4710,
+    "basis": "HomeGuide range $8–15/SF installed (system only) × about 314 SF bath floor (gross; excludes cabinets).",
+    "confidence": "medium",
+    "priced": "2026-12"
+   },
+   "construction": "Mat before tile; circuit at rough-in.",
+   "urgency": "before-finishes",
+   "review": [
+    "Electrician"
+   ],
+   "refs": [
+    {
+     "title": "Radiant heating",
+     "url": "https://www.energy.gov/energysaver/radiant-heating",
+     "publisher": "U.S. Department of Energy"
+    },
+    {
+     "title": "How much does a heated bathroom floor cost?",
+     "url": "https://homeguide.com/costs/heated-bathroom-floor-cost",
+     "publisher": "HomeGuide"
+    },
+    {
+     "title": "Cost to install radiant floor heat",
+     "url": "https://www.homewyse.com/services/cost_to_install_radiant_floor_heat.html",
+     "publisher": "Homewyse"
+    }
+   ],
+   "loc": {
+    "x": 60,
+    "y": 10,
+    "lvl": 1
+   },
+   "keys": [
+    "tilefloor",
+    "elec"
+   ],
+   "visual": {
+    "type": "box",
+    "r": [
+     47.05,
+     -0.73,
+     68.65,
+     22.89
+    ],
+    "z0": 0.1,
+    "z1": 0.3,
+    "color": "#ff6b6b",
+    "label": "Heated floor zone"
+   }
+  },
+  {
+   "id": "C05",
+   "group": "C",
+   "category": "Plumbing",
+   "title": "Hot water in seconds at the Primary Bath",
+   "existing": "The model places a single tankless water heater far west, about 112 ft straight-line from the Primary Bath. The estimate's plumbing misc. line mentions \"recirc\" but no return line is shown.",
+   "proposed": "Choose one: a dedicated return loop with a demand (button or sensor) pump, or a second tankless heater serving the east wing. Pick before rough-in so pipe routes are set.",
+   "reasoning": "At this distance, a shower can take a minute or more to get hot water. A demand system saves water and pump energy versus a continuous loop.",
+   "benefit": "Fast hot water; less wasted water.",
+   "benefitTags": [
+    "comfort",
+    "energy"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: partly in the plumbing misc. line; extra pipe or a second heater needs plumber quote. Cost guides vary widely.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Plumbing rough-in.",
+   "urgency": "before-rough-in",
+   "review": [
+    "Plumber",
+    "Mechanical engineer"
+   ],
+   "refs": [
+    {
+     "title": "Demand hot water recirculating systems",
+     "url": "https://www.energystar.gov/products/water_heaters/demand_hot_water_recirculating_system",
+     "publisher": "ENERGY STAR"
+    },
+    {
+     "title": "Demand pumping system",
+     "url": "https://basc.pnnl.gov/building-science-measures/demand-pumping-system",
+     "publisher": "PNNL Building America Solution Center"
+    },
+    {
+     "title": "Demand plumbing",
+     "url": "https://basc.pnnl.gov/resource-guides/demand-plumbing",
+     "publisher": "PNNL Building America Solution Center"
+    },
+    {
+     "title": "Core and manifold plumbing",
+     "url": "https://basc.pnnl.gov/resource-guides/core-and-manifold-plumbing",
+     "publisher": "PNNL Building America Solution Center"
+    },
+    {
+     "title": "Sizing a new water heater",
+     "url": "https://www.energy.gov/energysaver/sizing-new-water-heater",
+     "publisher": "U.S. Department of Energy"
+    },
+    {
+     "title": "Gas-fired tankless water heaters",
+     "url": "https://basc.pnnl.gov/resource-guides/gas-fired-tankless-water-heaters",
+     "publisher": "PNNL Building America Solution Center"
+    },
+    {
+     "title": "Hot water recirculation options",
+     "url": "https://www.ferguson.com/content/ideas-and-learning-center/trade-talk/hot-water-recirculation-options/",
+     "publisher": "Ferguson"
+    },
+    {
+     "title": "How much does it cost to install a water heater recirculating pump?",
+     "url": "https://www.homeserve.com/blog/cost-guide/water-heater-recirculating-pump",
+     "publisher": "HomeServe"
+    }
+   ],
+   "loc": {
+    "x": 60,
+    "y": 10,
+    "lvl": 1
+   },
+   "keys": [
+    "plumbmisc",
+    "plumb"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#ff6b6b",
+    "label": "112 ft from water heater",
+    "h": 6
+   }
+  },
+  {
+   "id": "C06",
+   "group": "C",
+   "category": "Lighting",
+   "title": "Lighting scenes and keypads instead of switch banks",
+   "existing": "Sheets 9–10 show about 212 recessed cans and 17 fans on standard switching. The estimate carries a low-voltage allowance that includes lighting control.",
+   "proposed": "Group loads into scenes (Arrive, Evening, Night, Away) with keypads at entries and the primary bedside; pull neutrals and set a central panel location.",
+   "reasoning": "Banks of 6–8 switches at large rooms are confusing. The wiring decision has to happen at rough-in.",
+   "benefit": "Simpler daily use; nicer evenings.",
+   "benefitTags": [
+    "convenience",
+    "energy"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: inside the low-voltage allowance; needs a lighting-control quote.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Electrical rough-in.",
+   "urgency": "before-rough-in",
+   "review": [
+    "Electrician",
+    "Lighting-control integrator"
+   ],
+   "refs": [],
+   "loc": {
+    "x": 19.5,
+    "y": 33,
+    "lvl": 1
+   },
+   "keys": [
+    "lowvolt",
+    "lights"
+   ],
+   "visual": {
+    "type": "marker"
+   }
+  },
+  {
+   "id": "C07",
+   "group": "C",
+   "category": "Lighting",
+   "title": "Low night lights at the stair and to the primary bath",
+   "existing": "The model counts 16 toe-kick lights. The stair (20 risers) and the primary bedroom-to-bath route have no low-level lights on the electrical sheets.",
+   "proposed": "Add step lights in the stair wall and a low path light from the primary bed to the bath on a night scene.",
+   "reasoning": "Safer at night without waking anyone; boxes must go in before drywall.",
+   "benefit": "Safety and comfort at night.",
+   "benefitTags": [
+    "safety",
+    "comfort"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: small electrical add; needs electrician quote.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Boxes at rough-in.",
+   "urgency": "before-rough-in",
+   "review": [
+    "Electrician"
+   ],
+   "refs": [],
+   "loc": {
+    "x": -20,
+    "y": 8,
+    "lvl": 1
+   },
+   "keys": [
+    "lights",
+    "elec"
+   ],
+   "visual": {
+    "type": "box",
+    "r": [
+     -29.39,
+     -0.28,
+     -11.1,
+     18.0
+    ],
+    "z0": 0.1,
+    "z1": 11.0,
+    "color": "#4dd",
+    "label": "Step lights"
+   }
+  },
+  {
+   "id": "C08",
+   "group": "C",
+   "category": "Daily life",
+   "title": "Mud Room charging, package drop and bench power",
+   "existing": "The Mud Rm. is on sheet 3 by the garage entry; no charging or special outlets are shown at the bench on sheet 9.",
+   "proposed": "Put USB/120 V outlets in the bench lockers, a shelf for packages and a light on a sensor.",
+   "reasoning": "Daily convenience that is cheap at rough-in.",
+   "benefit": "Organized entry; devices charged.",
+   "benefitTags": [
+    "convenience"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: a few outlets; small.",
+    "confidence": "medium",
+    "priced": null
+   },
+   "construction": "Rough-in and cabinetry.",
+   "urgency": "before-rough-in",
+   "review": [
+    "Electrician",
+    "Cabinet maker"
+   ],
+   "refs": [],
+   "loc": {
+    "x": -28,
+    "y": 23,
+    "lvl": 1
+   },
+   "keys": [
+    "elec",
+    "cabinets"
+   ],
+   "visual": {
+    "type": "box",
+    "r": [
+     -39.23,
+     18.0,
+     -18.22,
+     27.9
+    ],
+    "z0": 0.1,
+    "z1": 11.0,
+    "color": "#4dd",
+    "label": "Mud Room bench power"
+   }
+  },
+  {
+   "id": "C09",
+   "group": "C",
+   "category": "Technology",
+   "title": "Speaker and network pre-wire",
+   "existing": "No speakers, access points or network drops are shown on sheets 9–10. The (A/V Stor) closet is on sheet 4.",
+   "proposed": "Pre-wire ceiling speakers in the Great Room, Kitchen, patios and Primary Bedroom, and Wi-Fi access points per floor, home-run to (A/V Stor).",
+   "reasoning": "Wire is cheap before drywall; wireless add-ons later are weaker and visible.",
+   "benefit": "Whole-house audio and reliable Wi-Fi.",
+   "benefitTags": [
+    "convenience",
+    "resale"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: inside the low-voltage allowance ($35,000–110,000).",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Low-voltage rough-in.",
+   "urgency": "before-drywall",
+   "review": [
+    "Low-voltage integrator"
+   ],
+   "refs": [
+    {
+     "title": "Key architectural considerations for motorized shades",
+     "url": "https://htacertified.org/blog/key-architectural-considerations-for-motorized-shades/",
+     "publisher": "Home Technology Association"
+    }
+   ],
+   "loc": {
+    "x": -32.8,
+    "y": 22.2,
+    "lvl": 2
+   },
+   "keys": [
+    "lowvolt"
+   ],
+   "visual": {
+    "type": "box",
+    "r": [
+     -35.9,
+     20.81,
+     -29.73,
+     23.73
+    ],
+    "z0": 0.1,
+    "z1": 10.0,
+    "color": "#4dd",
+    "label": "A/V head end"
+   }
+  },
+  {
+   "id": "C10",
+   "group": "C",
+   "category": "Water protection",
+   "title": "Whole-house leak detection and automatic shutoff",
+   "existing": "The house has 41 plumbing fixtures, two ice makers, a WashTower in the Primary W.I.C. and a water heater in the Utility area. No leak protection is shown.",
+   "proposed": "Install a smart shutoff valve on the main line with sensors at the WashTower, ice makers, dishwashers, water heater and softener.",
+   "reasoning": "Water damage is a top insurance claim; on a well system a running leak empties the tank and runs the pump.",
+   "benefit": "Lower water-damage risk; possible insurance credit.",
+   "benefitTags": [
+    "durability",
+    "cost"
+   ],
+   "cost": {
+    "low": 500,
+    "high": 2000,
+    "basis": "Vendor cost guide (via search): installed systems about $500–2,000. Needs plumber quote.",
+    "confidence": "low",
+    "priced": "2026-12"
+   },
+   "construction": "Valve at plumbing rough-in.",
+   "urgency": "before-rough-in",
+   "review": [
+    "Plumber"
+   ],
+   "refs": [
+    {
+     "title": "Could your home benefit from a water leak detection system?",
+     "url": "https://www.nationwide.com/privateclient/loss-prevention/articles/could-your-home-benefit-from-a-water-leak-detection-system",
+     "publisher": "Nationwide Private Client"
+    },
+    {
+     "title": "Automatic water shutoff valve cost: device, plumber, installation",
+     "url": "https://www.frizzlife.com/blogs/guide/automatic-water-shutoff-valve-cost-device-plumber-installation-costs-explained",
+     "publisher": "Frizzlife (vendor)"
+    }
+   ],
+   "loc": {
+    "x": -1.5,
+    "y": 31,
+    "lvl": 1
+   },
+   "keys": [
+    "plumbmisc"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#4dd",
+    "label": "Main shutoff",
+    "h": 6
+   }
+  },
+  {
+   "id": "C11",
+   "group": "C",
+   "category": "Storage",
+   "title": "Storage attic in the four-car garage",
+   "existing": "Sheet 7 labels a \"FOUR CAR GARAGE\" (detached). No attic storage or access is shown.",
+   "proposed": "Order attic-storage trusses and a pull-down stair over part of the garage.",
+   "reasoning": "Seasonal storage is often missing in large houses. Storage trusses are designed in, not added later.",
+   "benefit": "Bulk storage outside the house.",
+   "benefitTags": [
+    "convenience"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: truss upgrade needs supplier quote.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Truss order.",
+   "urgency": "before-framing",
+   "review": [
+    "Truss designer / structural engineer"
+   ],
+   "refs": [],
+   "loc": {
+    "x": -126,
+    "y": 45,
+    "lvl": 1
+   },
+   "keys": [
+    "framing"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#ffb648",
+    "label": "Garage attic storage",
+    "h": 12
+   }
+  },
+  {
+   "id": "C12",
+   "group": "C",
+   "category": "Outdoor living",
+   "title": "Dark-sky landscape lighting",
+   "existing": "The estimate carries a $35,000–110,000 landscape lighting allowance; fixtures are not selected. The site faces the river and open sky.",
+   "proposed": "Specify fully shielded, warm (2700–3000 K) fixtures on timers, as the Hill Country dark-sky guides suggest.",
+   "reasoning": "Keeps the night view of the river and stars from the patios; no extra cost if chosen at fixture selection.",
+   "benefit": "Keeps the night sky; neighbor-friendly.",
+   "benefitTags": [
+    "comfort"
+   ],
+   "cost": {
+    "low": 0,
+    "high": 0,
+    "basis": "Specification choice inside the existing landscape lighting allowance.",
+    "confidence": "medium",
+    "priced": "2026-12"
+   },
+   "construction": "Fixture selection.",
+   "urgency": "before-finishes",
+   "review": [
+    "Landscape architect"
+   ],
+   "refs": [
+    {
+     "title": "Lighting Done Right (2025)",
+     "url": "https://hillcountryalliance.org/wp-content/uploads/2025/04/HCA-Lighting-Done-Right-2025.pdf",
+     "publisher": "Hill Country Alliance"
+    },
+    {
+     "title": "Dark skies: lighting",
+     "url": "https://mcdonaldobservatory.org/darkskies/lighting/",
+     "publisher": "McDonald Observatory"
+    }
+   ],
+   "loc": {
+    "x": -96,
+    "y": -71,
+    "lvl": 1
+   },
+   "keys": [
+    "landscape"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#ffb648",
+    "label": "Landscape lighting",
+    "h": 6
+   }
+  },
+  {
+   "id": "C13",
+   "group": "C",
+   "category": "Resilience",
+   "title": "Write down the backup-power plan",
+   "existing": "Sheet 4 shows a \"GENERATOR AREA\" and sheet 7 a \"GENERATOR PAD AREA\" near the garage with a transfer/disconnect. The estimate carries a 26–38 kW generator ($28,000–52,000). Load selection is not shown.",
+   "proposed": "List the loads the generator must carry: well pump, septic aerator, cistern pump, refrigeration (two fridge columns), one HVAC system, lighting and network. Keep the unit the required distance from windows and doors.",
+   "reasoning": "Without a plan, an outage can leave the septic aerator and well pump off. A load list also sizes the generator correctly.",
+   "benefit": "House stays livable during outages; right-sized generator.",
+   "benefitTags": [
+    "safety",
+    "convenience",
+    "cost"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: in the generator line.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Transfer switch at rough-in.",
+   "urgency": "before-rough-in",
+   "review": [
+    "Electrician",
+    "Generator supplier"
+   ],
+   "refs": [
+    {
+     "title": "Generators for back-up power during outages",
+     "url": "https://basc.pnnl.gov/information/generators-back-power-during-outages",
+     "publisher": "PNNL Building America Solution Center"
+    },
+    {
+     "title": "Generator safety",
+     "url": "https://extension.illinois.edu/energy/generator-safety",
+     "publisher": "University of Illinois Extension"
+    },
+    {
+     "title": "Waste systems during blackouts and floods",
+     "url": "https://texashelp.tamu.edu/wp-content/uploads/2016/02/waste-systems-blackouts-floods-1.pdf",
+     "publisher": "Texas A&M AgriLife Extension"
+    }
+   ],
+   "loc": {
+    "x": -124.5,
+    "y": 19.6,
+    "lvl": 1
+   },
+   "keys": [
+    "generator",
+    "elec"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#ff6b6b",
+    "label": "Generator pad",
+    "h": 6
+   }
+  },
+  {
+   "id": "C14",
+   "group": "C",
+   "category": "Future-proofing",
+   "title": "Conduit for solar, EV and future pool equipment",
+   "existing": "No PV conduit, EV circuit or spare conduit is shown on sheets 7, 9 or 10.",
+   "proposed": "Run empty conduit from the attic to the main panel (solar-ready) and a 240 V circuit or conduit to each garage bay.",
+   "reasoning": "An empty conduit now avoids opening finished walls later.",
+   "benefit": "Ready for solar and EVs.",
+   "benefitTags": [
+    "resale",
+    "convenience"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: small electrician add.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Rough-in.",
+   "urgency": "before-drywall",
+   "review": [
+    "Electrician"
+   ],
+   "refs": [
+    {
+     "title": "DOE Zero Energy Ready Home PV-ready checklist",
+     "url": "https://www.energy.gov/eere/buildings/articles/doe-zero-energy-ready-home-pv-ready-checklist",
+     "publisher": "U.S. Department of Energy"
+    },
+    {
+     "title": "Wiring and conduit for solar PV systems",
+     "url": "https://basc.pnnl.gov/resource-guides/wiring-conduit-solar-pv-systems",
+     "publisher": "PNNL Building America Solution Center"
+    },
+    {
+     "title": "Charging electric vehicles at home",
+     "url": "https://afdc.energy.gov/fuels/electricity-charging-home",
+     "publisher": "U.S. DOE Alternative Fuels Data Center"
+    },
+    {
+     "title": "Electric vehicle charging for single-family homes",
+     "url": "https://basc.pnnl.gov/resource-guides/electric-vehicle-charging-single-family-homes",
+     "publisher": "PNNL Building America Solution Center"
+    }
+   ],
+   "loc": {
+    "x": -126,
+    "y": 45,
+    "lvl": 1
+   },
+   "keys": [
+    "elec"
+   ],
+   "visual": {
+    "type": "marker",
+    "color": "#4dd",
+    "label": "Garage EV circuits",
+    "h": 6
+   }
+  },
+  {
+   "id": "C15",
+   "group": "C",
+   "category": "Electrical",
+   "title": "Whole-house surge protection at the service",
+   "existing": "Service equipment details are not on the plans. NEC 230.67 (2020 and later) requires surge protection at dwelling services where adopted.",
+   "proposed": "Install a Type 1 or 2 surge device at the service, and at the east-wing sub-panel if added.",
+   "reasoning": "Protects appliances, control systems and the generator transfer switch from lightning and switching surges.",
+   "benefit": "Protects expensive equipment.",
+   "benefitTags": [
+    "safety",
+    "durability"
+   ],
+   "cost": {
+    "low": 200,
+    "high": 800,
+    "basis": "HomeGuide / HomeAdvisor national installed range $200–800 per device; may already be in the electrical base if the local code requires it.",
+    "confidence": "medium",
+    "priced": "2026-12"
+   },
+   "construction": "Service install.",
+   "urgency": "before-finishes",
+   "review": [
+    "Electrician"
+   ],
+   "refs": [
+    {
+     "title": "NEC 230.67 Surge protection (2020)",
+     "url": "https://www.mikeholt.com/files/PDF/20CC_230.67.pdf",
+     "publisher": "Mike Holt Enterprises"
+    },
+    {
+     "title": "NEC code requirements for surge",
+     "url": "https://leviton.com/products/commercial/surge-protection/nec-code-requirements-for-surge",
+     "publisher": "Leviton"
+    },
+    {
+     "title": "How much does a whole-house surge protector cost?",
+     "url": "https://homeguide.com/costs/whole-house-surge-protector-cost",
+     "publisher": "HomeGuide"
+    },
+    {
+     "title": "Whole house surge protector installation cost",
+     "url": "https://homeadvisor.com/cost/electrical/whole-house-surge-protector",
+     "publisher": "HomeAdvisor"
+    }
+   ],
+   "loc": {
+    "x": -124.5,
+    "y": 19.6,
+    "lvl": 1
+   },
+   "keys": [
+    "elec"
+   ],
+   "visual": {
+    "type": "marker"
+   }
+  },
+  {
+   "id": "C16",
+   "group": "C",
+   "category": "Kitchen",
+   "title": "Keep the scullery, but confirm drains and circuits for every appliance",
+   "existing": "Selections already make the Pantry a scullery with dishwasher drawers, integrated fridge/freezer columns, a nugget ice maker, a wine cooler, a Miele coffee machine and a drawer microwave; the Game Room adds an ice maker and beverage cooler.",
+   "proposed": "Keep the design. Before rough-in, confirm each ice maker has a drain or pump, each appliance has its own circuit, and the coffee machine has a water line.",
+   "reasoning": "Ice makers without a gravity drain need a pump that is easy to forget.",
+   "benefit": "Appliances work as designed; no surprises at install.",
+   "benefitTags": [
+    "convenience"
+   ],
+   "cost": {
+    "low": 0,
+    "high": 0,
+    "basis": "Coordination only; the appliances are already in the appliance allowance.",
+    "confidence": "high",
+    "priced": "2026-12"
+   },
+   "construction": "Plumbing and electrical rough-in.",
+   "urgency": "before-rough-in",
+   "review": [
+    "Plumber",
+    "Electrician"
+   ],
+   "refs": [],
+   "loc": {
+    "x": -14,
+    "y": 12,
+    "lvl": 1
+   },
+   "keys": [
+    "appliances",
+    "plumb"
+   ],
+   "visual": {
+    "type": "box",
+    "r": [
+     -18.72,
+     4.22,
+     -8.89,
+     21.39
+    ],
+    "z0": 0.1,
+    "z1": 11.0,
+    "color": "#4dd",
+    "label": "Scullery appliances"
+   }
+  },
+  {
+   "id": "C17",
+   "group": "C",
+   "category": "Comfort",
+   "title": "Plan for dehumidification",
+   "existing": "Climate zone 2 (sheet 12). The house will be tight and the AC may be sized for peak loads, so it runs short cycles in spring and fall. No dehumidifier is shown.",
+   "proposed": "Have the HVAC designer decide on a ducted whole-house dehumidifier, with a drain and space reserved near an air handler.",
+   "reasoning": "High indoor humidity in mild weather is a common complaint in new tight homes in humid climates.",
+   "benefit": "Better comfort; mold protection.",
+   "benefitTags": [
+    "comfort",
+    "durability"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: needs HVAC quote. A Building America case study cites about $1,500 installed for one unit, not this house.",
+    "confidence": "low",
+    "priced": null
+   },
+   "construction": "Space and drain at rough-in.",
+   "urgency": "before-rough-in",
+   "review": [
+    "Mechanical engineer"
+   ],
+   "refs": [
+    {
+     "title": "Whole-house dehumidification",
+     "url": "https://basc.pnnl.gov/resource-guides/whole-house-dehumidification",
+     "publisher": "PNNL Building America Solution Center"
+    },
+    {
+     "title": "Info-620: Supplemental humidity control",
+     "url": "https://www.buildingscience.com/documents/information-sheets/information-sheet-supplemental-humidity-control",
+     "publisher": "Building Science Corporation"
+    }
+   ],
+   "loc": {
+    "x": -23,
+    "y": 22.6,
+    "lvl": 2
+   },
+   "keys": [
+    "hvac"
+   ],
+   "visual": {
+    "type": "marker"
+   }
+  },
+  {
+   "id": "C18",
+   "group": "C",
+   "category": "Water protection",
+   "title": "Pan, drain and vent for the WashTower in the Primary W.I.C.",
+   "existing": "Selections place an LG WKEX200HWA WashTower with an electric dryer in the Primary W.I.C., next to clothing storage.",
+   "proposed": "Put a drain pan with a floor drain or leak sensor, a recessed box with valves, a 240 V circuit and a short, straight dryer vent to the outside.",
+   "reasoning": "A laundry inside a closet risks water damage and lint fires. These details must be framed in.",
+   "benefit": "Convenient laundry without risk.",
+   "benefitTags": [
+    "safety",
+    "durability",
+    "convenience"
+   ],
+   "cost": {
+    "low": null,
+    "high": null,
+    "basis": "Not priced: small plumbing and electrical add.",
+    "confidence": "medium",
+    "priced": null
+   },
+   "construction": "Rough-in.",
+   "urgency": "before-rough-in",
+   "review": [
+    "Plumber",
+    "Electrician"
+   ],
+   "refs": [
+    {
+     "title": "Could your home benefit from a water leak detection system?",
+     "url": "https://www.nationwide.com/privateclient/loss-prevention/articles/could-your-home-benefit-from-a-water-leak-detection-system",
+     "publisher": "Nationwide Private Client"
+    }
+   ],
+   "loc": {
+    "x": 47,
+    "y": 18,
+    "lvl": 1
+   },
+   "keys": [
+    "plumb",
+    "elec"
+   ],
+   "visual": {
+    "type": "box",
+    "r": [
+     39.8,
+     14.06,
+     53.97,
+     26.56
+    ],
+    "z0": 0.1,
+    "z1": 11.0,
+    "color": "#4dd",
+    "label": "WashTower location"
+   }
+  }
+ ]
+}
