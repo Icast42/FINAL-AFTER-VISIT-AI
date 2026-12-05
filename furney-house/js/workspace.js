@@ -6,8 +6,8 @@
 //    cost-guide unit-rate ranges (estimate.js SOURCES); allowances are labelled. Quotes are entered by the user.
 //  · Every number carries a reliability tag (Verified / Calculated / Provisional / Unresolved) and a source.
 //  · Nothing here changes the approved drawings or the model. Decisions go to an append-only log in this browser.
-import { qrSVG } from "./qr.js?v=28";
-import { createAdvice } from "./advice.js?v=28";
+import { qrSVG } from "./qr.js?v=29";
+import { createAdvice } from "./advice.js?v=29";
 
 /* ───────── constants ───────── */
 const TABS = [

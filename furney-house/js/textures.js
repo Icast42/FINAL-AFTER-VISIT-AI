@@ -606,9 +606,9 @@ vec3 gLin(vec3 c) { return pow(c, vec3(2.2)); }
 export function groundShader(mat, mode = 0, { stripe = 0.5 } = {}) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uGMode = { value: mode }; sh.uniforms.uStripe = { value: new THREE.Vector2(Math.cos(stripe), Math.sin(stripe)) };
-    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vGW;")
-      .replace("#include <project_vertex>", "#include <project_vertex>\n{ vec4 gw = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n gw = instanceMatrix * gw;\n#endif\n vGW = (modelMatrix * gw).xyz; }");
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vGW;\nuniform int uGMode;\nuniform vec2 uStripe;\n${GROUND_NOISE}`)
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vGW;\nvarying float vGNy;")
+      .replace("#include <project_vertex>", "#include <project_vertex>\n{ vec4 gw = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n gw = instanceMatrix * gw;\n#endif\n vGW = (modelMatrix * gw).xyz; vGNy = normalize(mat3(modelMatrix) * objectNormal).y; }");
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vGW;\nvarying float vGNy;\nuniform int uGMode;\nuniform vec2 uStripe;\n${GROUND_NOISE}`)
       .replace("#include <map_fragment>", `
 #ifdef USE_MAP
 { vec2 p = vGW.xz; float dist = length(vGW - cameraPosition);
@@ -626,6 +626,17 @@ export function groundShader(mat, mode = 0, { stripe = 0.5 } = {}) {
     col = mix(col, lush, smoothstep(0.55, 0.80, gFbm(p / 31.0 + 41.0)) * 0.55);
     col = mix(col, gLin(vec3(0.58, 0.54, 0.45)), smoothstep(0.80, 0.92, gFbm(p / 11.0 + 31.0)) * 0.45 * (1.0 - fade)); // caliche / bare spots
     col *= 0.88 + 0.24 * mix(n4, 0.5, fade);
+    // bluff faces (steeper than ~25°, away from the graded site): Glen Rose limestone ledges, banded by height, in patches
+    float rock = smoothstep(0.93, 0.74, vGNy) * smoothstep(150.0, 260.0, length(p)) * (0.5 + 0.5 * smoothstep(0.3, 0.7, gFbm(p / 23.0 + 9.0))); // only off the built area
+    vec3 lime = gLin(vec3(0.60, 0.56, 0.48)) * (0.78 + 0.22 * gNoise(vec2(p.x * 0.02 + p.y * 0.02, vGW.y * 0.45)) + 0.12 * n3);
+    // wooded slopes (the bluff below the plateau): juniper / oak litter and shade instead of open pasture
+    float slopeW = smoothstep(0.985, 0.9, vGNy) * smoothstep(150.0, 260.0, length(p));
+    col = mix(col, gLin(vec3(0.30, 0.29, 0.20)) * (0.8 + 0.4 * n2), slopeW * 0.75);
+    col = mix(col, lime, rock);
+    // the wooded hills beyond ~1,200 ft from the house (county land cover: ~88 % juniper / live-oak forest): canopy tone
+    // under the distant tree masses, so the far land reads as woodland rather than open pasture
+    float wood = smoothstep(1200.0, 3200.0, length(p)) * (1.0 - 0.5 * rock);
+    col = mix(col, gLin(vec3(0.25, 0.30, 0.19)) * (0.82 + 0.36 * n1), wood * 0.85);
   } else if (uGMode == 1) {
     col = mix(gLin(vec3(0.31, 0.41, 0.19)), gLin(vec3(0.37, 0.45, 0.22)), smoothstep(0.3, 0.7, n2)) * (0.94 + 0.12 * n3);
     float s = sin(dot(p, uStripe) * 3.14159 / 4.5); col *= 1.0 + 0.075 * smoothstep(-0.25, 0.25, s) - 0.0375;   // 4'-6" mowing passes

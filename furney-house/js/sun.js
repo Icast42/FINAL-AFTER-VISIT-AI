@@ -15,8 +15,10 @@ const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
  *  So the rear (pool) elevation faces WSW (az ≈ 254°) and the entry faces ENE (≈ 74°). */
 export const NORTH_DEG = 106.07;
 
-/** Solar azimuth (degrees clockwise from true north) and apparent altitude (degrees, refraction-corrected). */
-export function sunPosition(date, lat = 29.703, lon = -98.124) {
+/** Solar azimuth (degrees clockwise from true north) and apparent altitude (degrees, refraction-corrected).
+ *  Default location: the parcel, 29.8042 N, 98.1442 W (plan origin from the lidar registration, data/lidar.json
+ *  registration.planOriginLatLon), replacing the generic New Braunfels point (29.703, −98.124). */
+export function sunPosition(date, lat = 29.8042, lon = -98.1442) {
   const jd = date.getTime() / 86400000 + 2440587.5;
   const T = (jd - 2451545.0) / 36525;
   const L0 = (((280.46646 + T * (36000.76983 + T * 0.0003032)) % 360) + 360) % 360;

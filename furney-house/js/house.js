@@ -5,12 +5,14 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
-import * as TX from "./textures.js?v=28";
-import * as LSX from "./landscape.js?v=28";
-import { finishDeviceProducts } from "./devices.js?v=28";
-import * as XP from "./extprod.js?v=28";
-import * as PR from "./products.js?v=28";
-import { makeQueries, buildCasework, buildFixtures, buildBaseboards, trimOpening, swingLeaf, slideLeaf, chooseSwing, buildDevices, buildCeilingFixtures, buildStair, buildGuards, buildClosets, hvacZone } from "./interior.js?v=28";
+import * as TX from "./textures.js?v=29";
+import * as LSX from "./landscape.js?v=29";
+import { finishDeviceProducts } from "./devices.js?v=29";
+import * as XP from "./extprod.js?v=29";
+import * as PR from "./products.js?v=29";
+import { loadSiteData, makeSite } from "./sitedata.js?v=29";
+export { loadSiteData }; // the app fetches the lidar grids with the model, before buildHouse
+import { makeQueries, buildCasework, buildFixtures, buildBaseboards, trimOpening, swingLeaf, slideLeaf, chooseSwing, buildDevices, buildCeilingFixtures, buildStair, buildGuards, buildClosets, hvacZone } from "./interior.js?v=29";
 
 /* ───────────────────────── helpers ───────────────────────── */
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -1929,12 +1931,26 @@ export function buildHouse(model, opts = {}) {
   const TZ = TER ? (() => { const w = TER.nx, h = TER.ny, A = TER.z, B = new Float32Array(A.length), k = [1, 2, 1];
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { let s = 0, n = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const ii = i + a, jj = j + b; if (ii < 0 || jj < 0 || ii >= w || jj >= h) continue; const q = k[a + 1] * k[b + 1]; s += A[jj * w + ii] * q; n += q; } B[j * w + i] = s / n; }
     return B; })() : null;
-  const natural = (x, y) => {
+  const survey = (x, y) => {
     if (!TER) return -0.7;
     const fx = Math.min(Math.max((x - TER.x0) / TER.step, 0), TER.nx - 1.0001), fy = Math.min(Math.max((y - TER.y0) / TER.step, 0), TER.ny - 1.0001);
     const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, Z = TZ, w = TER.nx;
     return (Z[j * w + i] * (1 - u) + Z[j * w + i + 1] * u) * (1 - v) + (Z[(j + 1) * w + i] * (1 - u) + Z[(j + 1) * w + i + 1] * u) * v;
   };
+  // natural grade: the sheet 2 survey where it is informative (survey of record for the building area), USGS 3DEP lidar
+  // everywhere else (near grid 4 ft, far grid 32 ft to ±8,000 ft), blended across the edge of the survey (sitedata.js)
+  const tSite0 = performance.now();
+  const SITE = model.lidar ? makeSite(model.lidar, TER, TZ) : null;
+  Q.tSite = Math.round(performance.now() - tSite0);
+  // "Site data" note (terrain tap card, legend): what is measured and what is estimated
+  // registration accuracy as lidar.json states it (re-exported with the lot-corner refinement): "about 10-15 (…)" -> "±10–15 m"
+  const REG = SITE ? SITE.meta.registration || {} : {}, HU = String(REG.horizUncertainty_m ?? "").replace(/\(.*$/, "").replace(/^\s*about\s*/i, "").replace("-", "–").trim(), REGTXT = HU ? `±${HU} m` : "uncertain";
+  Q.siteData = SITE ? {
+    measured: ["Bluff, river and surroundings: USGS 3DEP 1 m lidar, 2018 (bare earth)", "Lot: sheet 2 survey contours (by others)", "Guadalupe River surface: lidar, hydro-flattened", "True north: survey bearings (106.07°)", `Latitude ${(SITE.meta.registration.planOriginLatLon || [29.8042])[0].toFixed(4)}, longitude ${(SITE.meta.registration.planOriginLatLon || [0, -98.1442])[1].toFixed(4)} (parcel)`],
+    estimated: ["Terrain near the house adjusted to meet the design grading (pads, walls, cut / fill slopes)", `Lidar-to-survey registration ${REGTXT}`, "Riverbed under the water surface", "Every tree: illustrative placement (not surveyed)", "Horizon beyond ±8,000 ft"],
+  } : null;
+  const SITE_NOTE = Q.siteData ? `Site data — measured: ${Q.siteData.measured.join("; ")} — estimated: ${Q.siteData.estimated.join("; ")}` : "";
+  const natural = SITE ? (x, y) => { const w = SITE.wSurvey(x, y); return w >= 1 ? survey(x, y) : w <= 0 ? SITE.lidarZ(x, y) : survey(x, y) * w + SITE.lidarZ(x, y) * (1 - w); } : survey;
   const GBx = model.garage.bbox;
   const houseBox = [-70, -53, 70, 53];
   const driveZ = (x, y) => { // motor court level near the house, following the land (cut) out toward the street
@@ -2038,7 +2054,7 @@ export function buildHouse(model, opts = {}) {
     if (tg.length) { const fld = LSX.slopeField(tg, pads.filter((p) => !p.slope), natural); for (const p of tg) { p.zg = (x, y) => fld.z(x, y); p.z = p.land === "band" ? (x, y) => fld.z(x, y) + 0.5 * fld.lip(x, y) : p.zg; } } }
   // fine ground grid around the house (2 ft): pad levels, cut slopes, natural grade
   const tG0 = performance.now();
-  const FG = { x0: -290, y0: -215, s: 2, nx: 266, ny: 216 }, CUT = 56;
+  const FG = { x0: -290, y0: -215, s: 2, nx: 266, ny: SITE ? 241 : 216 }, CUT = 56; // with the lidar: out to y 265, past the drive's street end (y ≈ 247), so it gets fill / cut slopes to real grade
   const GZ = new Float32Array(FG.nx * FG.ny);
   let PADM = null; // pad level per fine node (NaN off pads): the terrain mesh stays at 2 ft wherever a pad is near
   {
@@ -2169,14 +2185,17 @@ export function buildHouse(model, opts = {}) {
     const vh = (i, j) => { let h = (i * 374761393 + j * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
     const vn = (x, y) => { const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v); return (vh(i, j) * (1 - su) + vh(i + 1, j) * su) * (1 - sv) + (vh(i, j + 1) * (1 - su) + vh(i + 1, j + 1) * su) * sv; };
     const TX1 = TER ? TER.x0 + (TER.nx - 1) * TER.step : 330, TY1 = TER ? TER.y0 + (TER.ny - 1) * TER.step : 230, TX0 = TER ? TER.x0 : -330, TY0 = TER ? TER.y0 : -220;
-    const farZ = (x, y) => {
+    // with the lidar loaded, natural() already carries the real land to ±8,000 ft (ground() falls back to it off the fine
+    // grid); the rolling illustrative land below is only the fallback when the lidar grids are unavailable
+    const farZ = SITE ? ground : (x, y) => {
       const d = Math.hypot(Math.max(TX0 - x, 0, x - TX1), Math.max(TY0 - y, 0, y - TY1)), g = ground(x, y); if (d <= 0) return g;
       const sm = (a, b, t) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
       const w = sm(0, 700, d), roll = (vn(x / 650, y / 650) - 0.5) * 2 + (vn(x / 260 + 7.3, y / 260 + 3.1) - 0.5) * 0.6;
       return g * (1 - w) - 14 * w + roll * 26 * sm(0, 1400, d) + 70 * sm(1500, 3400, d);
     };
     G.site.userData.farZ = farZ;
-    const QX0 = -4096, LIM = 3100, FX1 = FG.x0 + (FG.nx - 1) * FG.s, FY1 = FG.y0 + (FG.ny - 1) * FG.s, leaves = [];
+    const tT0 = performance.now();
+    const QX0 = SITE ? -8192 : -4096, QS = -2 * QX0, LIM = SITE ? 6000 : 3100, MAXC = SITE ? 512 : 128, FX1 = FG.x0 + (FG.nx - 1) * FG.s, FY1 = FG.y0 + (FG.ny - 1) * FG.s, leaves = [];
     const padNear = (x0, y0, sz) => {
       const i0 = Math.max(0, Math.floor((x0 - FG.x0) / FG.s) - 1), i1 = Math.min(FG.nx - 1, Math.ceil((x0 + sz - FG.x0) / FG.s) + 1);
       const j0 = Math.max(0, Math.floor((y0 - FG.y0) / FG.s) - 1), j1 = Math.min(FG.ny - 1, Math.ceil((y0 + sz - FG.y0) / FG.s) + 1);
@@ -2194,11 +2213,13 @@ export function buildHouse(model, opts = {}) {
     const visit = (x0, y0, sz) => {
       if (x0 >= LIM || y0 >= LIM || x0 + sz <= -LIM || y0 + sz <= -LIM) return;
       const d = Math.hypot(Math.max(FG.x0 - (x0 + sz), 0, x0 - FX1), Math.max(FG.y0 - (y0 + sz), 0, y0 - FY1));
-      const maxS = d <= 0 ? 16 : Math.min(128, 2 ** Math.floor(Math.log2(Math.max(4, d / 4))));
-      if (sz > 2 && (sz > maxS || (d <= 0 && padNear(x0, y0, sz)) || coarseMiss(x0, y0, sz, 0.08 + d * 0.004))) { const h = sz / 2; visit(x0, y0, h); visit(x0 + h, y0, h); visit(x0, y0 + h, h); visit(x0 + h, y0 + h, h); }
+      const maxS = d <= 0 ? 16 : Math.min(MAXC, 2 ** Math.floor(Math.log2(Math.max(4, d / 4))));
+      if (sz > 2 && (sz > maxS || (d <= 0 && padNear(x0, y0, sz)) || coarseMiss(x0, y0, sz, TOL(d)))) { const h = sz / 2; visit(x0, y0, h); visit(x0 + h, y0, h); visit(x0, y0 + h, h); visit(x0 + h, y0 + h, h); }
       else leaves.push([x0, y0, sz]);
     };
-    visit(QX0, QX0, 8192);
+    // tolerance grows with distance (≈0.2° of view): sharp at the house, the bluff and river banks still read at 300–1,500 ft
+    const TOL = SITE ? (d) => (d <= 0 ? 0.15 : 0.3 + d * 0.005) : (d) => 0.08 + d * 0.004;
+    visit(QX0, QX0, QS);
     // vertices shared by key; a cell with a finer neighbour is fanned from its centre through every vertex on its edges,
     // so neighbouring cells share their edges exactly (no T-junction cracks)
     const KEY = (x, y) => (x + 8192) * 32768 + (y + 8192), vid = new Map(), P3 = [], UV = [], idx = [];
@@ -2213,8 +2234,19 @@ export function buildHouse(model, opts = {}) {
       for (let i = 0; i < r.length; i++) idx.push(c0, r[i], r[(i + 1) % r.length]);
     }
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P3, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(UV, 2)); g.setIndex(idx); g.computeVertexNormals();
-    const m = new THREE.Mesh(g, M.grass); m.receiveShadow = true; m.name = "terrain"; G.site.add(pick(m, "Lot 232R · grade on the lot from the sheet 2 survey contours (survey by others); land beyond the survey is illustrative, not elevation data"));
+    const m = new THREE.Mesh(g, M.grass); m.receiveShadow = true; m.name = "terrain";
+    G.site.add(pick(m, SITE ? `Terrain · terrain near the house adjusted to meet the design grading; bluff, river and surroundings from USGS lidar · lot grade from the sheet 2 survey contours (survey by others); surroundings USGS 3DEP 1 m lidar, 2018 (bare earth), registered to the survey ${REGTXT} (RMS misfit ${REG.rms_ft ?? (SITE.misfit ? SITE.misfit.rms.toFixed(1) : "?")} ft) · ${SITE_NOTE}`
+      : "Lot 232R · grade on the lot from the sheet 2 survey contours (survey by others); land beyond the survey is illustrative, not elevation data"));
     G.site.userData.terrain = m;
+    Q.tTerrain = Math.round(performance.now() - tT0); Q.terrainCells = leaves.length;
+    if (SITE) { // the Guadalupe: water surface at the lidar's hydro-flattened level, smoothed along the channel
+      const rg = SITE.riverGeometry(LIM), rm = new THREE.MeshPhysicalMaterial({ color: 0x2c5a3f, roughness: 0.07, metalness: 0, transparent: true, opacity: 0.9, depthWrite: false, clearcoat: 0.35, clearcoatRoughness: 0.08, specularIntensity: 0.55, envMapIntensity: 0.6 });
+      rm.userData.envK = 0.6; // clear green over limestone: the pool's tinted-body style, darker and greener; sky glints, no tiled ripple map at river scale
+      const rv = new THREE.Mesh(rg, rm); rv.name = "river"; rv.renderOrder = 3; rv.receiveShadow = true;
+      G.site.add(pick(rv, "Guadalupe River · surface from USGS 3DEP lidar (2018), hydro-flattened"));
+      G.site.userData.river = rv;
+    }
+    G.site.userData.site = SITE;
     // driveway, island, pool deck
     const flat = (polys, mat, z, label, grp = G.landscape, q = null) => {
       const b = new Buf();
@@ -2250,7 +2282,7 @@ export function buildHouse(model, opts = {}) {
     const SM = LSX.siteMaterials();
     const lctx = { P, V3, Buf, boxFaces, addMesh, pick, G, M, Q, SM, model, ground, natural, inPoly, polyArea, ringsIn, surfZ: (x, y) => { for (const pd of landPads) if (ringsIn(pd.rings, x, y)) return pd.z(x, y) + 0.05; return ground(x, y); },
       landAt: (x, y) => landPads.find((pd) => ringsIn(pd.rings, x, y)) || null,
-      landPads, farZ: G.site.userData.farZ,
+      landPads, farZ: G.site.userData.farZ, site: SITE,
       blockRects: [[-77.2, -51.7, -69.3, -36.8], [-69.3, -51.7, -67.9, -50.9], [-69.3, -37.6, -67.9, -36.8]] }; // pool-equipment pad + its 5' screen walls (site equipment below)
     G.landscape.userData.q = { landAt: lctx.landAt, surfZ: lctx.surfZ, ground, natural, landPads }; // site queries (QC tools)
     if (LS) {

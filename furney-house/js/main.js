@@ -7,10 +7,10 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { buildHouse, inPoly } from "./house.js?v=28";
-import { priceIt, money, fmt, SOURCES, cashFlow, SCHEDULE } from "./estimate.js?v=28";
-import * as TX from "./textures.js?v=28";
-import { specAt, specTags, specRows, specOfFixture } from "./specs.js?v=28";
+import { buildHouse, inPoly, loadSiteData } from "./house.js?v=29";
+import { priceIt, money, fmt, SOURCES, cashFlow, SCHEDULE } from "./estimate.js?v=29";
+import * as TX from "./textures.js?v=29";
+import { specAt, specTags, specRows, specOfFixture } from "./specs.js?v=29";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -72,7 +72,7 @@ const roomEnv = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
 scene.environment = roomEnv;
 // physically based sky (Preetham): drawn as the backdrop and baked into the image-based lighting, so glass,
 // metal and every surface pick up the same sky the sun is in; re-baked when the sun moves (sun study)
-const sky = new Sky(); sky.scale.setScalar(4500);
+const sky = new Sky(); sky.scale.setScalar(4500); sky.renderOrder = -1; sky.material.depthTest = false; // always behind the land (the lidar terrain runs past the sky box)
 Object.assign(sky.material.uniforms.turbidity, { value: 5.5 }); sky.material.uniforms.rayleigh.value = 1.4;
 sky.material.uniforms.mieCoefficient.value = 0.004; sky.material.uniforms.mieDirectionalG.value = 0.82;
 const skyScene = new THREE.Scene(); const skyBake = new Sky(); skyBake.scale.setScalar(4500); skyScene.add(skyBake);
@@ -102,21 +102,21 @@ function skyFor(alt) {
   sky.visible = phys; scene.background = phys ? null : alt <= -5 ? nightTex : skyTex;
   const wx = xp ? xp.weather.kind : "clear";
   scene.fog.color.set(alt <= -5 ? 0x0b1020 : wx !== "clear" ? 0x9aa0a8 : alt < 6 ? 0x8d8a92 : 0xcfd9e3);
-  scene.fog.near = wx === "rain" ? 160 : wx === "overcast" ? 420 : 900; scene.fog.far = wx === "rain" ? 900 : wx === "overcast" ? 1800 : 2600;
+  scene.fog.near = wx === "rain" ? 160 : wx === "overcast" ? 420 : 1800; scene.fog.far = wx === "rain" ? 900 : wx === "overcast" ? 1800 : 11000; // clear: the lidar valley and far ridges stay legible
   if (wx !== "clear" && alt > -5) { sky.visible = false; scene.background = overcastTex; }
   if (H && H.M.glass) { H.M.glass.emissive.set(0xffc27a); H.M.glass.emissiveIntensity = alt < 2 && xp && xp.lights.on ? 0.22 : 0; }
   needsRender = true;
 }
 const DARK = new THREE.Color(0x070a12);
 scene.background = skyTex;
-scene.fog = new THREE.Fog(0xcfd9e3, 900, 2600);
+scene.fog = new THREE.Fog(0xcfd9e3, 1800, 11000);
 
-const camera = new THREE.PerspectiveCamera(34, 1, 0.5, 3000);
+const camera = new THREE.PerspectiveCamera(34, 1, 0.5, 7000); // far plane past the lidar terrain (±6,000 ft)
 camera.position.set(...VIEWS[0].pos);
 const controls = new OrbitControls(camera, canvas);
 controls.target.set(...VIEWS[0].tgt);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
-controls.maxPolarAngle = Math.PI * 0.495; controls.minDistance = 4; controls.maxDistance = 700;
+controls.maxPolarAngle = Math.PI * 0.495; controls.minDistance = 4; controls.maxDistance = 1400; // room to pull back over the bluff and the Guadalupe
 controls.screenSpacePanning = true;
 
 const hemi = new THREE.HemisphereLight(0xe8eefc, 0x8a6f52, 0.75); scene.add(hemi);
@@ -317,6 +317,11 @@ function renderLegend() {
     const pct = Math.round((Q.stoneSF / (Q.stoneSF + Q.sidingSF)) * 100); lg("#8f9ab3", "Stone share (plan says ~78%)", `${pct}%`);
     lg("#3a3c40", "Concrete tile roof", `${Math.round(Q.tileSF / 100)} sq`); lg("#2b2d31", "Standing-seam metal", `${Math.round(Q.metalSF / 100)} sq`);
     lg("#15171a", "Windows · storefront", `${Q.windowUnits} units · ${Q.storefronts}`);
+  }
+  if (S.chips.site && Q.siteData) { // what the land and river are made from
+    grp("Site data");
+    rows.push(`<div class="muted small"><b>Measured</b> · ${Q.siteData.measured.map(esc).join(" · ")}</div>`);
+    rows.push(`<div class="muted small"><b>Estimated</b> · ${Q.siteData.estimated.map(esc).join(" · ")}</div>`);
   }
   $("#legend").innerHTML = rows.join("") || `<div class="muted small">Turn on a system to see its counts.</div>`;
 }
@@ -533,7 +538,7 @@ function groupOf(o) { let g = o; while (g.parent && g.parent !== H.root) g = g.p
 let xp = null;
 function syncLightsBtn() { if (xp) { $("#lightsBtn").setAttribute("aria-pressed", String(xp.lights.on)); skyFor(skyAlt); } }
 async function loadExperience() {
-  const mod = await import("./experience.js?v=28");
+  const mod = await import("./experience.js?v=29");
   xp = mod.createExperience({
     scene, camera, controls, renderer, H, sun, hemi, mobile, toast, setQuality,
     requestRender: () => { needsRender = true; },
@@ -558,7 +563,7 @@ async function loadExperience() {
   let studio = null;
   $("#matBtn").disabled = false;
   $("#matBtn").addEventListener("click", async () => {
-    if (!studio) { const m = await import("./materials.js?v=28"); studio = m.createMaterialStudio({ H, esc, toast, requestRender: () => { needsRender = true; }, onCompare: () => setCompare(!cmp.on) }); window.__twin.studio = studio; }
+    if (!studio) { const m = await import("./materials.js?v=29"); studio = m.createMaterialStudio({ H, esc, toast, requestRender: () => { needsRender = true; }, onCompare: () => setCompare(!cmp.on) }); window.__twin.studio = studio; }
     studio.open();
   });
   $("#lightsBtn").addEventListener("click", () => { xp.setLights(!xp.lights.on); skyFor(skyAlt); syncLightsBtn(); });
@@ -942,7 +947,7 @@ function toast(msg) {
 let measure = null, sunCtl = null;
 async function loadTools() {
   try {
-    const mod = await import("./measure.js?v=28");
+    const mod = await import("./measure.js?v=29");
     const shown = (o) => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
     measure = mod.createMeasure({
       camera, domElement: canvas, overlay: $("#measureLayer"),
@@ -960,7 +965,7 @@ async function loadTools() {
     });
   } catch (e) { console.warn("measure tool unavailable", e.message); }
   try {
-    const mod = await import("./sun.js?v=28");
+    const mod = await import("./sun.js?v=29");
     sunCtl = mod.createSun({ light: sun, hemi, center: [-25, 0, 0], radius: 320, requestRender: () => { needsRender = true; } });
     $("#sunTools").hidden = false;
     const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -1422,7 +1427,7 @@ let ws = null;
 async function openWorkspace(tabId) {
   if (!H) return;
   if (!ws) {
-    const [mod, intelMod] = await Promise.all([import("./workspace.js?v=28"), import("./intel.js?v=28")]);
+    const [mod, intelMod] = await Promise.all([import("./workspace.js?v=29"), import("./intel.js?v=29")]);
     ws = mod.createWorkspace({
       H, priceIt, money, SOURCES, SCHEDULE, cashFlow, intel: intelMod,
       scene, requestRender: () => { needsRender = true; }, clearHighlight: () => { clearHighlight(true); badge(); },
@@ -1450,6 +1455,7 @@ async function boot() {
   const res = await fetch("data/model.json", { cache: "no-cache" });
   if (!res.ok) throw new Error(`model.json ${res.status}`);
   const model = await res.json();
+  await loadSiteData(model); // USGS 3DEP lidar grids for the land beyond the lot (data/lidar*)
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
   const t0 = performance.now();
   const built = buildHouse(model);

@@ -873,36 +873,61 @@ export function buildFeatures(ctx) {
     im.castShadow = true; im.receiveShadow = true; G.landscape.add(ctx.pick(im, `Limestone pancake boulder accents · ${F.boulders.length} (L5.x, L6.0)`)); }
 }
 
-/* ───────────── surroundings: existing native trees and the valley beyond (sheet 2 "existing trees") ───────────── */
-// Hill Country savanna around the built area: live-oak motts with Ashe juniper, scattered singles, kept off every
-// landscape surface, the drive, pads and utilities, and out of the view corridor from the pool terrace to the river.
-// Beyond the lot, tree masses (lower detail) line the fields and the Guadalupe's banks, so the horizon reads as
-// wooded hills rather than the edge of a plane. Existing, so they sit with the site (shown at every stage).
+/* ───────────── surroundings: native trees on the lot, the Hill Country and the Guadalupe's banks beyond ───────────── */
+// Every tree here is illustrative placement (not surveyed); the land they stand on is measured (sheet 2 survey on the lot,
+// USGS 3DEP lidar beyond, ctx.site). Hill Country savanna around the built area: live-oak motts with Ashe juniper, kept off
+// every landscape surface, the drive, pads and utilities. Beyond the lot: juniper / live-oak masses (county land cover:
+// ~88 % evergreen forest, ~10 % deciduous), denser on slopes, off the water and the roads, with the bluff's cliff faces
+// partly open; bald cypress, pecan and sycamore along the river just above the lidar's water surface. The view corridor
+// from the pool terrace to the river is kept open. Existing, so they sit with the site (shown at every stage).
+const vhash = (i, j) => { let h = (i * 374761393 + j * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const vnoise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v); return (vhash(i, j) * (1 - su) + vhash(i + 1, j) * su) * (1 - sv) + (vhash(i, j + 1) * (1 - su) + vhash(i + 1, j + 1) * su) * sv; };
+const smst = (a, b, t) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
 export function buildSurroundings(ctx, leafTex) {
-  const { G, Q, model } = ctx, rnd = rng(7319), Z = ctx.farZ || ctx.ground, F = (model.landscape || {}).features || {};
+  const { G, Q, model } = ctx, rnd = rng(7319), Z = ctx.farZ || ctx.ground, F = (model.landscape || {}).features || {}, S = ctx.site || null;
   const boxes = (ctx.landPads || []).map((pd) => { const xs = pd.rings[0].map((p) => p[0]), ys = pd.rings[0].map((p) => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), pd]; });
   const GB = model.garage.bbox, keep = [[-170, 88, 12], [-200, 103, 16], [-12, 62, 30]]; // well, cistern, septic field
   for (const p of F.garage2 || []) keep.push([p[0], p[1], 18]);
   if (F.culvert) for (let t = 0; t <= 1; t += 0.2) keep.push([F.culvert.inlet[0] + (F.culvert.outlet[0] - F.culvert.inlet[0]) * t, F.culvert.inlet[1] + (F.culvert.outlet[1] - F.culvert.inlet[1]) * t, 10]);
   for (const o of F.outlets || []) keep.push([o[0], o[1], 12]);
+  // view corridor from the pool terrace to the river: with the lidar, aimed from the water mask at the nearest reach (its
+  // spread of bearings plus 6° each side and 40 ft), out past the near bank; without it, straight back as before
+  const WV = S && S.waterView(15, -60), VA = WV ? WV.bearing : 0, VX = Math.sin(VA), VY = -Math.cos(VA), VT = Math.tan(Math.min(0.6, (WV ? WV.half : 0.4) + 0.1)), VL = WV ? WV.dist + 110 : 0;
+  if (WV) Q.riverView = { distFt: Math.round(WV.dist), bearingDeg: Math.round((VA * 180) / Math.PI), halfDeg: Math.round((Math.atan(VT) * 180) / Math.PI) };
+  const inView = WV ? (x, y) => { const dx = x - 15, dy = y + 60, t = dx * VX + dy * VY; if (t < 10 || t > VL) return false; return Math.abs(dx * VY - dy * VX) < 40 + t * VT; }
+    : (x, y) => y < -70 && Math.abs(x - 15) < (-70 - y) * 0.55 + 40 && y > -760;
+  // measured-site tests: dry ground (crown clear of the lidar water), off the roads and the cul-de-sac
+  const dry = (x, y, r) => !S || (S.water(x, y) < 0.02 && S.water(x + r * 0.7, y) < 0.02 && S.water(x - r * 0.7, y) < 0.02 && S.water(x, y + r * 0.7) < 0.02 && S.water(x, y - r * 0.7) < 0.02);
+  const offRoad = (x, y, r) => !S || S.roadD(x, y) > r * 0.8 + 12;
   const placed = [];
   const free = (x, y, r) => {
     const m = r + 10;
     if (x > -95 - m && x < 80 + m && y > -75 - m && y < 75 + m) return false; // house, pool terrace, entry court
     if (x > GB[0] - 12 - m && x < GB[2] + 12 + m && y > GB[1] - 12 - m && y < GB[3] + 12 + m) return false;
-    if (y < -70 && Math.abs(x - 15) < (-70 - y) * 0.55 + 40 && y > -760) return false; // view from the pool terrace to the river
+    if (inView(x, y)) return false; // view from the pool terrace to the river
     for (const [kx, ky, kr] of keep) if (Math.hypot(x - kx, y - ky) < kr + r) return false;
     for (const [x0, y0, x1, y1, pd] of boxes) {
       if (x < x0 - m || x > x1 + m || y < y0 - m || y > y1 + m) continue;
       for (let a = 0; a < 8; a++) { const px = x + Math.cos(a * 0.785) * m, py = y + Math.sin(a * 0.785) * m; if (ctx.ringsIn(pd.rings, px, py)) return false; }
       if (ctx.ringsIn(pd.rings, x, y)) return false;
     }
+    if (!offRoad(x, y, r) || !dry(x, y, r)) return false;
     for (const [px, py, pr] of placed) if (Math.hypot(x - px, y - py) < (pr + r) * 0.62) return false;
     return true;
   };
+  // woodland density on the measured land: denser on slopes (draws, the bluff's wooded flanks), the steepest faces partly
+  // open (limestone ledges), open glades in patches
+  const slopeAt = (x, y) => (S ? S.slope(x, y, 20) : 0.1);
+  const density = (x, y) => {
+    const s = slopeAt(x, y); let d = 0.4 + 0.55 * smst(0.06, 0.5, s);
+    if (s > 0.85) d *= 0.3 + 0.7 * smst(0.45, 0.7, vnoise(x / 140 + 3.7, y / 140 + 9.1)); // cliff faces partly open
+    return d * (0.35 + 0.65 * smst(0.3, 0.62, vnoise(x / 420 + 1.3, y / 420 + 5.9))); // glades
+  };
+  // crowns sit on the low side of their footprint, so none hangs off a slope
+  const baseZ = (x, y, r) => Math.min(Z(x, y), Z(x + r * 0.5, y), Z(x - r * 0.5, y), Z(x, y + r * 0.5), Z(x, y - r * 0.5));
   // ---- on the lot: live-oak motts with juniper, and singles ----
   const oaks = [], juns = [];
-  const tryPut = (list, x, y, r) => { if (!free(x, y, r)) return false; placed.push([x, y, r]); list.push([x, y, r]); return true; };
+  const tryPut = (list, x, y, r) => { if (!free(x, y, r)) return false; if (S && rnd() > density(x, y) * 1.6) return false; placed.push([x, y, r]); list.push([x, y, r]); return true; };
   for (let c = 0, n = 0; c < 400 && n < 46; c++) {
     const a = rnd() * Math.PI * 2, d = 120 + Math.pow(rnd(), 0.8) * 520, cx = Math.cos(a) * d, cy = Math.sin(a) * d;
     if (!free(cx, cy, 8)) continue; n++;
@@ -919,33 +944,74 @@ export function buildSurroundings(ctx, leafTex) {
     const Hn = trunk ? 0.5 * trunk + sq : 0, tr = trunk ? new THREE.InstancedMesh(skeletonGeo(5150, "oak", Hn, sq), barkM, list.length) : null;
     const im = new THREE.InstancedMesh(geo, mat, list.length);
     list.forEach(([x, y, R], i) => {
-      const z0 = Z(x, y), H = trunk ? Math.max(4, R * 0.5) * trunk + R * sq : R * sq * 0.82, w = 0.85 + rnd() * 0.3;
+      const z0 = S ? baseZ(x, y, R) : Z(x, y), H = trunk ? Math.max(4, R * 0.5) * trunk + R * sq : R * sq * 0.82, w = 0.85 + rnd() * 0.3;
       q4.setFromEuler(e4.set(0, rnd() * 6.3, 0)); m4.compose(v4.set(x, z0 + H, y), q4, s4.set(R * w, R * (0.9 + rnd() * 0.2), R / w)); im.setMatrixAt(i, m4);
       im.setColorAt(i, col.setRGB(0.86 + rnd() * 0.2, 0.86 + rnd() * 0.2, 0.84 + rnd() * 0.16));
       if (tr) { m4.compose(v4.set(x, z0, y), q4, s4.set(R * w, H / Hn, R / w)); tr.setMatrixAt(i, m4); }
     });
     im.castShadow = true; im.receiveShadow = true; im.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafTex, alphaTest: 0.45 });
-    G.site.add(ctx.pick(im, label)); if (tr) { tr.castShadow = true; G.site.add(ctx.pick(tr, "Live oak trunks · illustrative placement")); }
+    G.site.add(ctx.pick(im, label)); if (tr) { tr.castShadow = true; G.site.add(ctx.pick(tr, "Live oak trunks · illustrative placement (not surveyed)")); }
   };
   // live oak: broad, low, spreading crown of several lobes; Ashe juniper: dense, foliage to the ground, irregular cone
-  // (the full crowns are still generated so the seeded layout below is unchanged; 110 ft+ away, fewer larger cards read the same)
-  cardSet(oaks, geoOf(thinCards(cardCanopy(rnd, 760, 0.5, C(0x4a5a32), C(0x3a4829), 0.35, 7), 0.42, 1.5)), null, 0.5, 0.32, `Live oaks · ${oaks.length}, illustrative placement (not the surveyed trees)`);
+  // (110 ft+ away, fewer larger cards read the same)
+  cardSet(oaks, geoOf(thinCards(cardCanopy(rnd, 760, 0.5, C(0x4a5a32), C(0x3a4829), 0.35, 7), 0.42, 1.5)), null, 0.5, 0.32, `Live oaks · ${oaks.length}, illustrative placement (not surveyed)`);
   cardSet(juns, geoOf(thinCards(cardCanopy(rnd, 420, 1.35, C(0x3c4a34), C(0x56603f), 0.3, 4), 0.42, 1.5)), null, 1.35, 0, `Ashe juniper · ${juns.length}, illustrative placement (not surveyed)`);
-  // ---- beyond the lot: tree masses (low-poly crowns), denser along the river ----
-  const far = [];
-  const cluster = (cx, cy, n, spread, rLo, rHi) => { for (let i = 0; i < n; i++) { const a = rnd() * 6.3, d = Math.sqrt(rnd()) * spread, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d; const D = Math.hypot(x, y); if (D < 640 || D > 2900) continue; if (!free(x, y, 6)) continue; far.push([x, y, rLo + rnd() * (rHi - rLo), rnd()]); } };
-  for (let c = 0; c < 230; c++) { const a = rnd() * Math.PI * 2, d = 700 + Math.pow(rnd(), 0.7) * 2100; cluster(Math.cos(a) * d, Math.sin(a) * d, 6 + Math.floor(rnd() * 16), 40 + rnd() * 110, 9, 22); }
-  for (let x = -2800; x < 2800; x += 34) { const y = -860 + Math.sin(x / 410) * 70 + Math.sin(x / 137) * 22; cluster(x, y, 3, 60, 14, 28); } // riparian pecan / cypress / sycamore along the Guadalupe
+  // ---- beyond the lot: tree masses (low-poly crowns) ----
+  const far = []; // [x, y, R, pick, species]
+  const RMAX = S ? 3000 : 2900;
+  if (S) {
+    // Hill Country juniper / live-oak masses on the lidar terrain, in motts: a seed, then a few neighbours that pass the same tests
+    // rings: the plateau edge close to the house (260–1,300 ft), out to RMAX, then the wooded slopes (the bluff, the draws)
+    let hc = 0;
+    for (const [r0, r1, cap, s0] of [[260, 1300, 800, 0], [1300, RMAX, 2400, 0], [260, 1700, 700, 0.28]]) for (let c = 0, h0 = hc; c < 30000 && hc - h0 < cap; c++) {
+      const a = rnd() * Math.PI * 2, d = Math.sqrt(r0 * r0 + rnd() * (r1 * r1 - r0 * r0)), x = Math.cos(a) * d, y = Math.sin(a) * d;
+      if (s0 && slopeAt(x, y) < s0) continue;
+      if (rnd() > density(x, y)) continue;
+      const n = 1 + Math.floor(rnd() * 4);
+      for (let i = 0; i < n; i++) {
+        const px = x + (rnd() - 0.5) * 50, py = y + (rnd() - 0.5) * 50, R = 9 + rnd() * 13, t = rnd();
+        if (!free(px, py, R * 0.6)) continue;
+        far.push([px, py, R, t, t < 0.3 ? "oak" : "juniper"]); hc++;
+      }
+    }
+    // riverbank: bald cypress at the water's edge, pecan and sycamore on the terrace above it (just above the lidar water)
+    const B = S.banks(rnd, RMAX + 300, 1.5), rip = [];
+    for (let i = B.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [B[i], B[j]] = [B[j], B[i]]; }
+    const near = new Map(), cellK = (x, y) => Math.floor(x / 40) * 100000 + Math.floor(y / 40);
+    for (const [x, y, dw, up] of B) {
+      if (rip.length >= 700) break;
+      if (up < 0.4 || up > 28) continue; // just above the water surface, not up the bluff
+      const sp = dw < 18 ? "cypress" : rnd() < 0.36 ? "sycamore" : "pecan", R = sp === "cypress" ? 10 + rnd() * 6 : sp === "pecan" ? 17 + rnd() * 11 : 15 + rnd() * 10;
+      if (S.water(x, y) > 0.01 || !offRoad(x, y, R) || inView(x, y) || slopeAt(x, y) > 1.1) continue;
+      let ok = true; const k0 = cellK(x, y);
+      for (let b = -1; b <= 1 && ok; b++) for (let a = -1; a <= 1 && ok; a++) for (const [qx, qy, qr] of near.get(k0 + a * 100000 + b) || []) if (Math.hypot(x - qx, y - qy) < (qr + R) * 0.55) { ok = false; break; }
+      if (!ok) continue;
+      if (!near.has(k0)) near.set(k0, []); near.get(k0).push([x, y, R]);
+      rip.push([x, y, R, rnd(), sp]);
+    }
+    far.push(...rip);
+    Q.riverTrees = rip.length; Q.hillTrees = hc;
+  } else {
+    const cluster = (cx, cy, n, spread, rLo, rHi) => { for (let i = 0; i < n; i++) { const a = rnd() * 6.3, d = Math.sqrt(rnd()) * spread, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d; const D = Math.hypot(x, y); if (D < 640 || D > 2900) continue; if (!free(x, y, 6)) continue; const t = rnd(); far.push([x, y, rLo + rnd() * (rHi - rLo), t, t < 0.55 ? "oak" : "juniper"]); } };
+    for (let c = 0; c < 230; c++) { const a = rnd() * Math.PI * 2, d = 700 + Math.pow(rnd(), 0.7) * 2100; cluster(Math.cos(a) * d, Math.sin(a) * d, 6 + Math.floor(rnd() * 16), 40 + rnd() * 110, 9, 22); }
+  }
   if (far.length) {
     // lighter cards than the lot's trees (fewer, larger leaf clusters): the same leaf texture, so they read as foliage, not blobs
-    // distance-graded (mobile budget): the crown keeps 40 % of its cards inside 1,100 ft, 20 % to 1,800 ft and 9 % beyond,
+    // distance-graded (mobile budget): the crown keeps 30 % of its cards inside 1,100 ft, 20 % to 1,800 ft and 9 % beyond,
     // where the fog has already taken most of the contrast; cards grow to keep the same leaf cover
-    const cA = cardCanopy(rnd, 120, 0.72, C(0x4b5c34), C(0x3a4829), 0.35, 5), cB = cardCanopy(rnd, 100, 1.2, C(0x3c4a34), C(0x535e3e), 0.3, 3);
-    const TIER = [[1100, 0.4], [1800, 0.2], [1e9, 0.09]], tierOf = (x, y) => { const D = Math.hypot(x, y); return TIER.findIndex(([d]) => D < d); };
+    const TIER = [[1100, 0.3], [1800, 0.2], [1e9, 0.09]], tierOf = (x, y) => { const D = Math.hypot(x, y); return TIER.findIndex(([d]) => D < d); };
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.95, side: THREE.DoubleSide, map: leafTex, alphaTest: 0.4 });
-    for (const [cv, sq, pick, label] of [[cA, 0.72, (t) => t < 0.55, "Distant live oak / pecan masses · illustrative, not mapped"], [cB, 1.2, (t) => t >= 0.55, "Distant juniper masses · illustrative, not mapped"]]) {
-      const L = far.filter((f) => pick(f[3])); if (!L.length) continue;
-      const items = L.map(([x, y, R]) => { q4.setFromEuler(e4.set(0, rnd() * 6.3, 0)); const m = new THREE.Matrix4().compose(v4.set(x, Z(x, y) + R * sq * 0.85, y), q4, s4.set(R, R, R));
+    const tag = S ? "illustrative placement (not surveyed)" : "illustrative, not mapped";
+    const KINDS = [ // species: crown, height/spread, label
+      ["oak", cardCanopy(rnd, 120, 0.72, C(0x4b5c34), C(0x3a4829), 0.35, 5), 0.72, `Hill Country live oak masses · ${tag}`],
+      ["juniper", cardCanopy(rnd, 100, 1.2, C(0x3c4a34), C(0x535e3e), 0.3, 3), 1.2, `Hill Country Ashe juniper masses · ${tag}`],
+      ["cypress", cardCanopy(rnd, 110, 2.0, C(0x5c6a3a), C(0x77834a), 0.35, 3), 2.0, `Bald cypress along the Guadalupe · ${tag}`],
+      ["pecan", cardCanopy(rnd, 120, 0.95, C(0x4e6236), C(0x647a41), 0.3, 5), 0.95, `Pecan along the Guadalupe · ${tag}`],
+      ["sycamore", cardCanopy(rnd, 120, 1.05, C(0x67793f), C(0x8b9a5c), 0.4, 4), 1.05, `Sycamore along the Guadalupe · ${tag}`],
+    ];
+    for (const [sp, cv, sq, label] of KINDS) {
+      const L = far.filter((f) => f[4] === sp); if (!L.length) continue;
+      const items = L.map(([x, y, R]) => { q4.setFromEuler(e4.set(0, rnd() * 6.3, 0)); const z0 = S ? baseZ(x, y, R) : Z(x, y); const m = new THREE.Matrix4().compose(v4.set(x, z0 + R * sq * 0.85, y), q4, s4.set(R, R, R));
         const k = 0.72 + rnd() * 0.36; return [tierOf(x, y), m, new THREE.Color().setRGB(k * (0.95 + rnd() * 0.1), k, k * (0.9 + rnd() * 0.1))]; });
       TIER.forEach(([, f], ti) => {
         const T = items.filter((it) => it[0] === ti); if (!T.length) return;
