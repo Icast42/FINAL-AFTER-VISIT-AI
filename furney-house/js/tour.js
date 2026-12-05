@@ -3,7 +3,7 @@
 // come from the rooms, windows and fixtures in the model. Walking legs ride the nav auto-walk (same collision as a person
 // walking); aerial legs are smooth camera flights. Nothing here changes the model.
 import * as THREE from "three";
-import { specOfFixture } from "./specs.js?v=31";
+import { specOfFixture } from "./specs.js?v=32";
 
 const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
 const wrap = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };

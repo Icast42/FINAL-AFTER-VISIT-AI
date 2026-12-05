@@ -2,8 +2,8 @@
 // recommendations and saved design versions. Everything here is computed from the same model the 3D view draws.
 // Reliability levels:  Verified = read from the plan set · Calculated = measured on the model ·
 // Provisional = designed by us where the set is silent (code-based) · Unresolved = needs a document we don't have.
-import { inPoly } from "./house.js?v=31";
-import { NORTH_DEG } from "./sun.js?v=31";
+import { inPoly } from "./house.js?v=32";
+import { NORTH_DEG } from "./sun.js?v=32";
 
 export const REL = {
   V: ["Verified", "#2BD98A", "Read directly from the MSA plan set (schedules, symbols, dimensions)."],

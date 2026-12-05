@@ -5,14 +5,14 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
-import * as TX from "./textures.js?v=31";
-import * as LSX from "./landscape.js?v=31";
-import { finishDeviceProducts } from "./devices.js?v=31";
-import * as XP from "./extprod.js?v=31";
-import * as PR from "./products.js?v=31";
-import { loadSiteData, makeSite } from "./sitedata.js?v=31";
+import * as TX from "./textures.js?v=32";
+import * as LSX from "./landscape.js?v=32";
+import { finishDeviceProducts } from "./devices.js?v=32";
+import * as XP from "./extprod.js?v=32";
+import * as PR from "./products.js?v=32";
+import { loadSiteData, makeSite } from "./sitedata.js?v=32";
 export { loadSiteData }; // the app fetches the lidar grids with the model, before buildHouse
-import { makeQueries, buildCasework, buildFixtures, buildBaseboards, trimOpening, swingLeaf, slideLeaf, chooseSwing, buildDevices, buildCeilingFixtures, buildStair, buildGuards, buildClosets, hvacZone } from "./interior.js?v=31";
+import { makeQueries, buildCasework, buildFixtures, buildBaseboards, trimOpening, swingLeaf, slideLeaf, chooseSwing, buildDevices, buildCeilingFixtures, buildStair, buildGuards, buildClosets, hvacZone } from "./interior.js?v=32";
 
 /* ───────────────────────── helpers ───────────────────────── */
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
