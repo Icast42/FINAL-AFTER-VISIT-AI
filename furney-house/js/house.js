@@ -140,6 +140,7 @@ function makeMaterials() {
     epoxy: pbr(TX.flakeFloorSet(), { roughness: 1 }, 0.4), // garage floor WHITE GRANITE (Selections p1): flake coating, satin clear coat (interpretation)
     drive: std({ map: TX.concrete("#d3d0c8", [10, 10], 35, true), roughness: 0.9 }),
     grass: TX.groundShader(std({ map: grassS.map, roughness: 1 }), 0),            // native field (terrain): world-space patchwork, no tiling
+    terrain: TX.groundShader(std({ map: grassS.map, roughness: 1 }), 4),          // lidar terrain: the field near the house, then woodland / limestone / river shelf by land type
     lawn: TX.groundShader(std({ map: grassS.map, roughness: 0.95 }), 1, { stripe: 0.35 }), // mown zoysia lawn with mowing stripes
     water: new THREE.MeshPhysicalMaterial({ map: TX.water(), roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.9, clearcoat: 1 }),
     poolTile: std({ color: 0x2a8fb3, roughness: 0.3 }),
@@ -2234,14 +2235,23 @@ export function buildHouse(model, opts = {}) {
       for (let i = 0; i < r.length; i++) idx.push(c0, r[i], r[(i + 1) % r.length]);
     }
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P3, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(UV, 2)); g.setIndex(idx); g.computeVertexNormals();
-    const m = new THREE.Mesh(g, M.grass); m.receiveShadow = true; m.name = "terrain";
+    if (SITE) { // land type per vertex for the terrain shader: ft from the built area (box of the designed pads), level of the
+      // nearest river water and ft to it (from the water mask; far from water: 1,000 ft under the vertex, so no shelf)
+      let bx0 = 1e9, by0 = 1e9, bx1 = -1e9, by1 = -1e9;
+      for (let j = 0; j < FG.ny; j++) for (let i = 0; i < FG.nx; i++) if (!isNaN(PADM[j * FG.nx + i])) { const x = FG.x0 + i * FG.s, y = FG.y0 + j * FG.s; bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); by0 = Math.min(by0, y); by1 = Math.max(by1, y); }
+      const AL = new Float32Array(P3.length);
+      for (let v = 0; v < P3.length; v += 3) { const x = P3[v], y = P3[v + 2], [dw, lv] = SITE.toWater(x, y);
+        AL[v] = Math.hypot(Math.max(bx0 - x, 0, x - bx1), Math.max(by0 - y, 0, y - by1)); AL[v + 1] = lv === lv ? lv : P3[v + 1] - 1000; AL[v + 2] = Math.min(dw, 5000); }
+      g.setAttribute("aLand", new THREE.Float32BufferAttribute(AL, 3)); Q.builtBox = [bx0, by0, bx1, by1];
+    }
+    const m = new THREE.Mesh(g, SITE ? M.terrain : M.grass); m.receiveShadow = true; m.name = "terrain";
     G.site.add(pick(m, SITE ? `Terrain · terrain near the house adjusted to meet the design grading; bluff, river and surroundings from USGS lidar · lot grade from the sheet 2 survey contours (survey by others); surroundings USGS 3DEP 1 m lidar, 2018 (bare earth), registered to the survey ${REGTXT} (RMS misfit ${REG.rms_ft ?? (SITE.misfit ? SITE.misfit.rms.toFixed(1) : "?")} ft) · ${SITE_NOTE}`
       : "Lot 232R · grade on the lot from the sheet 2 survey contours (survey by others); land beyond the survey is illustrative, not elevation data"));
     G.site.userData.terrain = m;
     Q.tTerrain = Math.round(performance.now() - tT0); Q.terrainCells = leaves.length;
     if (SITE) { // the Guadalupe: water surface at the lidar's hydro-flattened level, smoothed along the channel
-      const rg = SITE.riverGeometry(LIM), rm = new THREE.MeshPhysicalMaterial({ color: 0x2c5a3f, roughness: 0.07, metalness: 0, transparent: true, opacity: 0.9, depthWrite: false, clearcoat: 0.35, clearcoatRoughness: 0.08, specularIntensity: 0.55, envMapIntensity: 0.6 });
-      rm.userData.envK = 0.6; // clear green over limestone: the pool's tinted-body style, darker and greener; sky glints, no tiled ripple map at river scale
+      const rg = SITE.riverGeometry(LIM), rm = new THREE.MeshPhysicalMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.12, metalness: 0, transparent: true, opacity: 0.86, depthWrite: false, clearcoat: 0.12, clearcoatRoughness: 0.15, specularIntensity: 0.35, envMapIntensity: 0.2 });
+      rm.userData.envK = 0.2; rm.userData.river = true; // clear jade green, deep in the channel, lighter over the limestone shelf at the banks (vertex colour); the sky held back
       const rv = new THREE.Mesh(rg, rm); rv.name = "river"; rv.renderOrder = 3; rv.receiveShadow = true;
       G.site.add(pick(rv, "Guadalupe River · surface from USGS 3DEP lidar (2018), hydro-flattened"));
       G.site.userData.river = rv;
@@ -2492,7 +2502,7 @@ export function buildHouse(model, opts = {}) {
     // site/landscape materials made here (clones, site palette) get a measured sky share (a little above the 0.13 main.js gives H.M: the site palette is tuned for it); its
     // scene pass runs before the house is added to the scene, so these would otherwise keep envMapIntensity 1 and wash out
     const own = new Set(Object.values(M));
-    for (const g of [G.site, G.landscape]) g.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m && m.isMeshStandardMaterial && !own.has(m)) { m.envMapIntensity = m.metalness > 0.3 ? 0.5 : m.transparent ? 0.45 : 0.35; m.userData.envK = m.envMapIntensity; } });
+    for (const g of [G.site, G.landscape]) g.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m && m.isMeshStandardMaterial && !own.has(m) && !m.userData.river) { m.envMapIntensity = m.metalness > 0.3 ? 0.5 : m.transparent ? 0.45 : 0.35; m.userData.envK = m.envMapIntensity; } });
   }
 
   mark("site");
