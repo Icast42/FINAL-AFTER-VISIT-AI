@@ -11,6 +11,7 @@ import { buildHouse, inPoly } from "./house.js?v=27";
 import { priceIt, money, fmt, SOURCES, cashFlow, SCHEDULE } from "./estimate.js?v=27";
 import * as TX from "./textures.js?v=27";
 import { specAt, specTags, specRows, specOfFixture } from "./specs.js?v=27";
+import { createNav, footprints } from "./nav.js?v=27";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -417,13 +418,14 @@ canvas.addEventListener("pointerup", (e) => {
   const pref = S.xray >= 40 ? hits.find((h) => [...SYS_GROUPS, "framing"].includes(groupOf(h.object))) : null;
   const hit = pref || hits[0];
   const card = $("#info");
-  if (!hit) { card.hidden = true; return; }
   // walk-through: tapping a door leaf opens or closes it (swing and pocket doors)
-  if (walk.on && H.doors) {
+  if (walk.on && H.doors && hit) {
     let door = null; for (let o = hit.object; o && !door; o = o.parent) door = H.doors.find((d) => d.pivot === o) || null;
     if (!door && hit.distance < 9) door = H.doors.find((d) => d.lvl === walk.lvl && Math.hypot(d.c[0] - hit.point.x, d.c[1] - hit.point.z) < Math.max(1.6, d.w / 2 + 0.3) && hit.point.y - (walk.lvl === 2 ? H.FFL2 : 0) < 8.5 && /door/i.test(hit.object.userData.info || ""));
     if (door) { const open = (door._t || 0) > 0.5; door._pin = open ? 0 : 1; needsRender = true; card.hidden = true; return; }
   }
+  if (walk.on && nav && nav.tapWalk(ray, hit)) { card.hidden = true; return; } // a tap on open floor walks there
+  if (!hit) { card.hidden = true; return; }
   let info = hit.object.userData.info || "";
   if (/frames|Exterior wood door|Interior doors/.test(info)) {
     let best = null; for (const o of H.opInfo) { const d = Math.hypot(o.c[0] - hit.point.x, o.c[1] - hit.point.z, (o.z - hit.point.y) * 0.3); if (!best || d < best[0]) best = [d, o]; }
@@ -458,6 +460,7 @@ canvas.addEventListener("pointerup", (e) => {
 // walk-through: the tap card goes in the clear band between the walk bar (when it is at the top) and the move stick
 function placeWalkCard(card) {
   if (!walk.on) { card.style.top = card.style.maxHeight = ""; return; }
+  if (nav) nav.closeOverlays(); // the rooms menu / big map give way to the card
   const st = canvas.getBoundingClientRect(), hud = $("#walkHud").getBoundingClientRect(), stick = $("#walkStick").getBoundingClientRect();
   const top = hud.height && hud.top < st.top + st.height / 2 ? hud.bottom - st.top + 8 : 12;
   const bottom = stick.height ? stick.top - st.top - 10 : st.height - 12;
@@ -531,6 +534,7 @@ function groupOf(o) { let g = o; while (g.parent && g.parent !== H.root) g = g.p
 
 /* ───────── experience: time of day, lights, drone, render modes ───────── */
 let xp = null;
+let nav = null; // walk navigation (nav.js): grid, A*, tap-to-walk, rooms menu, minimap, unstuck, gamepad
 function syncLightsBtn() { if (xp) { $("#lightsBtn").setAttribute("aria-pressed", String(xp.lights.on)); skyFor(skyAlt); } }
 async function loadExperience() {
   const mod = await import("./experience.js?v=27");
@@ -1129,6 +1133,7 @@ const MOMENTS = [
   { id: "garage", label: "Walk: garage → kitchen", tour: [[-120, 25.7], [-112, 25.5], [-80, 25.4], [-50.5, 25.4], [-40, 24.06], [-36.5, 23.2], [-20, 23], [-8, 23], [-7, 20], [-6.8, 14.6], [-1, 14.6], [3.4, 13.2], [3.4, 9.2]], endYaw: Math.PI / 2, dur: 26 },
 ];
 function setPose([x, y, lvl, yaw, pitch, eye]) {
+  if (nav) nav.noteTeleport(true);
   walk.lvl = lvl; walk.eye = eye || 5.6; walk.tour = null;
   const f = walkFloor(x, y, lvl, lvl === 2 ? H.FFL2 : 0); walk.fz = walk.z = f ? f.z : lvl === 2 ? H.FFL2 : 0;
   camera.position.set(x, 0, y); walk.yaw = yaw; walk.pitch = pitch;
@@ -1179,17 +1184,24 @@ const STEP = 1.4; // the most the walker steps up or down in one stride (a 15" l
 let surfMemo = new Map(), surfRay = null;
 // first walkable surface below a point (patios, pool deck, terrace steps, lawn, balcony), 0.5' cells, memoised; pool and
 // spa water read as no floor; trees and shrubs are looked through
+let surfHook = null; // nav.js swaps in a pre-rendered heightmap while it builds its grid (one render instead of ~200k raycasts)
 function surfaceAt(x, y, z0) {
+  if (surfHook) { const v = surfHook(x, y, z0); if (v !== undefined) return v; }
   const key = Math.round(x * 2) + "," + Math.round(y * 2) + "," + Math.round(z0);
   if (surfMemo.has(key)) return surfMemo.get(key);
   if (!surfRay) surfRay = new THREE.Raycaster();
-  surfRay.set(new THREE.Vector3(x, z0, y), new THREE.Vector3(0, -1, 0)); surfRay.far = 40;
   const skip = new Set([H.M.leaf, H.M.trunk].filter(Boolean)), shown = (o) => { for (let q = o; q; q = q.parent) if (!q.visible) return false; return true; };
-  let z = null;
-  for (const h of surfRay.intersectObjects([H.G.site, H.G.landscape, H.G.exterior, H.G.foundation, H.G.interior], true)) {
-    const m = h.object.material; if (skip.has(m) || !shown(h.object) || (m && m.transparent && m.opacity < 0.2)) continue;
-    z = m === H.M.water || /\bwater\b/i.test(h.object.userData.info || "") ? NaN : h.point.y; break;
-  }
+  const cast = (px, py) => {
+    surfRay.set(new THREE.Vector3(px, z0, py), new THREE.Vector3(0, -1, 0)); surfRay.far = 40;
+    for (const h of surfRay.intersectObjects([H.G.site, H.G.landscape, H.G.exterior, H.G.foundation, H.G.interior], true)) {
+      const m = h.object.material; if (skip.has(m) || !shown(h.object) || (m && m.transparent && m.opacity < 0.2)) continue;
+      return m === H.M.water || /\bwater\b/i.test(h.object.userData.info || "") ? NaN : h.point.y;
+    }
+    return null;
+  };
+  let z = cast(x, y);
+  // a ray that slips through the seam between two paving pieces finds the ground far below: look a hair to each side
+  if (z != null && z < z0 - 6) for (const [ox, oy] of [[0.12, 0], [-0.12, 0], [0, 0.12], [0, -0.12]]) { const q = cast(x + ox, y + oy); if (q != null && !Number.isNaN(q) && q > z) z = q; }
   if (surfMemo.size > 20000) surfMemo = new Map();
   surfMemo.set(key, z); return z;
 }
@@ -1238,7 +1250,8 @@ function barriers(lvl) {
     .concat(H.model.openings.filter((o) => o.lvl === lvl && o.u && (o.kind === "window" || o.kind === "storefront")).map((o) => [o.c[0], o.c[1], o.u[0], o.u[1], o.w + 0.2, o.t || 0.5])));
   return barCache.get(lvl);
 }
-const passes = (lvl) => storefrontPasses().filter((o) => o.lvl === lvl && PASS.has(o.kind) && o.u);
+const passCache = new Map(); // the openings are fixed: filter them once per level (wallBlocked runs every walk sub-step)
+const passes = (lvl) => { if (!passCache.has(lvl)) passCache.set(lvl, storefrontPasses().filter((o) => o.lvl === lvl && PASS.has(o.kind) && o.u)); return passCache.get(lvl); };
 function wallBlocked(x, y, lvl) {
   const th = passes(lvl).filter((o) => inThroat(o, x, y));
   for (const r of barriers(lvl)) {
@@ -1268,9 +1281,12 @@ function walkBlocked(x, y) {
   // never stuck: from a bad spot (teleported against a wall, onto an island) any step that crosses no wall and lands on a floor is allowed
   if (!spotOK(cx, cy)) return !f || crossesWall(cx, cy, x, y, f.lvl);
   if (!f || Math.abs(f.z - (walk.fz ?? walk.z)) > STEP) return true;
-  return wallBlocked(x, y, f.lvl);
+  return wallBlocked(x, y, f.lvl) || furnBlocked(x, y, f.lvl);
 }
-function spotOK(x, y, lvl = walk.lvl, cur) { const f = walkFloor(x, y, lvl, cur); return !!f && !wallBlocked(x, y, f.lvl); }
+function spotOK(x, y, lvl = walk.lvl, cur) { const f = walkFloor(x, y, lvl, cur); return !!f && !wallBlocked(x, y, f.lvl) && !furnBlocked(x, y, f.lvl); }
+// kitchen island, cabinets, vanities, tubs, toilets block the walker (footprints from the model, nav.js); door approaches stay clear
+let furnFP = null;
+function furnBlocked(x, y, lvl) { if (!furnFP) furnFP = footprints(H, passes); return furnFP.hit(x, y, lvl); }
 // nearest spot to (x, y) on level lvl the walker can stand on (a room's centre can be open air, a wall, an island)
 function walkPlace(x, y, lvl) {
   const cur = lvl === 2 ? H.FFL2 : 0;
@@ -1287,6 +1303,7 @@ function walkApply() {
   camera.lookAt(camera.position.clone().add(d)); needsRender = true;
 }
 function walkTo(lvl) {
+  if (nav) nav.noteTeleport(false);
   walk.lvl = lvl; walk.eye = 5.6; walk.tour = null;
   let c;
   if (lvl === 2) { c = [-27.3, 0.6]; walk.yaw = Math.PI; walk.pitch = -0.22; } // top of the stair, looking down the run (the landing hall's centre is open air over the stair hall)
@@ -1312,11 +1329,11 @@ function walkStart() {
   camera.fov = 62; camera.near = 0.15; camera.updateProjectionMatrix();
   walk.yaw = 0; walk.pitch = -0.04; // face up the sheet, from the foyer toward the great room
   document.body.classList.add("walking"); $("#walkHud").hidden = false; requestAnimationFrame(() => document.documentElement.style.setProperty("--walkhud", $("#walkHud").offsetHeight + "px")); $("#walkBtn").setAttribute("aria-pressed", "true"); // the stick sits above the walk bar on phones
-  walkTo(1); toast(mobile ? "Walk mode · drag to look, use the stick to move, tap a door to open it" : "Walk mode · drag to look, W A S D or the stick to move, click a door to open it");
+  walkTo(1); if (nav) nav.onStart(); toast(mobile ? "Walk mode · drag to look, use the stick to move, tap a door to open it" : "Walk mode · drag to look, W A S D or the stick to move, click a door to open it");
 }
 function walkStop() {
   if (!walk.on) return;
-  walk.on = false; walk.keys.clear(); walk.sx = walk.sy = 0; controls.enabled = true;
+  walk.on = false; walk.keys.clear(); walk.sx = walk.sy = 0; controls.enabled = true; if (nav) nav.onStop();
   const v = walk.saved; renderer.toneMappingExposure = v.exp; walk.where = ""; camera.fov = v.fov; camera.near = v.near; camera.updateProjectionMatrix();
   camera.position.copy(v.pos); controls.target.copy(v.tgt); controls.update(); setFloor("all");
   document.body.classList.remove("walking"); $("#walkHud").hidden = true; $("#walkBtn").setAttribute("aria-pressed", "false"); needsRender = true;
@@ -1335,9 +1352,14 @@ function tickWalk(now) {
     if (moving) needsRender = true;
   }
   if (!walk.on) return;
-  const k = walk.keys, f = Math.max(-1, Math.min(1, (k.has("KeyW") || k.has("ArrowUp") ? 1 : 0) - (k.has("KeyS") || k.has("ArrowDown") ? 1 : 0) - walk.sy));
-  const sd = Math.max(-1, Math.min(1, (k.has("KeyD") ? 1 : 0) - (k.has("KeyA") ? 1 : 0) + walk.sx)); // the analog stick adds a proportional push
+  const gp = nav ? nav.input(dt) : null; // gamepad: left stick moves, right stick looks
+  if (gp && (gp.dyaw || gp.dpitch)) { walk.yaw += gp.dyaw; walk.pitch = Math.max(-1.2, Math.min(1.2, walk.pitch + gp.dpitch)); nav.noteLook(); walkApply(); }
+  if (!walk.on) return; // Start on the pad exits
+  const k = walk.keys, f = Math.max(-1, Math.min(1, (k.has("KeyW") || k.has("ArrowUp") ? 1 : 0) - (k.has("KeyS") || k.has("ArrowDown") ? 1 : 0) - walk.sy - (gp ? gp.sy : 0)));
+  const sd = Math.max(-1, Math.min(1, (k.has("KeyD") ? 1 : 0) - (k.has("KeyA") ? 1 : 0) + walk.sx + (gp ? gp.sx : 0))); // the analog stick adds a proportional push
   const turn = (k.has("ArrowRight") ? 1 : 0) - (k.has("ArrowLeft") ? 1 : 0);
+  const manual = !!(f || sd || turn);
+  if (manual && nav) nav.cancel(); // any manual input takes over from an auto-walk at once
   if (walk.tour && (f || sd || turn)) walk.tour = null;
   if ((f || sd) && walk.eye !== 5.6) walk.eye = 5.6;
   if (walk.tour) { tickTour(now); }
@@ -1345,7 +1367,11 @@ function tickWalk(now) {
   // camera stabilization: ease velocity toward the input instead of jumping
   const spd = k.has("ShiftLeft") || k.has("ShiftRight") ? 19.5 : 10.8; // brisk walk (1.5x); Shift jogs
   const fx = Math.sin(walk.yaw), fz = -Math.cos(walk.yaw);
-  const tx = (fx * f - fz * sd) * spd, tz = (fz * f + fx * sd) * spd, a = 1 - Math.exp(-dt * 7);
+  let tx = (fx * f - fz * sd) * spd, tz = (fz * f + fx * sd) * spd; const a = 1 - Math.exp(-dt * 7);
+  const intended = Math.hypot(tx, tz), p0x = camera.position.x, p0z = camera.position.z;
+  const av = nav && !manual && !walk.tour ? nav.autoVel(dt) : null; // auto-walk (tap / Rooms / map): a path, eased in and out
+  if (av) { tx = av.tx; tz = av.tz; if (av.yaw != null) { let d = av.yaw - walk.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; walk.yaw += d * Math.min(1, dt * 4); walkApply(); } }
+  else if (nav && manual) { const m = nav.magnet(tx, tz); if (m) { tx = m[0]; tz = m[1]; } } // pushing into a wall beside a doorway: steer into it
   walk.vx += (tx - walk.vx) * a; walk.vz += (tz - walk.vz) * a;
   const moving = Math.hypot(walk.vx, walk.vz) > 0.05;
   if (moving) {
@@ -1366,7 +1392,7 @@ function tickWalk(now) {
   const px = camera.position.x, py = camera.position.z, fl = walkFloor(px, py, walk.lvl);
   if (fl) { walk.fz = fl.z; if (fl.lvl !== walk.lvl) { walk.lvl = fl.lvl; $$("[data-wl]").forEach((bt) => bt.setAttribute("aria-pressed", String(+bt.dataset.wl === fl.lvl))); } }
   const floorZ = walk.fz ?? (walk.lvl === 2 ? H.FFL2 : 0), onStair = !!(fl && fl.stair);
-  walk.z += (floorZ - walk.z) * (1 - Math.exp(-dt * 10));
+  walk.z += (floorZ - walk.z) * (1 - Math.exp(-dt * (onStair ? 30 : 10))); // the treads are a continuous ramp: follow them closely (no float)
   if (floorMode !== "all") setFloor("all");
   // where am I + automatic exposure (eyes adjust between a bright terrace and an interior room)
   const sp = xp ? xp.spaceAt(px, py, walk.lvl) : null, rm = sp || onStair ? null : H.roomAt(px, py, walk.lvl);
@@ -1381,6 +1407,7 @@ function tickWalk(now) {
   const tExp = indoor ? (night ? 1.15 : 1.22) : night ? 1.3 : 0.92;
   if (Math.abs(renderer.toneMappingExposure - tExp) > 0.004) { renderer.toneMappingExposure += (tExp - renderer.toneMappingExposure) * (1 - Math.exp(-dt * 1.6)); needsRender = true; }
   if (moving || onStair || Math.abs(walk.z - floorZ) > 0.01) walkApply();
+  if (nav) nav.after(dt, { manual, intended, moved: Math.hypot(camera.position.x - p0x, camera.position.z - p0z) });
 }
 // an unnamed plan room (a hall, a shower, a closet) takes the name of the named room it opens off, if one is within 4'
 function nearName(x, y, lvl) {
@@ -1390,9 +1417,9 @@ function nearName(x, y, lvl) {
 {
   let drag = null;
   canvas.addEventListener("pointerdown", (e) => { if (walk.on) { drag = [e.clientX, e.clientY]; canvas.setPointerCapture?.(e.pointerId); } });
-  canvas.addEventListener("pointermove", (e) => { if (!walk.on || !drag) return; walk.yaw += (e.clientX - drag[0]) * 0.0042; walk.pitch = Math.max(-1.2, Math.min(1.2, walk.pitch - (e.clientY - drag[1]) * 0.0042)); drag = [e.clientX, e.clientY]; walkApply(); });
+  canvas.addEventListener("pointermove", (e) => { if (!walk.on || !drag) return; if (nav) nav.noteLook(); walk.yaw += (e.clientX - drag[0]) * 0.0042; walk.pitch = Math.max(-1.2, Math.min(1.2, walk.pitch - (e.clientY - drag[1]) * 0.0042)); drag = [e.clientX, e.clientY]; walkApply(); });
   addEventListener("pointerup", () => { drag = null; });
-  addEventListener("keydown", (e) => { if (!walk.on || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return; if (e.code === "Escape") return walkStop(); walk.keys.add(e.code); if (/Arrow/.test(e.code)) e.preventDefault(); });
+  addEventListener("keydown", (e) => { if (!walk.on || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return; if (e.code === "Escape") return nav && nav.closeOverlays() ? undefined : walkStop(); walk.keys.add(e.code); if (/Arrow/.test(e.code)) e.preventDefault(); });
   addEventListener("keyup", (e) => walk.keys.delete(e.code));
   addEventListener("blur", () => walk.keys.clear());
   addEventListener("resize", () => { if (walk.on) requestAnimationFrame(() => document.documentElement.style.setProperty("--walkhud", $("#walkHud").offsetHeight + "px")); }); // rotating a phone re-wraps the walk bar: keep the stick above it
@@ -1476,6 +1503,9 @@ async function boot() {
   for (const g of ["electrical", "plumbing", "hvac"]) H.G[g].traverse((o) => { if (o.material) for (const m of [].concat(o.material)) m.clippingPlanes = [sysPlane, lowPlane]; });
   H.M.underlay.clippingPlanes = [clipPlane, lowPlane];
   window.__twin = { H, S, scene, camera, controls, renderer, frames: () => frames, buildMs: Math.round(performance.now() - t0), highlight: (k, l) => highlight(new Set(k), l), clearHighlight: () => clearHighlight(true), showRoom: (r) => showRoom(r), lastR: () => lastR, walk, walkStart: () => walkStart(), walkApply: () => walkApply(), walkTo: (l) => walkTo(l), walkStop: () => walkStop(), walkBlocked: (x, y) => walkBlocked(x, y), walkFloor: (x, y, l, c) => walkFloor(x, y, l, c), spotOK: (x, y, l, c) => spotOK(x, y, l, c) };
+  nav = createNav({ H, scene, camera, renderer, canvas, walk, mobile, STEP, walkFloor, wallBlocked, furnBlocked, spotOK, walkBlocked, barriers, passes,
+    setSurfaceHook: (f) => { surfHook = f; }, setPose, walkApply, walkStop, toast, requestRender: () => { needsRender = true; } });
+  Object.assign(window.__twin, { nav, furnBlocked: (x, y, l) => furnBlocked(x, y, l), furnInside: (x, y, l) => { furnBlocked(0, 0, 1); return furnFP.inside(x, y, l); }, wallBlocked: (x, y, l) => wallBlocked(x, y, l), setPose: (p) => setPose(p), playMoment: (id) => playMoment(id), tickWalk: (t) => tickWalk(t) });
   const sf = model.meta.sf;
   $("#stats").innerHTML = [`${sf.living.toLocaleString()} SF living`, `${sf.covered.toLocaleString()} SF under roof`, "5 bed · 6 bath · 2 powder", `${model.meta.windows} windows · ${model.meta.storefronts} storefronts`].map((t, i) => `<span class="pill ${i ? "" : "c"}">${t}</span>`).join("");
   tagMeshes();

@@ -145,10 +145,23 @@
       </div>
     </div>
     <div class="hud tc card walk-hud" id="walkHud" hidden>
-      <span class="small walk-tip">Drag to look · stick, W A S D or arrow keys to move · Shift = faster · Esc exits</span>
-      <span class="row-btns"><button type="button" class="chip sm" data-wl="1" aria-pressed="true">1st floor</button><button type="button" class="chip sm" data-wl="2" aria-pressed="false">2nd floor</button><button type="button" class="chip sm" id="walkLight" aria-pressed="false">Room lights</button><button type="button" class="chip sm" id="walkExit">Exit walk</button></span><span class="small muted" id="walkWhere"></span>
+      <span class="small walk-tip">Click the floor to walk there · drag to look · W A S D or the stick to move · Shift = faster · Esc exits</span>
+      <span class="row-btns"><button type="button" class="chip sm" id="walkRooms" aria-haspopup="dialog" aria-expanded="false" aria-controls="walkRoomsP" aria-label="Rooms: go to a room">Rooms</button><button type="button" class="chip sm" data-wl="1" aria-pressed="true">1st floor</button><button type="button" class="chip sm" data-wl="2" aria-pressed="false">2nd floor</button><button type="button" class="chip sm" id="walkLight" aria-pressed="false">Room lights</button><button type="button" class="chip sm" id="walkUnstuck" aria-label="Unstuck: move to the nearest open floor">Unstuck</button><button type="button" class="chip sm" id="walkExit">Exit walk</button></span><span class="small muted" id="walkWhere"></span>
     </div>
     <div class="walk-stick" id="walkStick" aria-label="Move: drag the stick" role="application"><div class="ws-ring"></div><div class="ws-knob" id="walkKnob"></div></div>
+    <div class="walk-map" id="walkMap" hidden><button type="button" class="wm-btn" id="walkMapBtn" aria-label="Floor plan map: tap to enlarge"><canvas id="walkMapC" aria-hidden="true"></canvas></button></div>
+    <div class="hud card walk-panel" id="walkMapX" role="dialog" aria-label="Floor plan map" hidden>
+      <div class="wp-h"><span class="row-btns" role="group" aria-label="Map level"><button type="button" class="chip sm" data-ml="1" aria-pressed="true">1st floor</button><button type="button" class="chip sm" data-ml="2" aria-pressed="false">2nd floor</button></span><button type="button" class="x" id="walkMapXClose" aria-label="Close map">✕</button></div>
+      <canvas id="walkMapXC" role="img" aria-label="Floor plan: tap a spot to walk there"></canvas>
+      <div class="small muted" id="walkMapXT"></div>
+    </div>
+    <div class="hud card walk-panel" id="walkRoomsP" role="dialog" aria-label="Go to a room" hidden>
+      <div class="wp-h"><b>Go to a room</b><button type="button" class="x" id="walkRoomsX" aria-label="Close rooms">✕</button></div>
+      <input type="search" id="walkRoomQ" class="wr-q" placeholder="Search rooms" aria-label="Search rooms" autocomplete="off" enterkeyhint="go">
+      <div class="small muted wr-note">Tap a name to walk there · Jump goes straight in</div>
+      <div class="wr-list" id="walkRoomList"></div><div class="small muted" id="walkRoomEmpty" hidden>No room matches</div>
+    </div>
+    <div class="walk-hint" id="walkHint" role="status" aria-live="polite" hidden><span class="wh-arrow" id="walkHintArrow" aria-hidden="true">↑</span><span id="walkHintText"></span></div>
     <div class="hud tc card drone-hud" id="droneHud" hidden>
       <span class="row-btns" id="flights"></span>
       <label class="row-l"><span>Altitude</span><output id="altOut">120'</output></label>
