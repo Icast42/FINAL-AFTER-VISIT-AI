@@ -1425,6 +1425,7 @@ async function openWorkspace(tabId) {
     const [mod, intelMod] = await Promise.all([import("./workspace.js?v=27"), import("./intel.js?v=27")]);
     ws = mod.createWorkspace({
       H, priceIt, money, SOURCES, SCHEDULE, cashFlow, intel: intelMod,
+      scene, requestRender: () => { needsRender = true; }, clearHighlight: () => { clearHighlight(true); badge(); },
       lineItems: (Q, meta, opt) => priceIt(Q, meta, opt).L,
       getState: () => ({ opt: { ...S.opt }, tier: S.tier }),
       applyOpt: (o, tier) => {
@@ -1487,7 +1488,7 @@ async function boot() {
   booting = false;
   loadTools().then(loadExperience).catch((e) => console.warn("experience unavailable", e.message));
   $("#intelBtn").disabled = false; $("#walkBtn").disabled = false;
-  if (/[#&]pkg=/.test(location.hash)) openWorkspace(); // QR deep link to an installer package
+  if (/[#&](pkg|adv)=/.test(location.hash)) openWorkspace(); // QR deep link to an installer package or a recommendation
   $("#loading").classList.add("done");
   requestAnimationFrame(loop);
 }
