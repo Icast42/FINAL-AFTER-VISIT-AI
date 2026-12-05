@@ -7,11 +7,12 @@
 //  · Every number carries a reliability tag (Verified / Calculated / Provisional / Unresolved) and a source.
 //  · Nothing here changes the approved drawings or the model. Decisions go to an append-only log in this browser.
 import { qrSVG } from "./qr.js?v=27";
+import { createAdvice } from "./advice.js?v=27";
 
 /* ───────── constants ───────── */
 const TABS = [
   ["overview", "Project Overview"], ["home3d", "Interactive 3D Home"], ["estimate", "Precision Estimation"], ["optimize", "Material Optimization"],
-  ["arch", "Architectural Intelligence"], ["luxury", "Luxury Home Recommendations"], ["elec", "Lighting & Electrical"], ["mep", "Plumbing & Mechanical"],
+  ["arch", "Architectural Intelligence Center"], ["luxury", "Luxury Home Recommendations"], ["elec", "Lighting & Electrical"], ["mep", "Plumbing & Mechanical"],
   ["conflicts", "Construction Conflict Detection"], ["procure", "Regional Pricing & Procurement"], ["budget", "Budget & Financial Tracking"],
   ["schedule", "Construction Schedule"], ["packages", "Installer Packages"], ["revisions", "Design Revisions & Change Orders"], ["docs", "Project Documents & Approvals"],
 ].map(([id, label], i) => ({ id, label, n: i + 1 }));
@@ -665,8 +666,12 @@ export function createWorkspace(ctx) {
   };
 
   /* ── 5–8 · recommendation tabs ── */
-  VIEWS.arch = () => head("Architectural intelligence", "Plan-specific findings and proposals, each tied to a location in the drawings. Accept, reject, modify, discuss or defer; every decision is logged.") +
-    recList((r) => r.tabs.includes("arch"), "arch") + `<h2 class="ws-sub">Room schedule · measured on the model</h2>` + roomTable();
+  VIEWS.arch = () => {
+    const top = head("Architectural Intelligence Center", "House-specific recommendations from an architectural review, value engineering and the homeowner's daily experience. Each one says what the plans show now, what to change, why, what it costs and when it must be decided. Accept, reject or defer, comment, and see it in 3D — the approved drawings and the model never change.");
+    const rest = `<details class="ws-more adv-legacy"><summary>Plan-check recommendations and room schedule (earlier review)</summary>` + recList((r) => r.tabs.includes("arch"), "arch") + `<h2 class="ws-sub">Room schedule · measured on the model</h2>` + roomTable() + `</details>`;
+    const v = advice.view();
+    return v instanceof Promise ? v.then((h) => top + h + rest) : top + v + rest;
+  };
   function roomTable() {
     const OB = openingsByRoom();
     return table([{ k: "room", label: "Room" }, { k: "area", label: "Area SF", num: 1 }, { k: "clg", label: "Ceiling" }, { k: "fl", label: "Floor" }, { k: "glass", label: "Glass SF", num: 1 }, { k: "go", label: "" }],
@@ -1122,6 +1127,11 @@ export function createWorkspace(ctx) {
     try { window.print(); } catch { /* print blocked */ }
     setTimeout(() => { if (!matchMedia("print").matches) done(); }, 1500);
   }
+  const advice = createAdvice({
+    H, el, scroller: main, scene: ctx.scene, requestRender: ctx.requestRender, flyRoom: ctx.flyRoom, highlight: ctx.highlight, clearHighlight: ctx.clearHighlight,
+    st, price, money: ctx.money, record, toast, close: () => close(), roleLabel: () => ROLES[role].label,
+    openArch: (id) => { open("arch"); if (id) advice.focusItem(id); },
+  });
   el.addEventListener("click", (e) => {
     const b = e.target.closest("[data-act],[data-tab],[data-goto],[data-role]");
     if (!b || !el.contains(b)) return;
@@ -1282,6 +1292,8 @@ export function createWorkspace(ctx) {
     const m2 = /[#&]pkg=([^&]+)/.exec(location.hash);
     let scrollPkg = false;
     if (!tabId && m2) { tabId = "packages"; ui.pkgOpen = decodeURIComponent(m2[1]); scrollPkg = true; }
+    const m3 = /[#&]adv=([^&]+)/.exec(location.hash);
+    if (!tabId && m3) { tabId = "arch"; advice.focusItem(decodeURIComponent(m3[1])); }
     if (!isOpen) { lastFocus = document.activeElement; el.hidden = false; isOpen = true; document.documentElement.classList.add("ws-open"); addEventListener("keydown", onDocKey); }
     storageBanner(); renderNav(); delete cache.center;
     show(tabId || tab);
@@ -1290,8 +1302,8 @@ export function createWorkspace(ctx) {
   function close() {
     if (!isOpen) return;
     closeDrawer(); el.hidden = true; isOpen = false; document.documentElement.classList.remove("ws-open"); removeEventListener("keydown", onDocKey);
-    if (/[#&]pkg=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+    if (/[#&](pkg|adv)=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     if (lastFocus && lastFocus.focus) try { lastFocus.focus({ preventScroll: true }); } catch { /* */ }
   }
-  return { open, close, el, get isOpen() { return isOpen; }, _debug: { recCenter, procItems, rollup, coImpact, store, tradePackages, roomPackages, pkgURL } };
+  return { open, close, el, get isOpen() { return isOpen; }, _debug: { recCenter, procItems, rollup, coImpact, store, tradePackages, roomPackages, pkgURL }, advice };
 }
