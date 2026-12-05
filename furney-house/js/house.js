@@ -2213,7 +2213,7 @@ export function buildHouse(model, opts = {}) {
       for (let i = 0; i < r.length; i++) idx.push(c0, r[i], r[(i + 1) % r.length]);
     }
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P3, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(UV, 2)); g.setIndex(idx); g.computeVertexNormals();
-    const m = new THREE.Mesh(g, M.grass); m.receiveShadow = true; m.name = "terrain"; G.site.add(pick(m, "Lot 232R · existing grade from the sheet 2 contours, falling to the Guadalupe River"));
+    const m = new THREE.Mesh(g, M.grass); m.receiveShadow = true; m.name = "terrain"; G.site.add(pick(m, "Lot 232R · grade on the lot from the sheet 2 survey contours (survey by others); land beyond the survey is illustrative, not elevation data"));
     G.site.userData.terrain = m;
     // driveway, island, pool deck
     const flat = (polys, mat, z, label, grp = G.landscape, q = null) => {

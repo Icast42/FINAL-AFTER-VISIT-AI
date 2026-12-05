@@ -925,12 +925,12 @@ export function buildSurroundings(ctx, leafTex) {
       if (tr) { m4.compose(v4.set(x, z0, y), q4, s4.set(R * w, H / Hn, R / w)); tr.setMatrixAt(i, m4); }
     });
     im.castShadow = true; im.receiveShadow = true; im.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafTex, alphaTest: 0.45 });
-    G.site.add(ctx.pick(im, label)); if (tr) { tr.castShadow = true; G.site.add(ctx.pick(tr, "Existing live oak trunks")); }
+    G.site.add(ctx.pick(im, label)); if (tr) { tr.castShadow = true; G.site.add(ctx.pick(tr, "Live oak trunks · illustrative placement")); }
   };
   // live oak: broad, low, spreading crown of several lobes; Ashe juniper: dense, foliage to the ground, irregular cone
   // (the full crowns are still generated so the seeded layout below is unchanged; 110 ft+ away, fewer larger cards read the same)
-  cardSet(oaks, geoOf(thinCards(cardCanopy(rnd, 760, 0.5, C(0x4a5a32), C(0x3a4829), 0.35, 7), 0.42, 1.5)), null, 0.5, 0.32, `Existing live oaks · ${oaks.length}, native`);
-  cardSet(juns, geoOf(thinCards(cardCanopy(rnd, 420, 1.35, C(0x3c4a34), C(0x56603f), 0.3, 4), 0.42, 1.5)), null, 1.35, 0, `Ashe juniper · ${juns.length}, native stand`);
+  cardSet(oaks, geoOf(thinCards(cardCanopy(rnd, 760, 0.5, C(0x4a5a32), C(0x3a4829), 0.35, 7), 0.42, 1.5)), null, 0.5, 0.32, `Live oaks · ${oaks.length}, illustrative placement (not the surveyed trees)`);
+  cardSet(juns, geoOf(thinCards(cardCanopy(rnd, 420, 1.35, C(0x3c4a34), C(0x56603f), 0.3, 4), 0.42, 1.5)), null, 1.35, 0, `Ashe juniper · ${juns.length}, illustrative placement (not surveyed)`);
   // ---- beyond the lot: tree masses (low-poly crowns), denser along the river ----
   const far = [];
   const cluster = (cx, cy, n, spread, rLo, rHi) => { for (let i = 0; i < n; i++) { const a = rnd() * 6.3, d = Math.sqrt(rnd()) * spread, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d; const D = Math.hypot(x, y); if (D < 640 || D > 2900) continue; if (!free(x, y, 6)) continue; far.push([x, y, rLo + rnd() * (rHi - rLo), rnd()]); } };
@@ -943,7 +943,7 @@ export function buildSurroundings(ctx, leafTex) {
     const cA = cardCanopy(rnd, 120, 0.72, C(0x4b5c34), C(0x3a4829), 0.35, 5), cB = cardCanopy(rnd, 100, 1.2, C(0x3c4a34), C(0x535e3e), 0.3, 3);
     const TIER = [[1100, 0.4], [1800, 0.2], [1e9, 0.09]], tierOf = (x, y) => { const D = Math.hypot(x, y); return TIER.findIndex(([d]) => D < d); };
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.95, side: THREE.DoubleSide, map: leafTex, alphaTest: 0.4 });
-    for (const [cv, sq, pick, label] of [[cA, 0.72, (t) => t < 0.55, "Distant live oak / pecan masses"], [cB, 1.2, (t) => t >= 0.55, "Distant juniper masses"]]) {
+    for (const [cv, sq, pick, label] of [[cA, 0.72, (t) => t < 0.55, "Distant live oak / pecan masses · illustrative, not mapped"], [cB, 1.2, (t) => t >= 0.55, "Distant juniper masses · illustrative, not mapped"]]) {
       const L = far.filter((f) => pick(f[3])); if (!L.length) continue;
       const items = L.map(([x, y, R]) => { q4.setFromEuler(e4.set(0, rnd() * 6.3, 0)); const m = new THREE.Matrix4().compose(v4.set(x, Z(x, y) + R * sq * 0.85, y), q4, s4.set(R, R, R));
         const k = 0.72 + rnd() * 0.36; return [tierOf(x, y), m, new THREE.Color().setRGB(k * (0.95 + rnd() * 0.1), k, k * (0.9 + rnd() * 0.1))]; });
