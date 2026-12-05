@@ -170,7 +170,29 @@
     </div>
     <div class="cine-bar top" aria-hidden="true"></div><div class="cine-bar bot" aria-hidden="true"></div>
     <button type="button" class="chip cine-exit" id="cineExit">Exit cinematic</button>
+    <div class="tour-fade" id="tourFade" aria-hidden="true"></div>
+    <div class="hud card tour-pick" id="tourPick" role="dialog" aria-label="Experience the Home" hidden>
+      <div class="wp-h"><b>Experience the Home</b><button type="button" class="x" id="tourPickX" aria-label="Close">✕</button></div>
+      <p class="small muted">A guided walk built from the plans: every room in order, its size and features, the views, and the river from the air.</p>
+      <button type="button" class="tp-mode" data-tmode="full"><b>Full tour</b><span class="small muted" data-tmin="full">every room, both floors, patios and pool</span></button>
+      <button type="button" class="tp-mode" data-tmode="highlight"><b>Highlights</b><span class="small muted" data-tmin="highlight">foyer, great room, kitchen, primary suite, pool, overlook</span></button>
+      <div class="tp-room"><label class="field sm"><span>Room tour</span><select id="tourRoom" aria-label="Room to tour"></select></label><button type="button" class="chip sm" data-tmode="room">Go</button></div>
+      <label class="small tp-voice" id="tourVoiceL"><input type="checkbox" id="tourVoiceP"> Read the captions aloud</label>
+    </div>
+    <div class="hud card tour-bar" id="tourBar" role="toolbar" aria-label="Tour controls" hidden>
+      <div class="tb-row">
+        <span class="row-btns tb-play"><button type="button" class="chip sm" id="tourPrev" aria-label="Previous stop">⏮</button><button type="button" class="chip sm" id="tourPlay" aria-label="Pause tour">❚❚</button><button type="button" class="chip sm" id="tourNext" aria-label="Next stop">⏭</button></span>
+        <span class="tb-seg" role="group" aria-label="Speed"><button type="button" data-tspd="0.5">½×</button><button type="button" data-tspd="1" aria-pressed="true">1×</button><button type="button" data-tspd="2">2×</button></span>
+        <span class="tb-seg" role="group" aria-label="Time of day"><button type="button" data-ttod="day">Day</button><button type="button" data-ttod="sunset">Sunset</button><button type="button" data-ttod="night">Night</button></span>
+        <button type="button" class="chip sm" id="tourVoice" aria-pressed="false" aria-label="Read captions aloud">🔊</button>
+        <button type="button" class="chip sm" id="tourExit">Exit tour</button>
+      </div>
+      <div class="tb-prog"><span class="mono small" id="tourStep"></span><span class="small" id="tourName"></span><button type="button" class="chip sm tb-resume" id="tourResume" hidden>▶ Resume tour</button></div>
+      <div class="tb-bar"><i id="tourProg"></i></div>
+    </div>
+    <div class="tour-cap" id="tourCap" role="status" aria-live="polite" hidden><b id="tourCapT"></b><span id="tourCapS"></span></div>
     <div class="hud br">
+      <button type="button" class="chip tour-btn" id="tourBtn" disabled title="An automated guided tour of every room, built from the plans">Experience the Home</button>
       <button type="button" class="chip" id="walkBtn" aria-pressed="false" disabled title="Walk through at eye level">Walk</button>
       <button type="button" class="chip" id="labelsBtn" aria-pressed="false">Labels</button>
       <button type="button" class="chip" id="spinBtn" aria-pressed="false">Orbit</button>

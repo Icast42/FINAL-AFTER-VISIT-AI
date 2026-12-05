@@ -12,6 +12,7 @@ import { priceIt, money, fmt, SOURCES, cashFlow, SCHEDULE } from "./estimate.js?
 import * as TX from "./textures.js?v=31";
 import { specAt, specTags, specRows, specOfFixture } from "./specs.js?v=31";
 import { createNav, footprints } from "./nav.js?v=31";
+import { createTour } from "./tour.js?v=31";
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -337,6 +338,7 @@ function fitPos(pos, tgt) {
   return pos.map((v, i) => tgt[i] + (v - tgt[i]) * k);
 }
 function flyTo(pos, tgt, ms = 1200) {
+  if (tour && tour.on) tour.exit(true);
   const p0 = camera.position.clone(), t0 = controls.target.clone(), p1 = new THREE.Vector3(...fitPos(pos, tgt)), t1 = new THREE.Vector3(...tgt), start = performance.now();
   tween = (now) => {
     const k = Math.min(1, (now - start) / ms), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
@@ -429,6 +431,7 @@ canvas.addEventListener("pointerup", (e) => {
     if (!door && hit.distance < 9) door = H.doors.find((d) => d.lvl === walk.lvl && Math.hypot(d.c[0] - hit.point.x, d.c[1] - hit.point.z) < Math.max(1.6, d.w / 2 + 0.3) && hit.point.y - (walk.lvl === 2 ? H.FFL2 : 0) < 8.5 && /door/i.test(hit.object.userData.info || ""));
     if (door) { const open = (door._t || 0) > 0.5; door._pin = open ? 0 : 1; needsRender = true; card.hidden = true; return; }
   }
+  if (walk.on && nav && tour && tour.playing) { tour.takeover(); if (nav.tapWalk(ray, hit)) { card.hidden = true; return; } tour.resume(); } // tap-to-walk takes over from the tour; a tap on anything else does not
   if (walk.on && nav && nav.tapWalk(ray, hit)) { card.hidden = true; return; } // a tap on open floor walks there
   if (!hit) { card.hidden = true; return; }
   let info = hit.object.userData.info || "";
@@ -539,6 +542,7 @@ function groupOf(o) { let g = o; while (g.parent && g.parent !== H.root) g = g.p
 
 /* ───────── experience: time of day, lights, drone, render modes ───────── */
 let xp = null;
+let tour = null; // "Experience the Home" guided tour (tour.js)
 let nav = null; // walk navigation (nav.js): grid, A*, tap-to-walk, rooms menu, minimap, unstuck, gamepad
 function syncLightsBtn() { if (xp) { $("#lightsBtn").setAttribute("aria-pressed", String(xp.lights.on)); skyFor(skyAlt); } }
 async function loadExperience() {
@@ -1108,13 +1112,17 @@ function resize() {
   needsRender = true;
 }
 new ResizeObserver(resize).observe($("#stageView"));
-let frames = 0, lastNow = 0;
+let frames = 0, lastNow = 0, tourLast = 0;
 function loop(now) {
   requestAnimationFrame(loop);
+  const tdt = Math.max(0, Math.min(0.1, (now - (tourLast || now)) / 1000)); tourLast = now;
   lastNow = now;
   if (tween) tween(now);
-  tickPlay(now); tickLift(); tickWalk(now);
-  const flying = xp ? xp.tick(Math.min(0.5, (now - (xp._t || now)) / 1000)) : false; if (xp) xp._t = now;
+  tickPlay(now); tickLift();
+  let touring = false;
+  if (tour && tour.on && tour.timeScale > 1) { const d = tdt || 0.016; for (let k = 0; k < tour.timeScale; k++) { touring = tour.tick(d) || touring; tickWalk((walk.last || now) + d * 1000); } walk.last = now; }
+  else { if (tour && tour.on) touring = tour.tick(tdt); tickWalk(now); }
+  const flying = (xp ? xp.tick(Math.min(0.5, (now - (xp._t || now)) / 1000)) : false) || touring; if (xp) xp._t = now;
   if (flying) needsRender = true;
   if (xp && xp.tickRain(Math.min(0.1, (now - (xp._r || now)) / 1000))) needsRender = true; if (xp) xp._r = now;
   const moved = walk.on || flying ? false : controls.update();
@@ -1148,6 +1156,7 @@ function setPose([x, y, lvl, yaw, pitch, eye]) {
 }
 function playMoment(id) {
   const m = MOMENTS.find((q) => q.id === id); if (!m || !H) return;
+  if (tour && tour.on) tour.exit(true);
   if (xp && xp.drone.on) xp.stopDrone();
   if (!walk.on) walkStart();
   if (m.pose) { setPose(m.pose); toast(m.label); return; }
@@ -1323,7 +1332,7 @@ function walkTo(lvl) {
   setFloor("all"); // a walk-through is the whole house: no cutaway, so the stair and the floor below stay real
   walk.where = ""; walkApply();
 }
-function walkStart() {
+function walkStart(quiet) {
   if (!H || walk.on) return;
   walk.tour = null; walk.eye = 5.6;
   walk.saved = { pos: camera.position.clone(), tgt: controls.target.clone(), fov: camera.fov, near: camera.near, stage: S.stage, exp: renderer.toneMappingExposure };
@@ -1334,7 +1343,7 @@ function walkStart() {
   camera.fov = 62; camera.near = 0.15; camera.updateProjectionMatrix();
   walk.yaw = 0; walk.pitch = -0.04; // face up the sheet, from the foyer toward the great room
   document.body.classList.add("walking"); $("#walkHud").hidden = false; requestAnimationFrame(() => document.documentElement.style.setProperty("--walkhud", $("#walkHud").offsetHeight + "px")); $("#walkBtn").setAttribute("aria-pressed", "true"); // the stick sits above the walk bar on phones
-  walkTo(1); if (nav) nav.onStart(); toast(mobile ? "Walk mode · drag to look, use the stick to move, tap a door to open it" : "Walk mode · drag to look, W A S D or the stick to move, click a door to open it");
+  walkTo(1); if (nav) nav.onStart(); if (!quiet) toast(mobile ? "Walk mode · drag to look, use the stick to move, tap a door to open it" : "Walk mode · drag to look, W A S D or the stick to move, click a door to open it");
 }
 function walkStop() {
   if (!walk.on) return;
@@ -1344,7 +1353,7 @@ function walkStop() {
   document.body.classList.remove("walking"); $("#walkHud").hidden = true; $("#walkBtn").setAttribute("aria-pressed", "false"); needsRender = true;
 }
 function tickWalk(now) {
-  const dt = Math.min(0.1, (now - (walk.last || now)) / 1000); walk.last = now;
+  const dt = Math.max(0, Math.min(0.1, (now - (walk.last || now)) / 1000)); walk.last = now; // never negative: a rAF timestamp can trail a performance.now() taken earlier in the frame
   // doors in the walk-through open as you come up to them and close behind you (H.doors from the realism pass)
   if (H && H.doors) {
     const cx = camera.position.x, cz = camera.position.z, lvl = walk.on ? walk.lvl : 0; let moving = false;
@@ -1364,6 +1373,7 @@ function tickWalk(now) {
   const sd = Math.max(-1, Math.min(1, (k.has("KeyD") ? 1 : 0) - (k.has("KeyA") ? 1 : 0) + walk.sx + (gp ? gp.sx : 0))); // the analog stick adds a proportional push
   const turn = (k.has("ArrowRight") ? 1 : 0) - (k.has("ArrowLeft") ? 1 : 0);
   const manual = !!(f || sd || turn);
+  if (manual && tour && tour.playing) tour.takeover(); // a move key, the stick or a pad pauses the guided tour (looking around does not)
   if (manual && nav) nav.cancel(); // any manual input takes over from an auto-walk at once
   if (walk.tour && (f || sd || turn)) walk.tour = null;
   if ((f || sd) && walk.eye !== 5.6) walk.eye = 5.6;
@@ -1428,7 +1438,7 @@ function nearName(x, y, lvl) {
   addEventListener("keyup", (e) => walk.keys.delete(e.code));
   addEventListener("blur", () => walk.keys.clear());
   addEventListener("resize", () => { if (walk.on) requestAnimationFrame(() => document.documentElement.style.setProperty("--walkhud", $("#walkHud").offsetHeight + "px")); }); // rotating a phone re-wraps the walk bar: keep the stick above it
-  $("#walkBtn").addEventListener("click", () => (walk.on ? walkStop() : walkStart()));
+  $("#walkBtn").addEventListener("click", () => { if (tour && tour.on) tour.exit(true); walk.on ? walkStop() : walkStart(); });
   $("#walkExit").addEventListener("click", walkStop);
   $$("[data-wl]").forEach((b) => b.addEventListener("click", () => walkTo(+b.dataset.wl)));
   // virtual analog stick: drag the knob any direction; distance from centre sets the speed
@@ -1512,7 +1522,15 @@ async function boot() {
   window.__twin = { H, S, scene, camera, controls, renderer, frames: () => frames, buildMs: Math.round(performance.now() - t0), highlight: (k, l) => highlight(new Set(k), l), clearHighlight: () => clearHighlight(true), showRoom: (r) => showRoom(r), lastR: () => lastR, walk, walkStart: () => walkStart(), walkApply: () => walkApply(), walkTo: (l) => walkTo(l), walkStop: () => walkStop(), walkBlocked: (x, y) => walkBlocked(x, y), walkFloor: (x, y, l, c) => walkFloor(x, y, l, c), spotOK: (x, y, l, c) => spotOK(x, y, l, c) };
   nav = createNav({ H, scene, camera, renderer, canvas, walk, mobile, STEP, walkFloor, wallBlocked, furnBlocked, spotOK, walkBlocked, barriers, passes,
     setSurfaceHook: (f) => { surfHook = f; }, setPose, walkApply, walkStop, toast, requestRender: () => { needsRender = true; } });
-  Object.assign(window.__twin, { nav, furnBlocked: (x, y, l) => furnBlocked(x, y, l), furnInside: (x, y, l) => { furnBlocked(0, 0, 1); return furnFP.inside(x, y, l); }, wallBlocked: (x, y, l) => wallBlocked(x, y, l), setPose: (p) => setPose(p), playMoment: (id) => playMoment(id), tickWalk: (t) => tickWalk(t) });
+  tour = createTour({ H, nav, camera, controls, walk, mobile, esc, toast, requestRender: () => { needsRender = true; },
+    walkApply, setPose, enterWalk: () => walkStart(true), leaveWalk: walkStop,
+    prep: () => { stopPlay(); if (xp && xp.drone.on) xp.stopDrone(); if (hl) { clearHighlight(true); badge(); } if (S.stage !== 9) applyStage(9); if (xrMode !== "off") xrPreset("off"); if (S.cut != null || floorMode !== "all") setFloor("all"); controls.autoRotate = false; $("#info").hidden = true; $("#roomCard").hidden = true; if (nav) nav.closeOverlays(); },
+    setTod: (t) => { const b = $(`[data-tod="${t === "day" ? "afternoon" : t}"]`); if (b && sunCtl) b.click(); },
+    restore: (v) => { // back to the orbit view the tour started from
+      if (walk.on) { walk.saved = { ...walk.saved, ...v, stage: S.stage, exp: walk.saved ? walk.saved.exp : renderer.toneMappingExposure }; walkStop(); }
+      camera.position.copy(v.pos); controls.target.copy(v.tgt); camera.fov = v.fov; camera.near = v.near; camera.updateProjectionMatrix(); controls.enabled = true; controls.update(); needsRender = true;
+    } });
+  Object.assign(window.__twin, { tour, nav, furnBlocked: (x, y, l) => furnBlocked(x, y, l), furnInside: (x, y, l) => { furnBlocked(0, 0, 1); return furnFP.inside(x, y, l); }, wallBlocked: (x, y, l) => wallBlocked(x, y, l), setPose: (p) => setPose(p), playMoment: (id) => playMoment(id), tickWalk: (t) => tickWalk(t) });
   const sf = model.meta.sf;
   $("#stats").innerHTML = [`${sf.living.toLocaleString()} SF living`, `${sf.covered.toLocaleString()} SF under roof`, "5 bed · 6 bath · 2 powder", `${model.meta.windows} windows · ${model.meta.storefronts} storefronts`].map((t, i) => `<span class="pill ${i ? "" : "c"}">${t}</span>`).join("");
   tagMeshes();
@@ -1523,7 +1541,7 @@ async function boot() {
   loadHash(); renderEstimate();
   booting = false;
   loadTools().then(loadExperience).catch((e) => console.warn("experience unavailable", e.message));
-  $("#intelBtn").disabled = false; $("#walkBtn").disabled = false;
+  $("#intelBtn").disabled = false; $("#walkBtn").disabled = false; $("#tourBtn").disabled = false;
   if (/[#&](pkg|adv)=/.test(location.hash)) openWorkspace(); // QR deep link to an installer package or a recommendation
   $("#loading").classList.add("done");
   requestAnimationFrame(loop);

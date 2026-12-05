@@ -88,7 +88,7 @@ export function createNav(ctx) {
   const FFL2 = H.FFL2;
   const G = {}; // per level: { fl: Uint8Array flags, z: Float32Array, clr: Uint8Array, room: Int16Array }
   let link = null, ready = false, stats = { ms: 0, gpu: false, cells: 0, walkable: {} };
-  const R = { auto: null, lookT: 0, hint: { t0: 0, shown: 0, last: -1e9, blocked: 0, spin: [], learned: false, el: null }, bad: 0, mapDirty: true, lastMap: 0, gpPrev: [], viewLvl: 1, posed: false };
+  const R = { auto: null, lookT: 0, speedK: 1, hint: { t0: 0, shown: 0, last: -1e9, blocked: 0, spin: [], learned: false, el: null }, bad: 0, mapDirty: true, lastMap: 0, gpPrev: [], viewLvl: 1, posed: false };
 
   /* ── heightmap: the top surface below a plane, rendered once from above (replaces ~200k downward raycasts) ── */
   function heightMap(top) {
@@ -274,8 +274,11 @@ export function createNav(ctx) {
   const gS = new Float64Array(2 * N), came = new Int32Array(2 * N), stamp = new Uint32Array(2 * N), closed = new Uint32Array(2 * N); let gen = 0;
   const heap = Heap(1 << 16);
   const PEN = [3, 1.6, 0.8, 0.35, 0.12, 0, 0, 0, 0];
-  function astar(sL, si, gL, gi) {
+  // av: { x, y, r } — narrow (clearance-1) cells within r ft of a spot are left out (a squeeze the walker stalled in);
+  // the start's own neighbourhood stays open
+  function astar(sL, si, gL, gi, av) {
     gen++; heap.clear();
+    const sx = cxOf(si % NX), sy = cyOf((si / NX) | 0), shut = av ? (j) => { const x = cxOf(j % NX), y = cyOf((j / NX) | 0); return Math.hypot(x - av.x, y - av.y) < av.r && Math.hypot(x - sx, y - sy) > 1.2; } : null;
     const s = (sL - 1) * N + si, goal = (gL - 1) * N + gi, gx = gi % NX, gy = (gi / NX) | 0;
     const hf = (i) => { const dx = Math.abs(i % NX - gx), dy = Math.abs(((i / NX) | 0) - gy); return (Math.max(dx, dy) + 0.4142 * Math.min(dx, dy)); };
     stamp[s] = gen; gS[s] = 0; came[s] = -1; heap.push(s, hf(si));
@@ -289,6 +292,7 @@ export function createNav(ctx) {
         if (!dx && !dy) continue; const qx = ux + dx, qy = uy + dy; if (qx < 0 || qy < 0 || qx >= NX || qy >= NY) continue;
         const j = qy * NX + qx; if (!(g.fl[j] & F_WALK) || Math.abs(g.z[j] - g.z[i]) > ctx.STEP) continue;
         if (dx && dy && (!(g.fl[i + dx] & F_WALK) || !(g.fl[i + dy * NX] & F_WALK))) continue;
+        if (shut && g.clr[j] <= 1 && shut(j)) continue;
         const v = (L - 1) * N + j; if (closed[v] === gen) continue;
         const c = gS[u] + (dx && dy ? 1.4142 : 1) * (1 + PEN[Math.min(8, g.clr[j])]);
         if (stamp[v] !== gen || c < gS[v]) { stamp[v] = gen; gS[v] = c; came[v] = u; heap.push(v, c + hf(j)); }
@@ -298,6 +302,23 @@ export function createNav(ctx) {
     if (closed[goal] !== gen) return null;
     const out = []; for (let v = goal; v >= 0; v = came[v]) { out.push(v); if (v === s) break; }
     return out.reverse();
+  }
+  // walking distance (ft, same moves as A*, no clearance cost) from one cell to every cell on both levels: one flood per
+  // tour stop orders the stops by real path length (Float32Array(2N), Infinity where unreachable)
+  function distField(sL, si) {
+    ensure(); const d = new Float32Array(2 * N).fill(Infinity), s = (sL - 1) * N + si; if (si < 0) return d;
+    const hp = Heap(1 << 14); d[s] = 0; hp.push(s, 0);
+    while (hp.size) {
+      const u = hp.pop(), L = u < N ? 1 : 2, i = u - (L - 1) * N, g = G[L], ux = i % NX, uy = (i / NX) | 0, du = d[u];
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue; const qx = ux + dx, qy = uy + dy; if (qx < 0 || qy < 0 || qx >= NX || qy >= NY) continue;
+        const j = qy * NX + qx; if (!(g.fl[j] & F_WALK) || Math.abs(g.z[j] - g.z[i]) > ctx.STEP) continue;
+        if (dx && dy && (!(g.fl[i + dx] & F_WALK) || !(g.fl[i + dy * NX] & F_WALK))) continue;
+        const v = (L - 1) * N + j, c = du + (dx && dy ? 1.4142 : 1) * CELL; if (c < d[v] - 1e-4) { d[v] = c; hp.push(v, c); }
+      }
+      if (link[i]) { const v = (2 - L) * N + i; if (du < d[v] - 1e-4) { d[v] = du; hp.push(v, du); } }
+    }
+    return d;
   }
   // line of sight on one level grid: every 0.25' sample on walkable floor with no step, clear of walls by `need` cells
   function los(L, ax, ay, bx, by, need) {
@@ -359,7 +380,7 @@ export function createNav(ctx) {
     const h = opts.from || here(); if (!h) return null;
     const gi = opts.cell != null ? opts.cell : snap(L, x, y, opts.r || 6, 2) >= 0 ? snap(L, x, y, opts.r || 6, 2) : snap(L, x, y, opts.r || 6, 1);
     if (gi < 0) return null;
-    const nodes = astar(h.L, h.i, L, gi); if (!nodes) return null;
+    const nodes = astar(h.L, h.i, L, gi, opts.avoid) || (opts.avoid ? astar(h.L, h.i, L, gi) : null); if (!nodes) return null;
     const pts = smooth(nodes);
     pts[0] = { ...pts[0], x: camera.position.x, y: camera.position.z };
     return { pts, L, gi, x: cxOf(gi % NX), y: cyOf((gi / NX) | 0), z: G[L].z[gi] };
@@ -376,7 +397,7 @@ export function createNav(ctx) {
     if (!path) { ctx.toast(label ? `No walkable route to ${label}` : "No walkable route there"); return false; }
     walk.tour = null; R.posed = false;
     if (path.pts.length < 2) path.pts.push({ ...path.pts[0], x: path.x, y: path.y });
-    R.auto = { pts: path.pts, seg: 0, L: path.L, goal: [path.x, path.y], gz: path.z, label, endYaw: opts.endYaw, t: 0, chk: { t: 0, x: camera.position.x, y: camera.position.z }, replans: 0, done: false };
+    R.auto = { pts: path.pts, seg: 0, L: path.L, goal: [path.x, path.y], gz: path.z, label, endYaw: opts.endYaw, t: 0, chk: { t: 0, x: camera.position.x, y: camera.position.z }, replans: 0, done: false, avoid: opts.avoid };
     marker.position.set(path.x, path.z + 0.04, path.y); marker.visible = opts.marker !== false; ctx.requestRender();
     hideHint(); R.mapDirty = true;
     return true;
@@ -408,12 +429,12 @@ export function createNav(ctx) {
     if ((dEnd < 0.45 && best.k >= P.length - 3) || left < 0.3) { arrive(); return { tx: 0, tz: 0 }; }
     let dx = lx - px, dy = ly - py; const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
     const hv = Math.hypot(walk.vx, walk.vz), cosT = hv > 0.5 ? (walk.vx * dx + walk.vz * dy) / hv : 1;
-    const vmax = onStair ? STAIR_SPD : WALK_SPD, spd = Math.min(vmax, Math.sqrt(2 * 7 * left) + 0.6) * (0.55 + 0.45 * Math.max(0, cosT));
+    const vmax = (onStair ? STAIR_SPD : WALK_SPD) * R.speedK, spd = Math.min(vmax, Math.sqrt(2 * 7 * R.speedK * left) + 0.6) * (0.55 + 0.45 * Math.max(0, cosT));
     // progress watchdog: blocked for a while → plan again from here; give up after a few tries
     if (A.t - A.chk.t > 1.4) {
       if (Math.hypot(px - A.chk.x, py - A.chk.y) < 0.6) {
         if (++A.replans > 3) { cancel(); ctx.toast("Couldn't get through there · try the Rooms menu"); return { tx: 0, tz: 0 }; }
-        const np = findPath(A.L, A.goal[0], A.goal[1]); if (np) { if (np.pts.length < 2) np.pts.push({ ...np.pts[0], x: np.x, y: np.y }); A.pts = np.pts; A.seg = 0; } else { cancel(); return { tx: 0, tz: 0 }; }
+        const np = findPath(A.L, A.goal[0], A.goal[1], { avoid: { x: px, y: py, r: 4 } }); if (np) { if (np.pts.length < 2) np.pts.push({ ...np.pts[0], x: np.x, y: np.y }); A.pts = np.pts; A.seg = 0; } else { cancel(); return { tx: 0, tz: 0 }; }
       }
       A.chk = { t: A.t, x: px, y: py };
     }
@@ -839,9 +860,10 @@ export function createNav(ctx) {
     get ready() { return ready; }, get stats() { return stats; }, build: ensure, ensure,
     G, N, NX, NY, CELL, X0, Y0, idx: idxOf, flags: { F_FLOOR, F_WALL, F_FURN, F_EDGE, F_STAIR, F_WALK },
     isWalkable: (x, y, L) => { ensure(); return walkable(L, idxOf(x, y)); },
-    path: (L, x, y, o) => findPath(L, x, y, o), walkToPoint, goTo, jump, unstuck, cancel, magnet, autoVel, after, input, noteLook, noteTeleport, tapWalk,
+    path: (L, x, y, o) => findPath(L, x, y, o), distField, get speedK() { return R.speedK; }, set speedK(v) { R.speedK = v > 0 ? v : 1; },
+    looking: () => performance.now() < R.lookT, walkToPoint, goTo, jump, unstuck, cancel, magnet, autoVel, after, input, noteLook, noteTeleport, tapWalk,
     toggleMenu, openMap, closeOverlays, onStart, onStop, openFacingDoor,
-    get dests() { ensure(); return DEST.map((d) => ({ key: d.key, name: d.name, L: d.L, x: d.x, y: d.y, z: d.z, yaw: d.yaw, inside: d.inside, cell: d.cell, outdoor: d.outdoor, group: d.group || "" })); },
+    get dests() { ensure(); return DEST.map((d) => ({ key: d.key, name: d.name, L: d.L, x: d.x, y: d.y, z: d.z, yaw: d.yaw, inside: d.inside, cell: d.cell, outdoor: d.outdoor, group: d.group || "", area: d.area, c: d.c, ids: d.ids ? [...d.ids] : [] })); },
     get auto() { return R.auto ? { goal: R.auto.goal, L: R.auto.L, n: R.auto.pts.length, pts: R.auto.pts.map((p) => [p.x, p.y, p.L]) } : null; },
     get hint() { return { shown: R.hint.shown, visible: !!(R.hint.el && !R.hint.el.hidden) }; },
     marker, get _R() { return R; },
