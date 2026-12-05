@@ -151,7 +151,12 @@ export function makeSite(L, TER, TZ) {
   // the lidar terrain rising out of the water draws the true shoreline
   const riverGeometry = (lim = 6000) => {
     const vid = new Map(), P = [], UV = [], idx = [];
-    const V = (x, y) => { const key = (x + 20000) * 65536 + (y + 20000); let i = vid.get(key); if (i === undefined) { i = P.length / 3; vid.set(key, i); P.push(x, level(x, y) + 0.12, y); UV.push(x, y); } return i; };
+    // colour by distance to the bank (ft to the nearest dry node): jade over the shallow shelf, deep green mid-channel (linear)
+    const CE = [0.27, 0.39, 0.30], CD = [0.07, 0.18, 0.12], CL = [], lin = (c) => Math.pow(c, 2.2);
+    const toBank = (x, y) => { const g = inset(NG, x, y) > 0 ? NG : FG, i0 = Math.round((x - g.x0) / g.step), j0 = Math.round((y - g.y0) / g.step), R = g === NG ? 14 : 3; let best = R + 1;
+      for (let b = -R; b <= R; b++) for (let a = -R; a <= R; a++) { const i = i0 + a, j = j0 + b; if (i < 0 || j < 0 || i >= g.n || j >= g.n) continue; if (!g.W[j * g.n + i]) { const d = Math.hypot(a, b); if (d < best) best = d; } } return best * g.step; };
+    const V = (x, y) => { const key = (x + 20000) * 65536 + (y + 20000); let i = vid.get(key); if (i === undefined) { i = P.length / 3; vid.set(key, i); P.push(x, level(x, y) + 0.12, y); UV.push(x, y);
+      const t = sm(2, 36, toBank(x, y)); for (let c = 0; c < 3; c++) CL.push(lin(CE[c] + (CD[c] - CE[c]) * t)); } return i; };
     const quad = (x0, y0, s) => { const a = V(x0, y0), b = V(x0 + s, y0), c = V(x0, y0 + s), d = V(x0 + s, y0 + s); idx.push(a, c, b, b, c, d); };
     const grid = (x0, y0, s, nx, ny, wet, keep) => { // wet cells, dilated by one
       const m = new Uint8Array(nx * ny); for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (wet(i, j)) m[j * nx + i] = 1;
@@ -162,7 +167,7 @@ export function makeSite(L, TER, TZ) {
     const fS = FG.step, fC = FG.n - 1;
     grid(FG.x0, FG.y0, fS, fC, fC, (i, j) => FG.W[j * FG.n + i] || FG.W[j * FG.n + i + 1] || FG.W[(j + 1) * FG.n + i] || FG.W[(j + 1) * FG.n + i + 1],
       (x, y) => (x >= NG.x1 || x + fS <= NG.x0 || y >= NG.y1 || y + fS <= NG.y0) && Math.max(Math.abs(x), Math.abs(y)) < lim);
-    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(UV, 2)); g.setIndex(idx); g.computeVertexNormals();
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(UV, 2)); g.setAttribute("color", new THREE.Float32BufferAttribute(CL, 3)); g.setIndex(idx); g.computeVertexNormals();
     return g;
   };
   // land just above the water (riparian band): [x, y, ft to the water's edge, ft above the water] — near grid 8–44 ft from

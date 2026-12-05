@@ -963,7 +963,7 @@ export function buildSurroundings(ctx, leafTex) {
     // Hill Country juniper / live-oak masses on the lidar terrain, in motts: a seed, then a few neighbours that pass the same tests
     // rings: the plateau edge close to the house (260–1,300 ft), out to RMAX, then the wooded slopes (the bluff, the draws)
     let hc = 0;
-    for (const [r0, r1, cap, s0] of [[260, 1300, 800, 0], [1300, RMAX, 2400, 0], [260, 1700, 700, 0.28]]) for (let c = 0, h0 = hc; c < 30000 && hc - h0 < cap; c++) {
+    for (const [r0, r1, cap, s0] of [[260, 1300, 700, 0], [1300, RMAX, 3400, 0], [260, 1700, 650, 0.28]]) for (let c = 0, h0 = hc; c < 30000 && hc - h0 < cap; c++) {
       const a = rnd() * Math.PI * 2, d = Math.sqrt(r0 * r0 + rnd() * (r1 * r1 - r0 * r0)), x = Math.cos(a) * d, y = Math.sin(a) * d;
       if (s0 && slopeAt(x, y) < s0) continue;
       if (rnd() > density(x, y)) continue;
@@ -997,9 +997,9 @@ export function buildSurroundings(ctx, leafTex) {
   }
   if (far.length) {
     // lighter cards than the lot's trees (fewer, larger leaf clusters): the same leaf texture, so they read as foliage, not blobs
-    // distance-graded (mobile budget): the crown keeps 30 % of its cards inside 1,100 ft, 20 % to 1,800 ft and 9 % beyond,
+    // distance-graded (mobile budget): the crown keeps 30 % of its cards inside 1,100 ft, 20 % to 1,800 ft and 6 % beyond,
     // where the fog has already taken most of the contrast; cards grow to keep the same leaf cover
-    const TIER = [[1100, 0.3], [1800, 0.2], [1e9, 0.09]], tierOf = (x, y) => { const D = Math.hypot(x, y); return TIER.findIndex(([d]) => D < d); };
+    const TIER = [[1100, 0.3], [1800, 0.2], [1e9, 0.06]], tierOf = (x, y) => { const D = Math.hypot(x, y); return TIER.findIndex(([d]) => D < d); };
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.95, side: THREE.DoubleSide, map: leafTex, alphaTest: 0.4 });
     const tag = S ? "illustrative placement (not surveyed)" : "illustrative, not mapped";
     const KINDS = [ // species: crown, height/spread, label
