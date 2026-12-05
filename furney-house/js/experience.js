@@ -1,7 +1,7 @@
 // Experience layer: time of day, interior lighting (per room, color temperature), drone flights, render modes.
 // Everything here reads the one authoritative model (H.model); nothing changes geometry.
 import * as THREE from "three";
-import { inPoly } from "./house.js?v=27";
+import { inPoly } from "./house.js?v=28";
 
 const KELVIN = { 2700: 0xffb46b, 3000: 0xffc489, 3500: 0xffd6aa, 4000: 0xffe4c4 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
