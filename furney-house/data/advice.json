@@ -827,10 +827,10 @@
    "id": "B01",
    "group": "B",
    "category": "Site & earthwork",
-   "title": "Verify the 12,468 CY of imported fill before it is bought",
-   "existing": "The estimate carries imported select fill at 12,468 CY × $38–75 = about $474,000–935,000, derived from the model pad (Q fillCY 11,940, cutCY 879). Cover note 21 says grading is by others; L2.0 is conceptual only.",
+   "title": "Verify the ~12,400 CY of imported fill before it is bought",
+   "existing": "The estimate carries imported select fill measured on the model: about 12,388 CY fill + 889 CY cut to bring the pads to FFE 987.5' (about $490,000–970,000 at $38–75/CY on 12,921 billable CY). Cross-check on the building pads alone: 11,242 CY fill against the survey contours vs 11,961 CY against USGS 3DEP 1 m bare-earth lidar (+6%); cut 661 vs 2,623 CY. The two independent ground sources agree on fill to within about 6%, so the order of magnitude is real. Both still depend on the lidar registration (about ±10–15 m horizontally). Cover note 21 says grading is by others; L2.0 is conceptual only.",
    "proposed": "Have the civil engineer and geotech produce a cut/fill balance and pad design. Use site cut where the geotech allows, and verify each truckload against a tracked quantity.",
-   "reasoning": "This is the largest uncertain line in the budget. Every 1,000 CY avoided saves about $38,000–75,000 at the estimate rate.",
+   "reasoning": "This is the largest uncertain line in the budget. The lidar shows roughly 2,000 CY more cut on the pads than the survey does; if the geotech accepts that material as fill, import drops accordingly. Every 1,000 CY avoided saves about $38,000–75,000 at the estimate rate.",
    "benefit": "Possible large savings; quantity certainty.",
    "benefitTags": [
     "cost"

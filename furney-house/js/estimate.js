@@ -24,7 +24,7 @@ export function lineItems(Q, meta, opt) {
   const imp = meta.impervious || {};
   // 02 · Site
   if (opt.site) {
-    if (Q.fillCY) add("Sitework", "Earthwork · imported select fill, compaction, rock excavation", Math.round(Q.fillCY + Q.cutCY * 0.6), "cy", [38, 52, 75], `measured on the model: ${Math.round(Q.fillCY).toLocaleString()} CY fill to bring pads to FFE 987.5' + ${Math.round(Q.cutCY).toLocaleString()} CY cut (Strata grading, L1.0)`);
+    if (Q.fillCY) add("Sitework", "Earthwork · imported select fill, compaction, rock excavation", Math.round(Q.fillCY + Q.cutCY * 0.6), "cy", [38, 52, 75], `measured on the model: ${Math.round(Q.fillCY).toLocaleString()} CY fill to bring pads to FFE 987.5' + ${Math.round(Q.cutCY).toLocaleString()} CY cut (Strata grading, L1.0)${Q.padCheck ? ` · cross-check, pads only: ${Math.round(Q.padCheck.fillSurveyCY).toLocaleString()} CY fill on the survey vs ${Math.round(Q.padCheck.fillLidarCY).toLocaleString()} CY on USGS lidar (${Math.round(Q.padCheck.cutSurveyCY).toLocaleString()} vs ${Math.round(Q.padCheck.cutLidarCY).toLocaleString()} CY cut); civil engineer to confirm` : ""}`);
     else add("Sitework", "Clearing, cut/fill & rock excavation · sloped river lot", 1, "ls", [60000, 95000, 160000], "Hill Country limestone; built-up circle drive", true);
     if (Q.fillCY) add("Sitework", "Clearing, erosion control & rough grading", 1, "ls", [25000, 40000, 65000], "", true);
     add("Sitework", "Retaining / stone-faced foundation walls", Math.round(Q.plinthSF + 600), "sf face", [35, 45, 70], "measured where grade falls to river + circle-drive wall");

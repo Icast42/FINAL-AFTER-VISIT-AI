@@ -5,14 +5,14 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
-import * as TX from "./textures.js?v=30";
-import * as LSX from "./landscape.js?v=30";
-import { finishDeviceProducts } from "./devices.js?v=30";
-import * as XP from "./extprod.js?v=30";
-import * as PR from "./products.js?v=30";
-import { loadSiteData, makeSite } from "./sitedata.js?v=30";
+import * as TX from "./textures.js?v=31";
+import * as LSX from "./landscape.js?v=31";
+import { finishDeviceProducts } from "./devices.js?v=31";
+import * as XP from "./extprod.js?v=31";
+import * as PR from "./products.js?v=31";
+import { loadSiteData, makeSite } from "./sitedata.js?v=31";
 export { loadSiteData }; // the app fetches the lidar grids with the model, before buildHouse
-import { makeQueries, buildCasework, buildFixtures, buildBaseboards, trimOpening, swingLeaf, slideLeaf, chooseSwing, buildDevices, buildCeilingFixtures, buildStair, buildGuards, buildClosets, hvacZone } from "./interior.js?v=30";
+import { makeQueries, buildCasework, buildFixtures, buildBaseboards, trimOpening, swingLeaf, slideLeaf, chooseSwing, buildDevices, buildCeilingFixtures, buildStair, buildGuards, buildClosets, hvacZone } from "./interior.js?v=31";
 
 /* ───────────────────────── helpers ───────────────────────── */
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -2106,7 +2106,11 @@ export function buildHouse(model, opts = {}) {
       GZ[k] = Math.max(nat, zFill[k]);
     }
     // earthwork: fill to bring pads to grade, cut where they are below it (2 ft cells)
-    { let fill = 0, cut = 0; for (let j = 0; j < FG.ny; j++) for (let i = 0; i < FG.nx; i++) { const k = j * FG.nx + i, nat = natural(cx(i), cy(j)), z = isNaN(padZ[k]) ? GZ[k] : padZ[k] - 0.5; if (z > nat) fill += (z - nat) * 4; else cut += (nat - z) * 4; } Q.fillCY = fill / 27; Q.cutCY = cut / 27; }
+    { let fill = 0, cut = 0; for (let j = 0; j < FG.ny; j++) for (let i = 0; i < FG.nx; i++) { const k = j * FG.nx + i, nat = natural(cx(i), cy(j)), z = isNaN(padZ[k]) ? GZ[k] : padZ[k] - 0.5; if (z > nat) fill += (z - nat) * 4; else cut += (nat - z) * 4; } Q.fillCY = fill / 27; Q.cutCY = cut / 27;
+      // cross-check: the same pads against bare-earth lidar alone (USGS 3DEP 1 m) instead of the survey contours. Only pad cells
+      // are compared: off-pad grading is shaped to whichever ground is used, so it would just echo the difference back.
+      if (SITE) { let fs = 0, cs = 0, fl = 0, cl = 0, n = 0; for (let j = 0; j < FG.ny; j++) for (let i = 0; i < FG.nx; i++) { const k = j * FG.nx + i; if (isNaN(padZ[k])) continue; const z = padZ[k] - 0.5, s = natural(cx(i), cy(j)), l = SITE.lidarZ(cx(i), cy(j)); if (!Number.isFinite(l)) continue; n++; if (z > s) fs += (z - s) * 4; else cs += (s - z) * 4; if (z > l) fl += (z - l) * 4; else cl += (l - z) * 4; }
+        Q.padCheck = { cells: n, fillSurveyCY: fs / 27, cutSurveyCY: cs / 27, fillLidarCY: fl / 27, cutLidarCY: cl / 27 }; } }
     // a strip up to 8' wide between two pads (drive edge to house wall, utility yards, joints) is filled to the lower of the
     // two levels, as it is graded on site — not left at natural grade as a trench with a retaining face down into it
     { const G2 = GZ.slice();

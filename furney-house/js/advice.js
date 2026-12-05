@@ -59,7 +59,7 @@ export function createAdvice(ctx) {
   /* ── data ── */
   function load() {
     if (DATA) return Promise.resolve(DATA);
-    if (!loading) loading = fetch("data/advice.json?v=1", { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error("advice.json " + r.status); return r.json(); }).then((d) => (DATA = d));
+    if (!loading) loading = fetch("data/advice.json?v=2", { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error("advice.json " + r.status); return r.json(); }).then((d) => (DATA = d));
     return loading;
   }
   const items = () => (DATA ? DATA.items : []);
